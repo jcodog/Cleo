@@ -1,0 +1,43 @@
+apps/dashboard/package.json
+  s_01b19d5ab05a6c::t_cb3f142675608a 13,18
+scripts/check-dashboard-backend.mjs
+  s_01b19d5ab05a6c::t_bb25ed1371d2e8 10-31,77-78
+apps/dashboard/vercel.json
+  s_01b19d5ab05a6c::t_bd24781258e31e 7
+apps/dashboard/.env.example
+  s_01b19d5ab05a6c::t_12f6929ae96d94 5
+docs/account-billing-environments.md
+  s_01b19d5ab05a6c::t_12f6929ae96d94 81-82,86,93-104,130-133
+apps/dashboard/tests/twitch/billing-portal.spec.ts
+  s_01b19d5ab05a6c::t_9779f4d53609fc 98-99
+  s_01b19d5ab05a6c::t_2287f9c45d0d09 101-103
+  s_01b19d5ab05a6c::t_beb22f09b06439 89,115-118
+scripts/ignore-dashboard-preview.mjs
+  s_01b19d5ab05a6c::t_bb25ed1371d2e8 7,9-10,14-15
+packages/backend/convex/http.test.ts
+  s_01b19d5ab05a6c::t_bd24781258e31e 3,5-6
+packages/backend/convex/crons.ts
+  s_01b19d5ab05a6c::t_bb25ed1371d2e8 5-46
+scripts/check-dashboard-backend.test.mjs
+  s_01b19d5ab05a6c::t_bb25ed1371d2e8 3-27
+docs/issue-288-release-evidence.md
+  s_01b19d5ab05a6c::t_bd24781258e31e 171-175
+packages/backend/convex/http.ts
+  s_01b19d5ab05a6c::t_bd24781258e31e 129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff0f6dcc73c170c83975981eae4908e31ef84138",
+  "prompts": {},
+  "sessions": {
+    "s_01b19d5ab05a6c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227f9-0863-7163-85f5-43db716060bd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
