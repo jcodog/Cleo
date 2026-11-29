@@ -1,0 +1,24 @@
+apps/mobile/package.json
+  s_e6137ca6eb2020::t_739f794c29c63a 7-8,14-15,26,52
+  s_e6137ca6eb2020::t_20c5db718ec095 9-13
+apps/mobile/scripts/check-expo-overrides.mjs
+  s_e6137ca6eb2020::t_3f3e864b7d09b2 1-20
+bun.lock
+  s_e6137ca6eb2020::t_75616ae09b327a 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4cc517f93130fa8092e73fb2151587b85484a24a",
+  "prompts": {},
+  "sessions": {
+    "s_e6137ca6eb2020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227b1-80e9-70a0-b4e0-461de2c26f48",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
