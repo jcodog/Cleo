@@ -1,6 +1,30 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { checkDashboardBackend } from "./check-dashboard-backend.mjs"
+import {
+  checkDashboardBackend,
+  checkDashboardPreviewEnvironment,
+} from "./check-dashboard-backend.mjs"
+
+test("Vercel Preview accepts only the approved shared development endpoints and test credentials", () => {
+  const env = {
+    NEXT_PUBLIC_CONVEX_URL: "https://compassionate-goose-199.convex.cloud",
+    NEXT_PUBLIC_CONVEX_SITE_URL: "https://compassionate-goose-199.convex.site",
+    NEXT_PUBLIC_APP_URL: "https://dev-app.cleoai.cloud",
+    NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_fixture",
+    CLERK_SECRET_KEY: "sk_test_fixture",
+  }
+  assert.doesNotThrow(() => checkDashboardPreviewEnvironment(env))
+  for (const invalid of [
+    { NEXT_PUBLIC_CONVEX_URL: "https://other.convex.cloud" },
+    { NEXT_PUBLIC_CONVEX_SITE_URL: undefined },
+    { NEXT_PUBLIC_APP_URL: "https://app.cleoai.cloud" },
+    { CLERK_SECRET_KEY: "sk_live_fixture" },
+    { NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_live_fixture" },
+  ])
+    assert.throws(() =>
+      checkDashboardPreviewEnvironment({ ...env, ...invalid })
+    )
+})
 
 test("preview checks fail on missing backend functions rather than accepting a reachable deployment", async () => {
   await assert.rejects(

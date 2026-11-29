@@ -168,9 +168,11 @@ The task-owned server and temporary TLS captures were cleaned up.
   maintainer-initiated Cubic review.
 
 Code merge, test-checkout enablement and live financial launch are all **NO-GO**.
-Next, follow [Preview setup](isolated-review-preview.md#maintainer-setup-after-implementation),
-then verify the exact signed combined SHA in hosted CI and complete the separate
-acceptance lanes. JCN-242 and explicit Jason approval remain release gates.
+The isolated Preview setup described in this historical evidence was retired.
+Follow the [shared-development Preview setup](account-billing-environments.md#frontend-settings)
+for a frontend smoke test. Verify the exact signed SHA in hosted CI and verify
+the backend revision separately. JCN-242 and explicit Jason approval remain
+release gates.
 
 ## Follow-up to the 57 findings on PR #284
 

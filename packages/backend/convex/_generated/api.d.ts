@@ -2546,20 +2546,6 @@ export declare const api: {
       }
     >;
   };
-  previewHealth: {
-    read: FunctionReference<
-      "query",
-      "public",
-      {},
-      null | {
-        branch: string;
-        isolated: boolean;
-        schemaReady: boolean;
-        sha: string;
-        url: string;
-      }
-    >;
-  };
   queries: {
     dashboard: {
       account: {
@@ -7708,14 +7694,6 @@ export declare const internal: {
       "action",
       "internal",
       { body: string; signature: string },
-      boolean
-    >;
-  };
-  previewHealth: {
-    verifyProviders: FunctionReference<
-      "action",
-      "internal",
-      { sha: string; url: string },
       boolean
     >;
   };

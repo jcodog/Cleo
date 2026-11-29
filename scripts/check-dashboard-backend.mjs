@@ -7,6 +7,28 @@ const functions = [
   ["action", "premiumActions:offer", { discordGuildId: "000000000000000000" }],
 ]
 
+export function checkDashboardPreviewEnvironment(env) {
+  if (
+    env.NEXT_PUBLIC_CONVEX_URL !==
+      "https://compassionate-goose-199.convex.cloud" ||
+    env.NEXT_PUBLIC_CONVEX_SITE_URL !==
+      "https://compassionate-goose-199.convex.site" ||
+    env.NEXT_PUBLIC_APP_URL !== "https://dev-app.cleoai.cloud"
+  )
+    throw new Error(
+      "Vercel Preview requires the shared development NEXT_PUBLIC_CONVEX_URL, NEXT_PUBLIC_CONVEX_SITE_URL, and NEXT_PUBLIC_APP_URL."
+    )
+  if (
+    !env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_test_") ||
+    !env.CLERK_SECRET_KEY?.startsWith("sk_test_") ||
+    (env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY &&
+      !env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY.startsWith("pk_test_"))
+  )
+    throw new Error(
+      "Vercel Preview requires development Clerk and test Stripe credentials."
+    )
+}
+
 /** Unauthenticated probes must reach the auth guard, never create financial objects. */
 export async function checkDashboardBackend(url, request = fetch) {
   const deployment = new URL(url)
@@ -52,6 +74,8 @@ if (
   (process.env.VERCEL_ENV === "preview" || process.argv.includes("--check"))
 ) {
   try {
+    if (process.env.VERCEL_ENV === "preview")
+      checkDashboardPreviewEnvironment(process.env)
     const host = await checkDashboardBackend(process.env.NEXT_PUBLIC_CONVEX_URL)
     console.log(
       `Dashboard backend functions verified on ${host}; authenticated and Stripe acceptance checks are still required.`

@@ -78,22 +78,30 @@ changing Vercel settings does not repair a previously built deployment.
 
 | Variable | Purpose and format | Secret? | Local | Vercel Preview | Vercel Production |
 | --- | --- | --- | --- | --- | --- |
-| `NEXT_PUBLIC_CONVEX_URL` | HTTPS `.convex.cloud` URL with the matching backend revision | No | Selected development URL | Selected development/preview URL, currently compassionate-goose-199 | Protected production deployment only |
+| `NEXT_PUBLIC_CONVEX_URL` | HTTPS `.convex.cloud` client URL | No | Selected development URL | `https://compassionate-goose-199.convex.cloud` | Protected production deployment only |
+| `NEXT_PUBLIC_CONVEX_SITE_URL` | HTTPS Convex HTTP actions origin | No | Matching development site URL | `https://compassionate-goose-199.convex.site` | Matching protected production site URL |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk frontend identity, `pk_test_` or `pk_live_` | No | Development instance | Same development instance as Preview Convex issuer | Production instance |
 | `CLERK_SECRET_KEY` | Next.js Clerk server authentication, `sk_test_` or `sk_live_` | Yes | Matching development instance | Matching development instance | Matching production instance |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe Elements identity, `pk_test_` | No | Cleo Dev Sandbox | Same sandbox as Preview Convex Stripe secret | Leave checkout disabled under JCN-242; live keys are rejected |
-| `NEXT_PUBLIC_APP_URL` | Canonical dashboard HTTPS origin | No | `https://localhost:3000` | `https://dev-app.cleoai.cloud` or the approved preview origin | `https://app.cleoai.cloud` |
+| `NEXT_PUBLIC_APP_URL` | Canonical dashboard HTTPS origin | No | `https://localhost:3000` | `https://dev-app.cleoai.cloud` | `https://app.cleoai.cloud` |
 | `NEXT_PUBLIC_SITE_URL` | Public landing origin | No | `http://localhost:3001` | Approved landing origin | Public production landing origin |
 | `NEXT_PUBLIC_CLERK_SIGN_IN_URL` | Hosted sign-in path | No | `/sign-in` | `/sign-in` | `/sign-in` |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_URL` | Hosted sign-up path | No | `/sign-up` | `/sign-up` | `/sign-up` |
 | `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | Post-login fallback | No | `/dashboard` | `/dashboard` | `/dashboard` |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Onboarding fallback | No | `/onboarding` | `/onboarding` | `/onboarding` |
 
-Vercel supplies `VERCEL_ENV` and `VERCEL_URL`; do not put Stripe secrets in Vercel
-for this architecture. Preview builds now run a read-only function-availability
-preflight. It fails if the configured backend lacks account billing, catalogue
-access or the checkout offer action. It does not impersonate a user or prove
-Stripe acceptance. Run the same check locally with
+Set these Preview values for `feat/cleo-dashboard-account-billing` in the Cleo
+Vercel project. The dashboard Preview builds only the frontend against shared
+development. It uses no Convex deploy key and never updates the backend. Remove
+the obsolete branch-scoped Preview deploy key from Vercel. Keep Stripe secrets in
+Convex.
+
+Preview builds run an unauthenticated preflight for account billing, catalogue
+access, the billing profile and the checkout offer. A passing build and a
+signed-in smoke test at the development origin establish frontend compatibility
+with the deployed shared backend. Record the deployed backend revision
+separately before claiming revision acceptance. Stripe acceptance requires
+separate authorisation and testing. Run the function check locally with
 `bun run --filter @workspace/dashboard check:backend`.
 
 ## Convex settings
@@ -119,11 +127,10 @@ work. Use `bunx --no-install convex env list --names-only` for safe inventory.
 | `CLEO_DASHBOARD_ORIGIN` | Exact approved HTTPS dashboard origin, no path/query/fragment; used for Stripe return URLs | No |
 | `CLEO_DASHBOARD_ALLOWED_ORIGINS` | Optional comma-separated **exact HTTPS origins** for additional development frontends sharing this backend, for example `https://dev-app.cleoai.cloud`. No wildcards or paths. Configure only origins controlled by Cleo. | No |
 
-Deploy the matching functions and schema to the intended development deployment
-before testing the new UI. Publishing a frontend alone cannot publish Convex
-functions. Existing production deployment and webhook consumers must remain
-untouched. The maintainer approved the specific development sync above. Further production
-deployment and live financial configuration remain outside this authorisation.
+If a shared-development backend update is required, report which revision is
+needed and obtain maintainer approval before syncing functions and schema to
+`dev:compassionate-goose-199`. Preserve the existing development data and webhook
+configuration. The coordinated production release remains separate.
 
 ## Financial prerequisites are separate capabilities
 

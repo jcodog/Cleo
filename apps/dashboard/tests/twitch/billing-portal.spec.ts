@@ -86,7 +86,7 @@ test("Elements saves a method without granting subscriptions and handles cancell
   await page
     .getByRole("button", { name: "Add payment method", exact: true })
     .click()
-  const dialog = page.getByRole("dialog", { name: "Update payment method" })
+  const dialog = page.getByRole("dialog", { name: "Add payment method" })
   await expect(dialog.getByLabel("Stripe payment collection")).toBeVisible()
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(dialog).toHaveCount(0)
@@ -95,9 +95,12 @@ test("Elements saves a method without granting subscriptions and handles cancell
     .getByRole("button", { name: "Add payment method", exact: true })
     .click()
   await dialog.getByRole("button", { name: "Save payment method" }).click()
+  await expect(page.getByText("Choose a default payment method")).toBeVisible()
+  await page.getByRole("button", { name: "1 saved payment method" }).click()
   await expect(
-    page.getByRole("img", { name: /visa card ending 1111/ })
-  ).toBeVisible()
+    page.getByRole("dialog", { name: "Saved payment methods" })
+  ).toContainText("visa card •••• 1111")
+  await page.keyboard.press("Escape")
   await expect(
     page.getByRole("heading", { name: "No subscriptions yet" })
   ).toHaveCount(0)
@@ -109,8 +112,10 @@ test("declined setup and method changes stay recoverable inside their dialogs", 
   await page.goto(
     `/billing/payment-details${fixture}&denySetup&failMethodChange`
   )
-  await page.getByRole("button", { name: "Update", exact: true }).click()
-  const setup = page.getByRole("dialog", { name: "Update payment method" })
+  await page
+    .getByRole("button", { name: "Add payment method", exact: true })
+    .click()
+  const setup = page.getByRole("dialog", { name: "Add payment method" })
   await setup.getByRole("button", { name: "Save payment method" }).click()
   await expect(setup.getByRole("alert")).toContainText(
     "could not be authorised"
