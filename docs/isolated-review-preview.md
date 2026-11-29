@@ -32,7 +32,7 @@ build. This detects overlap; it does not claim to serialize provider deployments
 Only the newest matching frontend/backend receipt is eligible for acceptance.
 
 The callback captures the CLI-selected canonical URL and stamps backend source
-evidence. It does not build the frontend. Convex 1.48 runs `--cmd` **before** its
+evidence. It does not build the frontend. Convex 1.51 runs `--cmd` **before** its
 push. Only after the command exits successfully does the wrapper check the
 deployed `previewHealth:read` receipt and read-only `previewHealth:verifyProviders`
 proof using the branch-scoped Preview credential. The wrapper compares the
@@ -44,6 +44,11 @@ parity and provider ownership after the frontend build. It removes
 `CONVEX_DEPLOY_KEY` from the frontend build environment and restores the local
 stamp in `finally`. No `--preview-create`, data import, data reset, `--prod`,
 shared development deploy or production credentials are used.
+
+The `[dashboard-preview]` lines in Vercel's build log show which checks ran.
+Failures report a stage and a safe error classification. The wrapper captures
+Preview subprocess output and reports only recognised diagnostics. Provider
+HTTP statuses identify request failures without logging response bodies.
 
 The receipt checks source SHA, branch, canonical URL, billing tables and
 isolation configuration. It also checks the Discord membership index. Clerk

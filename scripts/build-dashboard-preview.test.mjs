@@ -6,12 +6,17 @@ import { join } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import {
+  captureDiagnostics,
+  convexCommandFailure,
+  frontendFailure,
   preparePreviewEnvironments,
+  previewCommandArgs,
   previewConfig,
   previewUrl,
   verifyClerkInstance,
   verifyPreviewEnvironment,
   verifyAndBuildPreview,
+  verifySource,
 } from "./build-dashboard-preview.mjs"
 
 const env = {
@@ -128,25 +133,138 @@ test("claimed preview URLs reject shared development, aliases and credentials", 
 
 test("Clerk secret must belong to the configured development issuer", async () => {
   const config = previewConfig(env)
-  await verifyClerkInstance(env, config, async (_url, init) => {
-    assert.equal(init.headers.Authorization, `Bearer ${env.CLERK_SECRET_KEY}`)
-    return Response.json({ data: [{ frontend_api_url: "clerk.example.com" }] })
-  })
+  for (const frontend_api_url of ["clerk.example.com", config.issuer])
+    await verifyClerkInstance(env, config, async (url, init) => {
+      assert.equal(url, "https://api.clerk.com/v1/domains")
+      assert.equal(init.headers.Authorization, `Bearer ${env.CLERK_SECRET_KEY}`)
+      assert.equal(init.redirect, "manual")
+      return Response.json({ data: [{ frontend_api_url }], total_count: 1 })
+    })
   for (const result of [
     { data: [{ frontend_api_url: "other.example.com" }] },
-    {},
     { data: [] },
   ])
     await assert.rejects(
       verifyClerkInstance(env, config, async () => Response.json(result)),
       /does not match/
     )
+  for (const result of [
+    null,
+    {},
+    [{ frontend_api_url: config.issuer }],
+    { data: [null] },
+  ])
+    await assert.rejects(
+      verifyClerkInstance(env, config, async () => Response.json(result)),
+      { message: "HTTP 200, unexpected Clerk domains response" }
+    )
+})
+
+test("Clerk HTTP, parsing and network errors omit provider data", async () => {
+  const config = previewConfig(env)
+  const sensitive = "fixture-response-secret"
+  for (const [status, classification] of [
+    [401, "authentication rejected"],
+    [403, "permission denied"],
+    [429, "rate limited"],
+    [503, "provider unavailable"],
+  ]) {
+    await assert.rejects(
+      verifyClerkInstance(
+        env,
+        config,
+        async () => new Response(sensitive, { status })
+      ),
+      { message: `HTTP ${status}, ${classification}` }
+    )
+  }
+  await assert.rejects(
+    verifyClerkInstance(env, config, async () => new Response(sensitive)),
+    { message: "invalid JSON response" }
+  )
+  await assert.rejects(
+    verifyClerkInstance(env, config, async () => {
+      throw new Error(sensitive)
+    }),
+    { message: "network request failed" }
+  )
+})
+
+test("source verification distinguishes SHA, lookup and dirty checkout failures", () => {
+  const sha = env.VERCEL_GIT_COMMIT_SHA
+  const head = { status: 0, stdout: sha }
+  const run =
+    (...results) =>
+    (_command, args) => {
+      if (args[0] === "status")
+        assert.ok(args.includes("--untracked-files=all"))
+      return results.shift()
+    }
+  assert.doesNotThrow(() =>
+    verifySource(sha, run(head, { status: 0, stdout: "" }))
+  )
+  assert.throws(
+    () => verifySource(sha, run({ status: 0, stdout: "different" })),
+    /HEAD differs/
+  )
+  assert.throws(
+    () => verifySource(sha, run({ status: 128 })),
+    /HEAD lookup failed/
+  )
+  assert.throws(
+    () => verifySource(sha, run(head, { status: 128 })),
+    /Git status failed/
+  )
+  assert.throws(
+    () =>
+      verifySource(sha, run(head, { status: 0, stdout: "?? fixture-secret" })),
+    { message: "checkout contains tracked changes or untracked files" }
+  )
+})
+
+test("Convex output is classified without forwarding URLs, bodies or arbitrary lines", () => {
+  const result = {
+    status: 1,
+    stdout: "[dashboard-preview] Convex deployment selection: passed",
+    stderr: [
+      "Error fetching POST https://example.com/fixture-secret 401 Unauthorized: fixture-secret",
+      "[dashboard-preview] environment inventory: Preview backend has unexpected environment variables.",
+      "[dashboard-preview] environment inventory: fixture-secret",
+    ].join("\n"),
+  }
+  assert.equal(
+    convexCommandFailure(result),
+    "HTTP 401, authentication rejected"
+  )
+  assert.deepEqual(captureDiagnostics(result), [
+    "[dashboard-preview] Convex deployment selection: passed",
+    "[dashboard-preview] environment inventory: Preview backend has unexpected environment variables.",
+  ])
+})
+
+test("frontend failures expose only a fixed classification", () => {
+  for (const [stderr, expected] of [
+    [
+      "fixture-secret. Sync the matching backend revision",
+      "dashboard backend probe found a missing function",
+    ],
+    ["Failed to compile. fixture-secret", "Next.js compilation failed"],
+    ["fixture-secret", "command exited with status 1"],
+  ]) {
+    assert.equal(frontendFailure({ status: 1, stderr }), expected)
+  }
 })
 
 test("frontend cannot pass a missing, unsafe or changed backend receipt", async () => {
   const config = previewConfig(env)
   const url = "https://review.convex.cloud"
-  const value = { ...config, url, isolated: true, schemaReady: true }
+  const value = {
+    ...config,
+    url,
+    isolated: true,
+    schemaReady: true,
+    extra: "fixture-secret",
+  }
   const events = []
   const operations = {
     receipt: async () => {
@@ -161,7 +279,13 @@ test("frontend cannot pass a missing, unsafe or changed backend receipt", async 
       events.push("build")
     },
   }
-  await verifyAndBuildPreview(config, url, operations)
+  assert.deepEqual(await verifyAndBuildPreview(config, url, operations), {
+    sha: config.sha,
+    branch: config.branch,
+    url,
+    isolated: true,
+    schemaReady: true,
+  })
   assert.deepEqual(events, [
     "receipt",
     "providers",
@@ -173,6 +297,7 @@ test("frontend cannot pass a missing, unsafe or changed backend receipt", async 
     null,
     { ...value, sha: "b".repeat(40) },
     { ...value, isolated: false },
+    { ...value, isolated: "true" },
     { ...value, schemaReady: false },
     { ...value, url: "https://other.convex.cloud" },
   ]) {
@@ -229,11 +354,9 @@ test("the installed CLI reads explicit Preview selection from a private env file
       process.execPath,
       [
         cli,
-        ...args,
-        "--preview-name",
-        env.VERCEL_GIT_COMMIT_REF,
-        "--env-file",
-        envFile,
+        ...previewCommandArgs(args, env.VERCEL_GIT_COMMIT_REF, envFile).slice(
+          3
+        ),
       ],
       { cwd: fileURLToPath(backend), encoding: "utf8", timeout: 10000 }
     )
@@ -298,5 +421,6 @@ test("Preview deployment replaces inherited selectors and keeps the key file out
   }
   assert.ok(!("CONVEX_DEPLOY_KEY" in frontend))
   assert.ok(!("CLEO_PREVIEW_ENV_FILE" in frontend))
+  assert.ok(!("CLEO_PREVIEW_URL_FILE" in frontend))
   assert.equal(frontend.NEXT_PUBLIC_CONVEX_URL, url)
 })

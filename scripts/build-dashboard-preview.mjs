@@ -9,6 +9,64 @@ const backend = join(root, "packages/backend")
 const stampPath = join(backend, "convex/previewVersion.ts")
 
 class PreviewConfigurationError extends Error {}
+class PreviewError extends Error {}
+
+function stageMessage(stage, message) {
+  return `[dashboard-preview] ${stage}: ${message}`
+}
+
+async function stage(name, work) {
+  console.log(stageMessage(name, "started"))
+  try {
+    const result = await work()
+    console.log(stageMessage(name, "passed"))
+    return result
+  } catch (error) {
+    const detail =
+      error instanceof PreviewError ||
+      error instanceof PreviewConfigurationError
+        ? error.message
+        : "unexpected failure"
+    console.error(stageMessage(name, detail))
+    throw new PreviewError("Stage failed. See the Preview diagnostics above.")
+  }
+}
+
+function httpFailure(status) {
+  if (!Number.isInteger(status) || status < 100 || status > 599)
+    return "unexpected HTTP status"
+  const classification =
+    status === 401
+      ? "authentication rejected"
+      : status === 403
+        ? "permission denied"
+        : status === 429
+          ? "rate limited"
+          : status >= 500
+            ? "provider unavailable"
+            : "request rejected"
+  return `HTTP ${status}, ${classification}`
+}
+
+async function providerJson(request, url, init) {
+  let response
+  const signal = AbortSignal.timeout(15000)
+  try {
+    response = await request(url, { ...init, signal, redirect: "manual" })
+  } catch {
+    throw new PreviewError(
+      signal.aborted ? "request timed out" : "network request failed"
+    )
+  }
+  if (!response.ok) throw new PreviewError(httpFailure(response.status))
+  try {
+    return { body: await response.json(), status: response.status }
+  } catch {
+    throw new PreviewError(
+      signal.aborted ? "response timed out" : "invalid JSON response"
+    )
+  }
+}
 
 function configuredOrigin(env, name) {
   try {
@@ -76,36 +134,43 @@ export function previewConfig(env) {
 }
 
 export function previewUrl(value) {
-  const url = new URL(value)
+  const url = URL.parse(value)
   if (
+    !url ||
     url.protocol !== "https:" ||
     !/^[a-z0-9-]+\.convex\.cloud$/.test(url.hostname) ||
     url.origin !== value ||
     url.hostname === "compassionate-goose-199.convex.cloud"
   )
-    throw new Error(
+    throw new PreviewError(
       "The claimed backend must be an isolated hosted Preview deployment."
     )
   return url.origin
 }
 
 export async function verifyClerkInstance(env, config, request = fetch) {
-  const response = await request("https://api.clerk.com/v1/domains", {
-    headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` },
-    signal: AbortSignal.timeout(15000),
-  })
-  const result = await response.json()
+  const { body: result, status } = await providerJson(
+    request,
+    "https://api.clerk.com/v1/domains",
+    {
+      headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` },
+    }
+  )
+  // The REST response uses snake_case. Clerk's SDK maps these fields to camelCase.
   if (
-    !response.ok ||
-    !Array.isArray(result.data) ||
-    !result.data.some((domain) =>
-      [config.issuer, new URL(config.issuer).hostname].includes(
-        domain.frontend_api_url
-      )
+    !Array.isArray(result?.data) ||
+    !result.data.every((domain) => typeof domain?.frontend_api_url === "string")
+  )
+    throw new PreviewError(`HTTP ${status}, unexpected Clerk domains response`)
+  const hostname = new URL(config.issuer).hostname
+  if (
+    !result.data.some(
+      ({ frontend_api_url }) =>
+        frontend_api_url === config.issuer || frontend_api_url === hostname
     )
   )
-    throw new Error(
-      "Preview Clerk secret does not match the configured issuer."
+    throw new PreviewError(
+      `HTTP ${status}, Clerk secret does not match the configured issuer`
     )
 }
 
@@ -128,28 +193,65 @@ export function verifyPreviewEnvironment(inventory) {
       .filter(Boolean)
       .some((name) => !allowed.has(name))
   )
-    throw new Error("Preview backend has unexpected environment variables.")
+    throw new PreviewError(
+      "Preview backend has unexpected environment variables."
+    )
+}
+
+function commandFailure(result) {
+  if (result.error?.code === "ETIMEDOUT") return "command timed out"
+  if (result.error?.code === "ENOBUFS")
+    return "command output exceeded the capture limit"
+  if (result.error) return "command could not start"
+  if (result.signal) return "command terminated by a signal"
+  return `command exited with status ${result.status}`
+}
+
+export function convexCommandFailure(result) {
+  // The CLI can append the provider body to this line. Retain only its status.
+  const status = result.stderr?.match(
+    /Error fetching (?:GET|POST) https:\/\/[^\s]+ ([45]\d\d)\b/
+  )?.[1]
+  if (status) return httpFailure(Number(status))
+  if (result.stderr?.includes("Authenticate with `npx convex dev`"))
+    return "Convex authentication required"
+  if (result.stderr?.includes("unknown option"))
+    return "installed Convex CLI rejected a command option"
+  return commandFailure(result)
+}
+
+export function previewCommandArgs(args, branch, envFile) {
+  return [
+    "x",
+    "--no-install",
+    "convex",
+    ...args,
+    "--preview-name",
+    branch,
+    "--env-file",
+    envFile,
+  ]
+}
+
+function runConvex(args, env, branch, envFile, timeout) {
+  // Convex 1.51 supports the explicit selector on deploy, env list and run.
+  return spawnSync(
+    process.execPath,
+    previewCommandArgs(args, branch, envFile),
+    {
+      cwd: backend,
+      env,
+      encoding: "utf8",
+      timeout,
+      maxBuffer: 16 * 1024 * 1024,
+    }
+  )
 }
 
 function previewCommand(args, env, branch, envFile) {
-  // Convex 1.48 hides this selector on env/run. Keep it explicit so the
-  // Preview key cannot fall through to a default deployment.
-  const result = spawnSync(
-    process.execPath,
-    [
-      "x",
-      "--no-install",
-      "convex",
-      ...args,
-      "--preview-name",
-      branch,
-      "--env-file",
-      envFile,
-    ],
-    { cwd: backend, env, encoding: "utf8", timeout: 30000 }
-  )
-  if (result.status !== 0)
-    throw new Error("Could not inspect the selected Convex Preview.")
+  const result = runConvex(args, env, branch, envFile, 30000)
+  if (result.status !== 0 || result.error)
+    throw new PreviewError(convexCommandFailure(result))
   return result.stdout.trim()
 }
 
@@ -161,28 +263,53 @@ export async function verifyAndBuildPreview(config, url, operations) {
       value?.sha !== config.sha ||
       value.branch !== config.branch ||
       value.url !== url ||
-      !value.isolated ||
-      !value.schemaReady ||
-      !(await operations.providers())
+      value.isolated !== true ||
+      value.schemaReady !== true
     )
-      throw new Error("Preview backend parity or isolation failed.")
-    return value
+      throw new PreviewError("backend parity or isolation failed")
+    if (!(await operations.providers()))
+      throw new PreviewError(
+        "backend parity failed provider ownership verification"
+      )
+    // Emit only the fields in the receipt contract.
+    return {
+      sha: config.sha,
+      branch: config.branch,
+      url,
+      isolated: true,
+      schemaReady: true,
+    }
   }
-  await verify()
+  const check = operations.verify ?? ((_phase, work) => work())
+  await check("before frontend build", verify)
   await operations.buildFrontend()
-  return verify()
+  return check("after frontend build", verify)
 }
 
-function run(args, env, cwd = root) {
-  const result = spawnSync(process.execPath, args, {
-    cwd,
-    env,
-    stdio: "inherit",
-  })
-  if (result.status !== 0)
-    throw new Error(
-      "Preview command failed. No frontend acceptance is claimed."
-    )
+export function frontendFailure(result) {
+  const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`
+  if (output.includes("Sync the matching backend revision"))
+    return "dashboard backend probe found a missing function"
+  if (output.includes("did not return the expected authentication guard"))
+    return "dashboard backend probe failed its authentication guard"
+  if (output.includes("Failed to compile")) return "Next.js compilation failed"
+  return commandFailure(result)
+}
+
+function buildFrontend(env, preview) {
+  const result = spawnSync(
+    process.execPath,
+    ["run", "--filter", "@workspace/dashboard", "build"],
+    {
+      cwd: root,
+      env,
+      stdio: preview ? "pipe" : "inherit",
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    }
+  )
+  if (result.status !== 0 || result.error)
+    throw new PreviewError(frontendFailure(result))
 }
 
 export function preparePreviewEnvironments(env, directory) {
@@ -208,111 +335,155 @@ export function preparePreviewEnvironments(env, directory) {
       const frontend = { ...childEnv, NEXT_PUBLIC_CONVEX_URL: url }
       delete frontend.CONVEX_DEPLOY_KEY
       delete frontend.CLEO_PREVIEW_ENV_FILE
+      delete frontend.CLEO_PREVIEW_URL_FILE
       return frontend
     },
   }
+}
+
+export function verifySource(sha, git = spawnSync) {
+  const options = { cwd: root, encoding: "utf8", timeout: 30000 }
+  const head = git("git", ["rev-parse", "HEAD"], options)
+  if (head.status !== 0 || head.error)
+    throw new PreviewError(`Git HEAD lookup failed (${commandFailure(head)})`)
+  if (head.stdout.trim() !== sha)
+    throw new PreviewError("Git HEAD differs from the expected source SHA")
+  const dirty = git(
+    "git",
+    ["status", "--porcelain", "--untracked-files=all"],
+    options
+  )
+  if (dirty.status !== 0 || dirty.error)
+    throw new PreviewError(`Git status failed (${commandFailure(dirty)})`)
+  if (dirty.stdout.trim())
+    throw new PreviewError(
+      "checkout contains tracked changes or untracked files"
+    )
+}
+
+export function captureDiagnostics(result) {
+  // The nested wrapper shares the CLI's output pipes. Forward only its known messages.
+  const details = [
+    "started",
+    "passed",
+    "unexpected failure",
+    "The claimed backend must be an isolated hosted Preview deployment.",
+    "Preview backend has unexpected environment variables.",
+    "Convex authentication required",
+    "installed Convex CLI rejected a command option",
+    "command timed out",
+    "command output exceeded the capture limit",
+    "command could not start",
+    "command terminated by a signal",
+    ...Array.from(
+      { length: 256 },
+      (_, status) => `command exited with status ${status}`
+    ),
+    ...Array.from({ length: 200 }, (_, status) => httpFailure(400 + status)),
+  ]
+  const allowed = new Set(
+    ["Convex deployment selection", "environment inventory"].flatMap((name) =>
+      details.map((detail) => stageMessage(name, detail))
+    )
+  )
+  return `${result.stdout ?? ""}\n${result.stderr ?? ""}`
+    .split(/\r?\n/)
+    .filter((line) => allowed.has(line))
 }
 
 async function main() {
   const env = process.env
   if (env.VERCEL_ENV === "production") {
     // Preserve the existing manually gated production build behavior.
-    run(["run", "--filter", "@workspace/dashboard", "build"], env)
+    buildFrontend(env, false)
     return
   }
   if (env.VERCEL_ENV !== "preview")
     throw new PreviewConfigurationError(
       "VERCEL_ENV must identify Preview or the manually gated Production build."
     )
-  const config = previewConfig(env)
+  const config = await stage("Preview configuration", () => previewConfig(env))
   if (process.argv.includes("--capture")) {
-    const url = previewUrl(env.NEXT_PUBLIC_CONVEX_URL)
-    verifyPreviewEnvironment(
-      previewCommand(
-        ["env", "list", "--names-only"],
-        env,
-        config.branch,
-        env.CLEO_PREVIEW_ENV_FILE
+    const url = await stage("Convex deployment selection", () =>
+      previewUrl(env.NEXT_PUBLIC_CONVEX_URL)
+    )
+    await stage("environment inventory", () => {
+      verifyPreviewEnvironment(
+        previewCommand(
+          ["env", "list", "--names-only"],
+          env,
+          config.branch,
+          env.CLEO_PREVIEW_ENV_FILE
+        )
       )
-    )
-    writeFileSync(
-      stampPath,
-      `export const previewBuild = ${JSON.stringify({ ...config, url })}\n`
-    )
-    writeFileSync(env.CLEO_PREVIEW_URL_FILE, url, { mode: 0o600 })
+      writeFileSync(
+        stampPath,
+        `export const previewBuild = ${JSON.stringify({ ...config, url })}\n`
+      )
+      writeFileSync(env.CLEO_PREVIEW_URL_FILE, url, { mode: 0o600 })
+    })
     return
   }
-  const source = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: root,
-    encoding: "utf8",
-  })
-  const dirty = spawnSync(
-    "git",
-    ["status", "--porcelain", "--untracked-files=all"],
-    { cwd: root, encoding: "utf8" }
+  await stage("source verification", () => verifySource(config.sha))
+  await stage("Clerk provider verification", () =>
+    verifyClerkInstance(env, config)
   )
-  if (
-    source.status !== 0 ||
-    source.stdout.trim() !== config.sha ||
-    dirty.status !== 0 ||
-    dirty.stdout.trim()
-  )
-    throw new Error(
-      "Preview deployment requires a clean checkout of the exact source SHA."
-    )
-  await verifyClerkInstance(env, config)
-  const directory = mkdtempSync(join(tmpdir(), "cleo-review-"))
   const original = readFileSync(stampPath)
+  const directory = mkdtempSync(join(tmpdir(), "cleo-review-"))
   try {
-    const { childEnv, envFile, frontendEnv } = preparePreviewEnvironments(
-      env,
-      directory
+    const { childEnv, envFile, frontendEnv } = await stage(
+      "Convex credential preparation",
+      () => preparePreviewEnvironments(env, directory)
     )
     // Convex runs --cmd BEFORE its push. Capture only, then await the full push.
-    run(
-      [
-        "x",
-        "--no-install",
-        "convex",
-        "deploy",
-        "--preview-name",
+    await stage("backend deployment", () => {
+      const result = runConvex(
+        [
+          "deploy",
+          "--cmd",
+          "bun ../../scripts/build-dashboard-preview.mjs --capture",
+          "--cmd-url-env-var-name",
+          "NEXT_PUBLIC_CONVEX_URL",
+        ],
+        childEnv,
         config.branch,
-        "--env-file",
-        envFile,
-        "--cmd",
-        "bun ../../scripts/build-dashboard-preview.mjs --capture",
-        "--cmd-url-env-var-name",
-        "NEXT_PUBLIC_CONVEX_URL",
-      ],
-      childEnv,
-      backend
+        envFile
+      )
+      for (const line of captureDiagnostics(result)) console.log(line)
+      if (result.status !== 0 || result.error)
+        throw new PreviewError(convexCommandFailure(result))
+    })
+    const url = await stage("selected Convex URL", () =>
+      previewUrl(readFileSync(childEnv.CLEO_PREVIEW_URL_FILE, "utf8"))
     )
-    const url = previewUrl(readFileSync(childEnv.CLEO_PREVIEW_URL_FILE, "utf8"))
-    const read = async (kind, path) => {
-      const response = await fetch(`${url}/api/${kind}`, {
+    const receipt = async () => {
+      const { body } = await providerJson(fetch, `${url}/api/query`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          path,
+          path: "previewHealth:read",
           args: {},
           format: "json",
         }),
-        signal: AbortSignal.timeout(15000),
       })
-      const receipt = await response.json()
-      if (!response.ok || receipt.status !== "success")
-        throw new Error("Preview receipt failed.")
-      return receipt.value
+      if (body?.status !== "success")
+        throw new PreviewError(
+          "Convex query did not return a successful receipt"
+        )
+      return body.value
     }
     const value = await verifyAndBuildPreview(config, url, {
-      receipt: () => read("query", "previewHealth:read"),
-      providers: () => {
-        verifyPreviewEnvironment(
-          previewCommand(
-            ["env", "list", "--names-only"],
-            childEnv,
-            config.branch,
-            envFile
+      receipt,
+      verify: (phase, work) => stage(`parity receipt (${phase})`, work),
+      providers: async () => {
+        await stage("environment inventory", () =>
+          verifyPreviewEnvironment(
+            previewCommand(
+              ["env", "list", "--names-only"],
+              childEnv,
+              config.branch,
+              envFile
+            )
           )
         )
         return (
@@ -328,16 +499,18 @@ async function main() {
           ) === "true"
         )
       },
-      buildFrontend: async () =>
-        run(
-          ["run", "--filter", "@workspace/dashboard", "build"],
-          frontendEnv(url)
+      buildFrontend: () =>
+        stage("frontend compilation", () =>
+          buildFrontend(frontendEnv(url), true)
         ),
     })
     console.log(JSON.stringify({ previewReceipt: value }))
   } finally {
-    writeFileSync(stampPath, original)
-    rmSync(directory, { recursive: true, force: true })
+    try {
+      writeFileSync(stampPath, original)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   }
 }
 
@@ -347,7 +520,8 @@ if (
 )
   await main().catch((error) => {
     console.error(
-      error instanceof PreviewConfigurationError
+      error instanceof PreviewConfigurationError ||
+        error instanceof PreviewError
         ? error.message
         : "Dashboard preview build failed. Check the Preview key, trusted source, origin and isolation configuration. See docs/isolated-review-preview.md."
     )
