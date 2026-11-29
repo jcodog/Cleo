@@ -1,0 +1,31 @@
+apps/dashboard/src/features/account/PersonalBilling.tsx
+  s_01b19d5ab05a6c::t_36386675e6f717 135,230
+apps/dashboard/src/features/billing/PaymentForms.tsx
+  s_01b19d5ab05a6c::t_36386675e6f717 212-213
+  s_01b19d5ab05a6c::t_04b78fe5b86dc9 122
+packages/backend/convex/billingPortalActions.ts
+  s_01b19d5ab05a6c::t_36386675e6f717 348-350
+apps/dashboard/tests/twitch/review-billing.spec.ts
+  s_01b19d5ab05a6c::t_04b78fe5b86dc9 190,221-237
+  s_01b19d5ab05a6c::t_36386675e6f717 238-239,261
+apps/dashboard/src/features/billing/PaymentDetails.tsx
+  s_01b19d5ab05a6c::t_36386675e6f717 201,329
+packages/backend/convex/billingPortalActions.test.ts
+  s_01b19d5ab05a6c::t_4b4b625d640f5d 435,442-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac6b1a73be1d98c1d250878adfaa20035c00f6c7",
+  "prompts": {},
+  "sessions": {
+    "s_01b19d5ab05a6c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227f9-0863-7163-85f5-43db716060bd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
