@@ -1,7 +1,7 @@
 import { PersonalBilling } from "@/features/account/PersonalBilling"
 import { BackendBoundary } from "@/features/app-shell/BackendBoundary"
 
-export const metadata = { title: "Payment details" }
+export const metadata = { title: "Payment methods" }
 export default function PaymentDetailsPage() {
   return (
     <BackendBoundary feature="Billing">

@@ -12,18 +12,8 @@ export function AppShell({
   showDiscordGuildSelect,
   showPlatformSelector,
   staffEntry,
-  hideSidebar = false,
   showLinkedRoles = true,
 }: AppShellProps) {
-  if (hideSidebar)
-    return (
-      <main className="flex min-h-svh w-full flex-col">
-        <AppTopbar staffEntry={staffEntry} showSidebar={false} />
-        <section id="dashboard-page" className="flex flex-1 p-3 sm:p-6">
-          {children}
-        </section>
-      </main>
-    )
   return (
     <SidebarProvider>
       <Toaster />
@@ -35,7 +25,7 @@ export function AppShell({
         showLinkedRoles={showLinkedRoles}
       />
 
-      <SidebarInset className="min-h-0 overflow-hidden">
+      <SidebarInset className="min-h-0 min-w-0">
         <div className="flex min-h-0 flex-1 flex-col">
           <AppTopbar staffEntry={staffEntry} />
           <section

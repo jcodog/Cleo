@@ -81,6 +81,7 @@ test("staff UserButton composes Clerk menu navigation only when authorized", asy
   assert.equal(hidden.props.userProfileUrl, "/account")
   assert.deepEqual(hidden.props.appearance?.elements, {
     userButtonPopoverActionButton__signOut: { display: "none" },
+    userButtonOuterIdentifier: "hidden sm:block",
   })
 
   const hiddenMenu = hidden.props.children
@@ -96,21 +97,16 @@ test("staff UserButton composes Clerk menu navigation only when authorized", asy
   assertSignOut(hiddenItems[2])
 
   for (const [pathname, labels] of [
-    ["/billing", ["Back to dashboard", "manageAccount", "Sign out"]],
-    [
-      "/billing/payment-details",
-      ["Back to dashboard", "manageAccount", "Sign out"],
-    ],
+    ["/billing", ["manageAccount", "Sign out"]],
+    ["/billing/payment-details", ["manageAccount", "Sign out"]],
     ["/kick", ["Back to dashboard", "Billing", "manageAccount", "Sign out"]],
     [
       "/discord/linked-role",
       ["Back to dashboard", "Billing", "manageAccount", "Sign out"],
     ],
-    ["/account", ["Back to dashboard", "Billing", "manageAccount", "Sign out"]],
-    [
-      "/account/security",
-      ["Back to dashboard", "Billing", "manageAccount", "Sign out"],
-    ],
+    ["/account", ["manageAccount", "Sign out"]],
+    ["/account/security", ["manageAccount", "Sign out"]],
+    ["/staff/billing/products", ["Billing", "manageAccount", "Sign out"]],
   ] as const) {
     const rendered = StaffUserButton({
       staffLink: null,
@@ -120,9 +116,6 @@ test("staff UserButton composes Clerk menu navigation only when authorized", asy
       children: ReactNode
     }>
     const items = React.Children.toArray(menu.props.children)
-    const dashboard = items[0]
-    assert.ok(isValidElement<MockLinkProps>(dashboard))
-    assert.equal(dashboard.props.href, "/dashboard")
     assert.deepEqual(
       items.map(
         (item) => (item as ReactElement<{ label: string }>).props.label
@@ -133,13 +126,7 @@ test("staff UserButton composes Clerk menu navigation only when authorized", asy
   for (const expected of [
     {
       href: "/staff",
-      icon: "shield-lock" as const,
       label: "Staff Dashboard" as const,
-    },
-    {
-      href: "/dashboard",
-      icon: "home" as const,
-      label: "Cleo Dashboard" as const,
     },
   ]) {
     const rendered = StaffUserButton({

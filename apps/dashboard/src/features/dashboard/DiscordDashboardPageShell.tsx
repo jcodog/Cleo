@@ -58,7 +58,6 @@ export function DiscordDashboardPageShell() {
     )
   }, [])
   const [search, setSearch] = useState("")
-  const refresh = useQuery(api.communityRoles.refreshProgress)
   const { isLoading: isConvexAuthLoading } = useConvexAuth()
   const currentUser = useQuery(api.queries.dashboard.account.currentUser.get)
   const directory = useQuery(
@@ -103,13 +102,13 @@ export function DiscordDashboardPageShell() {
 
   return (
     <DashboardFrame>
-      {directory && directory.status !== "ready" ? (
+      {directory &&
+      directory.status !== "ready" &&
+      directory.status !== "pending" ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {directory.status === "pending" || refresh?.state === "pending"
-            ? "Verifying Discord permissions. Your server directory stays here while we check."
-            : directory.status === "missingDiscord"
-              ? "Connect Discord in your account to find your servers."
-              : "Discord verification needs refreshing. Listed servers reflect your last verified access. Server tools remain restricted until verification succeeds."}
+          {directory.status === "missingDiscord"
+            ? "Connect Discord in your account to find your servers."
+            : "Discord verification needs refreshing. Listed servers reflect your last verified access. Server tools remain restricted until verification succeeds."}
         </p>
       ) : null}
       {isLoading ? (

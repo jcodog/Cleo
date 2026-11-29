@@ -9,7 +9,7 @@ for (const width of [1440, 375]) {
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 1000 })
-    await page.goto(`/billing${fixture}`)
+    await page.goto(`/billing/subscriptions${fixture}`)
     await expect(
       page.getByRole("heading", { name: "Subscriptions" })
     ).toBeVisible()
@@ -23,8 +23,8 @@ for (const width of [1440, 375]) {
       await page.getByRole("button", { name: "Toggle Sidebar" }).click()
     }
     await expect(
-      page.getByRole("link", { name: "Payment details" })
-    ).toHaveAttribute("href", "/billing/payment-details")
+      page.getByRole("link", { name: "Payment Methods" })
+    ).toHaveAttribute("href", "/billing")
     await expect(page.getByRole("link", { name: "Invoices" })).toHaveAttribute(
       "href",
       "/billing/invoices"
@@ -60,12 +60,24 @@ for (const width of [1440, 375]) {
       path: info.outputPath(`account-connections-${width}.png`),
       fullPage: true,
     })
+    const dashboard = page.getByRole("link", { name: "Dashboard", exact: true })
+    await expect(dashboard).toHaveAttribute("href", "/dashboard")
+    await expect(
+      page.getByRole("main").getByRole("button", { name: "Toggle Sidebar" })
+    ).toBeVisible()
+    await dashboard.focus()
+    await page.keyboard.press("Enter")
+    await expect(page).toHaveURL(/\/dashboard\/(?:\d+|servers)$/)
+    await expect(dashboard).toHaveCount(0)
   })
   test(`staff product and price tables and confirmation work at ${width}px`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 1000 })
     await page.goto(`/staff/billing/products${fixture}`)
+    await expect(
+      page.getByRole("link", { name: "Dashboard", exact: true })
+    ).toHaveAttribute("href", "/dashboard")
     await expect(
       page.getByRole("table", { name: "Stripe products" })
     ).toBeVisible()
@@ -152,7 +164,7 @@ test("empty purchaser billing and restricted staff catalogue have intentional st
     if (message.type() === "error" && message.text().includes("nativeButton"))
       buttonErrors.push(message.text())
   })
-  await page.goto(`/billing${fixture}&emptyBilling`)
+  await page.goto(`/billing/subscriptions${fixture}&emptyBilling`)
   await expect(
     page.getByRole("heading", { name: "No subscriptions yet" })
   ).toBeVisible()

@@ -564,11 +564,12 @@ function NavigationFixture() {
           params.has("accountUI") ? (
             <PersonalBilling
               view={
-                pathname.endsWith("/payment-details")
-                  ? "payment-details"
-                  : pathname.endsWith("/invoices")
-                    ? "invoices"
-                    : "subscriptions"
+                pathname.endsWith("/invoices")
+                  ? "invoices"
+                  : pathname === "/account/billing" ||
+                      pathname.endsWith("/subscriptions")
+                    ? "subscriptions"
+                    : "payment-details"
               }
             />
           ) : (

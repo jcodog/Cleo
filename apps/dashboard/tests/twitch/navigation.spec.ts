@@ -7,8 +7,9 @@ test("permission gaps stay on the workspace and confirmed loss redirects with a 
     "/dashboard/333333333333333333?community&navigation&workspaceGate&pendingDirectory"
   )
   await expect(
-    page.getByText("Checking Discord permissions", { exact: true })
+    page.getByRole("region", { name: "Server overview" })
   ).toBeVisible()
+  await expect(page.getByText("Checking Discord permissions")).toHaveCount(0)
   await expect(page.getByRole("button", { name: /save/i })).toHaveCount(0)
   await page.evaluate(() =>
     window.dispatchEvent(
@@ -150,7 +151,7 @@ test("entry waits for verification, empty accounts open the directory, and serve
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0)
   await expect(
     page.getByText("Verifying server access…", { exact: true })
-  ).toBeVisible()
+  ).toHaveCount(0)
   await expect(
     page.getByRole("link", { name: "View all servers", exact: true })
   ).toHaveCount(0)
@@ -249,7 +250,7 @@ test("directory survives slow verification, removes revoked servers and keeps ab
     page
       .getByRole("status")
       .filter({ hasText: "Verifying Discord permissions" })
-  ).toBeVisible()
+  ).toHaveCount(0)
   await page.evaluate(() =>
     window.dispatchEvent(
       new CustomEvent("directory-fixture", {

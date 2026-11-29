@@ -81,28 +81,25 @@ export function DashboardEntry({
       : undefined
   const unavailable =
     directory?.status === "unavailable" || directory?.status === "expired"
-  return (
-    <div className="w-full">
-      <p role="status" className="text-sm text-muted-foreground">
-        {unavailable
-          ? "Cleo couldn’t verify Discord access right now."
-          : directory?.status === "pending"
-            ? "Verifying server access…"
-            : "Opening your server…"}
-      </p>
-      {unavailable ? (
+  if (unavailable)
+    return (
+      <div className="mx-auto w-full max-w-7xl space-y-2 px-4 py-6 md:px-6">
+        <p role="alert" className="text-sm text-muted-foreground">
+          Cleo couldn’t verify Discord access right now.
+        </p>
         <Link
           href="/dashboard/servers"
           className="text-sm underline underline-offset-4"
         >
           Open server directory
         </Link>
-      ) : (
-        <WorkspaceSkeleton
-          name={displayGuild?.name}
-          iconUrl={displayGuild?.iconUrl}
-        />
-      )}
-    </div>
+      </div>
+    )
+
+  return (
+    <WorkspaceSkeleton
+      name={displayGuild?.name}
+      iconUrl={displayGuild?.iconUrl}
+    />
   )
 }

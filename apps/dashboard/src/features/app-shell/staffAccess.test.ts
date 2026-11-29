@@ -10,15 +10,11 @@ test("top-bar staff entry is gated by ready staff tool access", () => {
   assert.equal(canShowStaffTools({ status: "ready" }), true)
 })
 
-test("top-bar staff entry points back to dashboard on staff routes", () => {
-  assert.deepEqual(getStaffTopbarEntry("staff", { status: "ready" }), {
-    href: "/dashboard",
-    mode: "dashboard",
-  })
+test("top-bar staff entry only appears outside staff routes", () => {
+  assert.equal(getStaffTopbarEntry("staff", { status: "ready" }), null)
 
   assert.deepEqual(getStaffTopbarEntry("discord", { status: "ready" }), {
     href: "/staff",
-    mode: "staff",
   })
 
   assert.equal(getStaffTopbarEntry("staff", { status: "disabled" }), null)

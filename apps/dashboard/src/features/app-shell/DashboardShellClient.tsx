@@ -258,22 +258,28 @@ export function DashboardShellClient({
   ]
 
   const platformNavSections: Record<AppShellArea, AppShellNavSection[]> = {
-    account: [],
+    account: [
+      {
+        items: [{ title: "Billing", href: "/billing", icon: IconCreditCard }],
+      },
+    ],
     billing: [
       {
         title: "Billing",
         items: [
           {
-            title: "Subscriptions",
+            title: "Payment Methods",
             href: "/billing",
-            icon: IconRepeat,
-            isActive: pathname === "/billing",
+            icon: IconCreditCard,
+            isActive:
+              pathname === "/billing" ||
+              pathname === "/billing/payment-details",
           },
           {
-            title: "Payment details",
-            href: "/billing/payment-details",
-            icon: IconCreditCard,
-            isActive: pathname === "/billing/payment-details",
+            title: "Subscriptions",
+            href: "/billing/subscriptions",
+            icon: IconRepeat,
+            isActive: pathname === "/billing/subscriptions",
           },
           {
             title: "Invoices",
@@ -322,7 +328,6 @@ export function DashboardShellClient({
 
   return (
     <AppShell
-      hideSidebar={currentArea === "account"}
       footerNavSections={[]}
       showLinkedRoles={currentArea !== "billing" && currentArea !== "account"}
       navSections={

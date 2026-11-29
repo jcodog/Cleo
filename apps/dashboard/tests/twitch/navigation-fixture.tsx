@@ -24,10 +24,11 @@ export function useRouter() {
 }
 export default function Link({
   href,
+  prefetch: _prefetch,
   children,
   onClick,
   ...props
-}: React.ComponentProps<"a"> & { href: string }) {
+}: React.ComponentProps<"a"> & { href: string; prefetch?: boolean }) {
   const router = useRouter()
   return (
     <a

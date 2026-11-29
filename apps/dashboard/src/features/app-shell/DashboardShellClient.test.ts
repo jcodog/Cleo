@@ -143,20 +143,18 @@ test("Twitch shell renders account settings navigation through the shared sideba
   const account = shell()
   assert.equal(account.showPlatformSelector, false)
   assert.equal(account.showDiscordGuildSelect, false)
-  assert.equal(account.hideSidebar, true)
-  assert.deepEqual(account.navSections, [])
+  assert.equal(account.navSections[0]?.items[0]?.href, "/billing")
   assert.deepEqual(account.footerNavSections, [])
   pathname = "/billing/payment-details"
   const billing = shell()
-  assert.equal(billing.hideSidebar, false)
   assert.equal(billing.showLinkedRoles, false)
   assert.equal(billing.showPlatformSelector, false)
   assert.equal(billing.showDiscordGuildSelect, false)
   assert.deepEqual(
     billing.navSections[0]?.items.map((item) => [item.href, item.isActive]),
     [
-      ["/billing", false],
-      ["/billing/payment-details", true],
+      ["/billing", true],
+      ["/billing/subscriptions", false],
       ["/billing/invoices", false],
     ]
   )

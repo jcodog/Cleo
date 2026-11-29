@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type RefObject } from "react"
 import {
   AddressElement,
   Elements,
@@ -17,6 +17,7 @@ import { api } from "@workspace/backend/convex/_generated/api.js"
 import { dashboardEnv } from "@workspace/env/dashboard"
 import { Button } from "@workspace/ui/components/button"
 import { Input } from "@workspace/ui/components/input"
+import { Skeleton } from "@workspace/ui/components/skeleton"
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,11 @@ type Setup = FunctionReturnType<typeof api.billingPortalActions.beginSetup>
 type SetupResult = FunctionReturnType<
   typeof api.billingPortalActions.completeSetup
 >
+const billingDialogClass =
+  "max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:max-w-lg sm:p-6 motion-reduce:animate-none"
+const billingFormActions = "flex flex-wrap justify-end gap-2 border-t pt-4"
+const billingFormError =
+  "rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
 const publicKey = dashboardEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 const stripePromise = publicKey?.startsWith("pk_test_")
   ? loadStripe(publicKey).catch(() => null)
@@ -81,10 +87,12 @@ function useAppearance() {
 
 export function PaymentSetupDialog({
   setup,
+  returnFocus,
   onSaved,
   onClose,
 }: {
   setup: Setup
+  returnFocus: RefObject<HTMLButtonElement | null>
   onSaved: (result: SetupResult) => void
   onClose: () => void
 }) {
@@ -117,15 +125,15 @@ export function PaymentSetupDialog({
         if (!open) void close()
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Add payment method</DialogTitle>
+      <DialogContent finalFocus={returnFocus} className={billingDialogClass}>
+        <DialogHeader className="pr-8">
+          <DialogTitle className="text-lg">Add payment method</DialogTitle>
           <DialogDescription>
             Save a payment method for future invoices. You won’t be charged now.
           </DialogDescription>
         </DialogHeader>
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className={billingFormError}>
             {error}
           </p>
         ) : null}
@@ -142,12 +150,30 @@ export function PaymentSetupDialog({
               onCancel={close}
             />
           </Elements>
-        ) : failed ? (
-          <p role="alert">
-            Secure payment collection is unavailable. Please contact support.
-          </p>
         ) : (
-          <p role="status">Loading secure payment form…</p>
+          <>
+            {failed ? (
+              <p role="alert" className={billingFormError}>
+                The payment form could not load. Close it and try again.
+              </p>
+            ) : (
+              <Skeleton
+                aria-busy="true"
+                aria-label="Payment form"
+                className="h-32 w-full"
+              />
+            )}
+            <div className={billingFormActions}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void close()}
+              >
+                Cancel
+              </Button>
+            </div>
+          </>
         )}
       </DialogContent>
     </Dialog>
@@ -203,7 +229,7 @@ function PaymentSetupForm({
     <form onSubmit={submit} className="space-y-5">
       <PaymentElement options={{ layout: "tabs" }} />
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className={billingFormError}>
           {error}
         </p>
       ) : null}
@@ -212,10 +238,7 @@ function PaymentSetupForm({
         subscriptions you purchase. You can select your account default in saved
         payment methods.
       </p>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy || !stripe || !elements}>
-          {busy ? "Saving…" : "Save payment method"}
-        </Button>
+      <div className={billingFormActions}>
         <Button
           type="button"
           variant="outline"
@@ -224,6 +247,9 @@ function PaymentSetupForm({
         >
           Cancel
         </Button>
+        <Button type="submit" disabled={busy || !stripe || !elements}>
+          {busy ? "Saving…" : "Save payment method"}
+        </Button>
       </div>
     </form>
   )
@@ -231,10 +257,12 @@ function PaymentSetupForm({
 
 export function BillingDetailsDialog({
   customer,
+  returnFocus,
   onSaved,
   onClose,
 }: {
   customer: BillingProfile["customer"]
+  returnFocus: RefObject<HTMLButtonElement | null>
   onSaved: () => void
   onClose: () => void
 }) {
@@ -248,9 +276,9 @@ export function BillingDetailsDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Billing details</DialogTitle>
+      <DialogContent finalFocus={returnFocus} className={billingDialogClass}>
+        <DialogHeader className="pr-8">
+          <DialogTitle className="text-lg">Billing details</DialogTitle>
           <DialogDescription>
             The name, email and address shown on future invoices.
           </DialogDescription>
@@ -269,11 +297,15 @@ export function BillingDetailsDialog({
             />
           </Elements>
         ) : failed ? (
-          <p role="alert">
+          <p role="alert" className={billingFormError}>
             Secure address collection is unavailable. Please contact support.
           </p>
         ) : (
-          <p role="status">Loading secure billing form…</p>
+          <Skeleton
+            aria-busy="true"
+            aria-label="Billing details form"
+            className="h-40 w-full"
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -377,14 +409,11 @@ function BillingDetailsForm({
         }}
       />
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className={billingFormError}>
           {error}
         </p>
       ) : null}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={busy || !elements}>
-          {busy ? "Saving…" : "Save billing details"}
-        </Button>
+      <div className={billingFormActions}>
         <Button
           type="button"
           variant="outline"
@@ -392,6 +421,9 @@ function BillingDetailsForm({
           onClick={onClose}
         >
           Cancel
+        </Button>
+        <Button type="submit" disabled={busy || !elements}>
+          {busy ? "Saving…" : "Save billing details"}
         </Button>
       </div>
     </form>

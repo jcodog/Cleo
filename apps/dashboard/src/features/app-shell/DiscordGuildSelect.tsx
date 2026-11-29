@@ -65,8 +65,6 @@ function GuildIcon({
 /** Switch servers explicitly while retaining directory entries during verification. */
 export function DiscordGuildSelect() {
   const { userId } = useAuth()
-  const refresh = useQuery(api.communityRoles.refreshProgress)
-  const verifying = refresh?.state === "pending"
   const router = useRouter()
   const pathname = usePathname()
   const directory = useQuery(
@@ -94,7 +92,6 @@ export function DiscordGuildSelect() {
   const selectedGuild = guildOptions.find(
     (guild) => guild.discordGuildId === selectedDiscordGuildId
   )
-  const isLoading = manageableGuilds === undefined || verifying
 
   /** Open installation from the directory without changing the current server selection. */
   function handleAddGuild() {
@@ -107,15 +104,11 @@ export function DiscordGuildSelect() {
 
   const triggerLabel =
     selectedGuild?.name ??
-    (isLoading
-      ? verifying
-        ? "Verifying servers"
-        : "Loading servers"
-      : pathname === "/dashboard/servers"
-        ? "All servers"
-        : guildOptions.length > 0
-          ? "Select a server"
-          : "No servers")
+    (pathname === "/dashboard/servers"
+      ? "All servers"
+      : manageableGuilds?.length === 0 && directory?.status === "ready"
+        ? "No servers"
+        : "Select a server")
 
   return (
     <div className="flex flex-col gap-1.5 px-1 pt-1 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">

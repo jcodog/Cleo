@@ -9,6 +9,7 @@ import { formatStripeAmount } from "@/features/community/formatStripeAmount"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
+import { Skeleton } from "@workspace/ui/components/skeleton"
 import {
   PaymentDetails,
   BillingInvoices,
@@ -17,16 +18,11 @@ import type { BillingProfile } from "@/features/billing/PaymentForms"
 
 export type BillingView = "subscriptions" | "payment-details" | "invoices"
 
-export function PersonalBilling({
-  view = "subscriptions",
-}: {
-  view?: BillingView
-}) {
+export function PersonalBilling({ view }: { view: BillingView }) {
   const { userId, sessionId, isLoaded } = useAuth()
   const { isAuthenticated, isLoading } = useConvexAuth()
-  if (!isLoaded || !userId) return <p role="status">Loading billing account…</p>
-  if (isLoading) return <p role="status">Connecting your billing account…</p>
-  if (!isAuthenticated)
+  if (!isLoaded || isLoading) return <BillingSkeleton />
+  if (!isAuthenticated || !userId)
     return (
       <p role="alert">
         Your account connection could not be verified. Sign in again to load
@@ -35,6 +31,19 @@ export function PersonalBilling({
     )
   return (
     <Billing key={`${userId}:${sessionId}`} clerkUserId={userId} view={view} />
+  )
+}
+
+function BillingSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Billing"
+      className="mx-auto w-full max-w-7xl space-y-5 py-2"
+    >
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="aspect-[1.586] w-full max-w-xs rounded-xl" />
+    </div>
   )
 }
 
@@ -178,26 +187,23 @@ function Billing({
       window.location.assign(url)
     })
   }
-  if (!ledger || ledger.clerkUserId !== clerkUserId)
-    return <p role="status">Loading billing…</p>
+  if (!ledger || ledger.clerkUserId !== clerkUserId) return <BillingSkeleton />
   return (
-    <section className="mx-auto w-full max-w-6xl space-y-8 py-3 sm:py-6">
+    <section className="mx-auto w-full max-w-7xl min-w-0 space-y-6 py-2 sm:py-4">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-xl space-y-2">
           <h1 className="font-heading text-2xl font-medium">
             {view === "subscriptions"
               ? "Subscriptions"
               : view === "payment-details"
-                ? "Payment details"
+                ? "Payment methods"
                 : "Invoices"}
           </h1>
-          <p className="text-sm leading-6 text-muted-foreground">
-            {view === "subscriptions"
-              ? "Manage your community Premium subscriptions."
-              : view === "payment-details"
-                ? "Manage your saved payment methods and billing address."
-                : "View and download your invoices."}
-          </p>
+          {view === "subscriptions" ? (
+            <p className="text-sm leading-6 text-muted-foreground">
+              Manage your community Premium subscriptions.
+            </p>
+          ) : null}
         </div>
         {view === "subscriptions" &&
         ledger.canManageBilling &&

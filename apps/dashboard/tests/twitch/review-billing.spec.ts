@@ -206,7 +206,7 @@ test("a slow older setup status cannot clear the newer processing setup", async 
 test("subscriptions show each price and a fallback when plan information is unavailable", async ({
   page,
 }) => {
-  const billing = "/billing?community&navigation&accountUI"
+  const billing = "/billing/subscriptions?community&navigation&accountUI"
   await page.goto(billing + "&multiplePlans")
   await expect(
     page.getByText("Cleo Server Premium · £4.99 / month")
@@ -230,11 +230,19 @@ test("saving a first method leaves the default unset until explicitly selected",
   await page.goto(
     "/billing/payment-details?community&navigation&accountUI&emptyBilling"
   )
-  await expect(page.getByText("Choose a default payment method")).toBeVisible()
-  await expect(page.getByText("Account default", { exact: true })).toHaveCount(0)
-  await page.getByRole("button", { name: "1 saved payment method" }).click()
+  await expect(
+    page.getByRole("img", { name: /visa card ending 1111/ })
+  ).toBeVisible()
+  await expect(page.getByRole("img", { name: /Default/ })).toHaveCount(0)
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
   await page.getByRole("button", { name: "Make default" }).click()
-  await expect(page.getByText("Account default", { exact: true })).toBeVisible()
+  await expect(
+    page.getByRole("dialog").getByText("Default", { exact: true })
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(
+    page.getByRole("img", { name: /visa card ending 1111.*Default/ })
+  ).toBeVisible()
 })
 
 test("a successful profile reload clears the earlier failure after payment setup recovery", async ({
@@ -247,7 +255,7 @@ test("a successful profile reload clears the earlier failure after payment setup
     )
   )
   await page.goto(
-    "/billing?community&navigation&accountUI&emptyBilling&failFirstProfile"
+    "/billing/subscriptions?community&navigation&accountUI&emptyBilling&failFirstProfile"
   )
   const failure = page.getByText("Subscription details could not be loaded.")
   await expect(failure).toBeVisible()
