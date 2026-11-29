@@ -1,0 +1,19 @@
+scripts/assets/welcome-render-golden.json
+  s_e6137ca6eb2020::t_e488ea9c61b9bc 2-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b122c97fb3a4fdf1eb8f269c34c7d6089cda857e",
+  "prompts": {},
+  "sessions": {
+    "s_e6137ca6eb2020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227b1-80e9-70a0-b4e0-461de2c26f48",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
