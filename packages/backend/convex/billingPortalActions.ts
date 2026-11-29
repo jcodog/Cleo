@@ -345,11 +345,9 @@ export const completeSetup = action({
       return "failed"
     if (intent.status !== "succeeded" || !intent.payment_method)
       throw new ConvexError("The payment method has not been saved. Try again.")
-    await setCustomerDefault(
-      context.customer.stripeCustomerId,
-      intent.payment_method,
-      `cleo-method-default:${id}`
-    )
+    // SetupIntent success attaches the method. Recovering it must never change
+    // a default chosen separately in Cleo or in the Stripe Customer Portal.
+    await ownMethod(context.customer.stripeCustomerId, intent.payment_method)
     return "saved"
   },
 })

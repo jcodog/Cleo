@@ -160,7 +160,6 @@ export function billingFixture(path: string, args: unknown): unknown {
         },
         ...methods.filter((method) => method.id !== "pm_new"),
       ]
-      customer.defaultMethodId = "pm_new"
       return "saved"
     }
     if (params.has("failFirstProfile"))

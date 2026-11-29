@@ -432,15 +432,83 @@ test("setup completion trusts verified Stripe status and ownership, never a clie
     }),
     "saved"
   )
-  const writes = calls.filter((call) => call.method === "POST")
-  assert.equal(writes.length, 1)
-  assert.equal(
-    writes[0]?.fields.get("invoice_settings[default_payment_method]"),
-    "pm_alice"
-  )
+  assert.ok(calls.every((call) => call.method === "GET"))
   assert.equal(
     await f.t.run((ctx) => ctx.db.query("paidCommunityActivations").first()),
     null
+  )
+})
+
+test("delayed and replayed setup completions preserve the default selected in another session or Portal", async (t) => {
+  const f = await fixture()
+  const anotherSession = f.t.withIdentity({ subject: "alice" })
+  let olderStatus = "processing"
+  let failRead = true
+  let defaultMethod = "pm_alice"
+  const calls = transport(t, (path, fields, init) => {
+    if (path === "/customers/cus_alice" && init?.method === "POST") {
+      defaultMethod = fields.get("invoice_settings[default_payment_method]")!
+      return customer
+    }
+    if (path.startsWith("/setup_intents/")) {
+      const id = path.split("/").at(-1)
+      return {
+        id,
+        customer: "cus_alice",
+        livemode: false,
+        client_secret: null,
+        status: id === "seti_older" ? olderStatus : "succeeded",
+        payment_method: id === "seti_older" ? "pm_older" : "pm_newer",
+        metadata: { cleo_user: f.alice },
+      }
+    }
+    if (path.startsWith("/payment_methods/")) {
+      const id = path.split("/").at(-1)
+      if (id === "pm_older" && failRead) throw new Error("Stripe unavailable")
+      return { ...card, id }
+    }
+    throw new Error(`Unexpected request: ${path}`)
+  })
+  const olderSetup = { setupIntentId: "seti_older" }
+  assert.equal(
+    await f.payer.action(api.billingPortalActions.completeSetup, olderSetup),
+    "processing"
+  )
+  await anotherSession.action(api.billingPortalActions.makeDefault, {
+    paymentMethodId: "pm_selected",
+    key,
+  })
+  olderStatus = "succeeded"
+  await assert.rejects(
+    f.payer.action(api.billingPortalActions.completeSetup, olderSetup)
+  )
+  assert.equal(defaultMethod, "pm_selected")
+  failRead = false
+  assert.deepEqual(
+    await Promise.all([
+      anotherSession.action(api.billingPortalActions.completeSetup, olderSetup),
+      f.payer.action(api.billingPortalActions.completeSetup, {
+        setupIntentId: "seti_newer",
+      }),
+    ]),
+    ["saved", "saved"]
+  )
+  assert.equal(defaultMethod, "pm_selected")
+  defaultMethod = "pm_portal"
+  assert.equal(
+    await f.payer.action(api.billingPortalActions.completeSetup, olderSetup),
+    "saved"
+  )
+  await assert.rejects(
+    f.other.action(api.billingPortalActions.completeSetup, olderSetup),
+    /billing account is unavailable/
+  )
+  assert.equal(defaultMethod, "pm_portal")
+  const writes = calls.filter((call) => call.method === "POST")
+  assert.equal(writes.length, 1)
+  assert.equal(
+    writes[0]?.headers.get("Idempotency-Key"),
+    `cleo-default:${f.alice}:${key}`
   )
 })
 

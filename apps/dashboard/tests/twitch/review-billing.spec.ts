@@ -187,7 +187,7 @@ test("a slow older setup status cannot clear the newer processing setup", async 
   await page
     .getByRole("button", { name: "Add payment method", exact: true })
     .click()
-  const setup = page.getByRole("dialog", { name: "Update payment method" })
+  const setup = page.getByRole("dialog", { name: "Add payment method" })
   await setup.getByRole("button", { name: "Save payment method" }).click()
   await expect(setup).toHaveCount(0)
   const check = page.getByRole("button", { name: "Check payment setup status" })
@@ -218,6 +218,25 @@ test("subscriptions show each price and a fallback when plan information is unav
   ).toBeVisible()
 })
 
+test("saving a first method leaves the default unset until explicitly selected", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "cleo:billing-setup:fixture-clerk:fixture-session",
+      "seti_fixture"
+    )
+  )
+  await page.goto(
+    "/billing/payment-details?community&navigation&accountUI&emptyBilling"
+  )
+  await expect(page.getByText("Choose a default payment method")).toBeVisible()
+  await expect(page.getByText("Account default", { exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "1 saved payment method" }).click()
+  await page.getByRole("button", { name: "Make default" }).click()
+  await expect(page.getByText("Account default", { exact: true })).toBeVisible()
+})
+
 test("a successful profile reload clears the earlier failure after payment setup recovery", async ({
   page,
 }) => {
@@ -239,7 +258,7 @@ test("a successful profile reload clears the earlier failure after payment setup
     window.dispatchEvent(new Event("resolve-profile-recovery-setup"))
   )
   await expect(
-    page.getByText("Payment method saved as your default.")
+    page.getByText("Payment method saved.", { exact: true })
   ).toBeVisible()
   await expect(
     page.getByRole("heading", { name: "No subscriptions yet" })

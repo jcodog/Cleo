@@ -132,7 +132,7 @@ function Billing({
           setPendingSetup(null)
           setNotice(
             status === "saved"
-              ? "Payment method saved as your default."
+              ? "Payment method saved."
               : "Payment setup was not completed. Please try again."
           )
           setProfileRevision((value) => value + 1)
@@ -227,7 +227,7 @@ function Billing({
                 refreshProfile()
                 setNotice(
                   status === "saved"
-                    ? "Payment method saved as your default."
+                    ? "Payment method saved."
                     : "Payment setup was not completed. Please try again."
                 )
               } else

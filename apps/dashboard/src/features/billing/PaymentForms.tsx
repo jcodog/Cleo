@@ -119,7 +119,7 @@ export function PaymentSetupDialog({
     >
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Update payment method</DialogTitle>
+          <DialogTitle>Add payment method</DialogTitle>
           <DialogDescription>
             Save a payment method for future invoices. You won’t be charged now.
           </DialogDescription>
@@ -209,8 +209,8 @@ function PaymentSetupForm({
       ) : null}
       <p className="text-xs leading-5 text-muted-foreground">
         By saving, you authorise Cleo to use this method for future invoices for
-        subscriptions you purchase. It becomes your account’s default payment
-        method.
+        subscriptions you purchase. You can select your account default in saved
+        payment methods.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy || !stripe || !elements}>

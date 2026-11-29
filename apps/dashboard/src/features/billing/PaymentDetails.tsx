@@ -198,7 +198,7 @@ export function PaymentDetails({
               onClick={() => void startSetup()}
             >
               <IconPlus aria-hidden />
-              {defaultMethod ? "Update" : "Add payment method"}
+              Add payment method
             </Button>
           </header>
           {defaultMethod ? (
@@ -326,7 +326,7 @@ export function PaymentDetails({
               result === "processing"
                 ? "Your bank is confirming the payment method. Check its status below before trying again."
                 : result === "saved"
-                  ? "Payment method saved as your default."
+                  ? "Payment method saved."
                   : "Payment setup was not completed. Please try again."
             )
             onRefresh()
