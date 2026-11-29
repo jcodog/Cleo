@@ -188,7 +188,7 @@ const requiredPreviewVariables = [
   "STRIPE_TEST_CHECKOUT_ENABLED",
   "STRIPE_CATALOGUE_WRITES_ENABLED",
 ]
-const missingPreviewVariables = `Preview backend must configure all of: ${requiredPreviewVariables.join(", ")}.`
+const missingPreviewVariables = "Missing mandatory Preview variables"
 
 export function verifyPreviewEnvironment(inventory) {
   const names = new Set(inventory.split(/\r?\n/).filter(Boolean))
@@ -204,8 +204,9 @@ export function verifyPreviewEnvironment(inventory) {
     throw new PreviewError(
       "Preview backend has unexpected environment variables."
     )
-  if (requiredPreviewVariables.some((name) => !names.has(name)))
-    throw new PreviewError(missingPreviewVariables)
+  const missing = requiredPreviewVariables.filter((name) => !names.has(name))
+  if (missing.length)
+    throw new PreviewError(`${missingPreviewVariables}: ${missing.join(", ")}.`)
 }
 
 function commandFailure(result) {
@@ -471,7 +472,6 @@ export function captureDiagnostics(result) {
     "unexpected failure",
     "The claimed backend must be an isolated hosted Preview deployment.",
     "Preview backend has unexpected environment variables.",
-    missingPreviewVariables,
     "Convex authentication required",
     "installed Convex CLI rejected a command option",
     "command timed out",
@@ -489,9 +489,32 @@ export function captureDiagnostics(result) {
       details.map((detail) => stageMessage(name, detail))
     )
   )
+  const inventoryPrefix = stageMessage(
+    "environment inventory",
+    `${missingPreviewVariables}: `
+  )
+  const deploymentPrefix = stageMessage("Convex deployment selection", "URL ")
   return `${result.stdout ?? ""}\n${result.stderr ?? ""}`
     .split(/\r?\n/)
-    .filter((line) => allowed.has(line))
+    .filter((line) => {
+      if (allowed.has(line)) return true
+      if (line.startsWith(inventoryPrefix) && line.endsWith(".")) {
+        const names = line.slice(inventoryPrefix.length, -1).split(", ")
+        const known = requiredPreviewVariables.filter((name) =>
+          names.includes(name)
+        )
+        return isDeepStrictEqual(names, known)
+      }
+      if (line.startsWith(deploymentPrefix)) {
+        try {
+          previewUrl(line.slice(deploymentPrefix.length))
+          return true
+        } catch {
+          return false
+        }
+      }
+      return false
+    })
 }
 
 async function main() {
@@ -510,6 +533,7 @@ async function main() {
     const url = await stage("Convex deployment selection", () =>
       previewUrl(env.NEXT_PUBLIC_CONVEX_URL)
     )
+    console.log(stageMessage("Convex deployment selection", `URL ${url}`))
     await stage("environment inventory", () => {
       verifyPreviewEnvironment(
         previewCommand(

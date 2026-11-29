@@ -268,7 +268,11 @@ test("Convex output is classified without forwarding URLs, bodies or arbitrary l
     stderr: [
       "Error fetching POST https://example.com/fixture-secret 401 Unauthorized: fixture-secret",
       "[dashboard-preview] environment inventory: Preview backend has unexpected environment variables.",
+      "[dashboard-preview] environment inventory: Missing mandatory Preview variables: CLERK_JWT_ISSUER_DOMAIN, STRIPE_TEST_CHECKOUT_ENABLED.",
+      "[dashboard-preview] environment inventory: Missing mandatory Preview variables: CLERK_JWT_ISSUER_DOMAIN, fixture-secret.",
       "[dashboard-preview] environment inventory: fixture-secret",
+      "[dashboard-preview] Convex deployment selection: URL https://review.convex.cloud",
+      "[dashboard-preview] Convex deployment selection: URL https://review.convex.cloud/?token=fixture-secret",
     ].join("\n"),
   }
   assert.equal(
@@ -278,6 +282,8 @@ test("Convex output is classified without forwarding URLs, bodies or arbitrary l
   assert.deepEqual(captureDiagnostics(result), [
     "[dashboard-preview] Convex deployment selection: passed",
     "[dashboard-preview] environment inventory: Preview backend has unexpected environment variables.",
+    "[dashboard-preview] environment inventory: Missing mandatory Preview variables: CLERK_JWT_ISSUER_DOMAIN, STRIPE_TEST_CHECKOUT_ENABLED.",
+    "[dashboard-preview] Convex deployment selection: URL https://review.convex.cloud",
   ])
 })
 
@@ -404,9 +410,13 @@ test("Preview inventory accepts only explicitly approved deployment variables", 
   ].join("\n")
   assert.doesNotThrow(() => verifyPreviewEnvironment(inventory))
   assert.throws(
-    () => verifyPreviewEnvironment("CLERK_SECRET_KEY"),
-    /must configure all of/
+    () => verifyPreviewEnvironment(inventory.replace(/CLERK_SECRET_KEY\n/, "")),
+    { message: "Missing mandatory Preview variables: CLERK_SECRET_KEY." }
   )
+  // Convex 1.51 prints the empty-inventory notice on stderr, leaving stdout empty.
+  assert.throws(() => verifyPreviewEnvironment(""), {
+    message: `Missing mandatory Preview variables: ${inventory.split("\n").join(", ")}.`,
+  })
   for (const unexpected of ["SENTRY_AUTH_TOKEN", "PROVIDER_CREDENTIAL"]) {
     assert.throws(
       () => verifyPreviewEnvironment(inventory + "\n" + unexpected),
