@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { isDeepStrictEqual } from "node:util"
+import { isDeepStrictEqual, stripVTControlCharacters } from "node:util"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const backend = join(root, "packages/backend")
@@ -181,28 +181,31 @@ export async function verifyClerkInstance(env, config, request = fetch) {
     )
 }
 
+const requiredPreviewVariables = [
+  "CLERK_JWT_ISSUER_DOMAIN",
+  "CLERK_SECRET_KEY",
+  "CLEO_DASHBOARD_ORIGIN",
+  "STRIPE_TEST_CHECKOUT_ENABLED",
+  "STRIPE_CATALOGUE_WRITES_ENABLED",
+]
+const missingPreviewVariables = `Preview backend must configure all of: ${requiredPreviewVariables.join(", ")}.`
+
 export function verifyPreviewEnvironment(inventory) {
+  const names = new Set(inventory.split(/\r?\n/).filter(Boolean))
   const allowed = new Set([
-    "CLERK_JWT_ISSUER_DOMAIN",
-    "CLERK_SECRET_KEY",
-    "CLEO_DASHBOARD_ORIGIN",
+    ...requiredPreviewVariables,
     "CLEO_DASHBOARD_ALLOWED_ORIGINS",
     "CLEO_COMMUNITY_ROLES_ENABLED",
     "CLEO_RECOGNITION_ENABLED",
     "STRIPE_SECRET_KEY",
     "STRIPE_EXPECTED_ACCOUNT_ID",
-    "STRIPE_TEST_CHECKOUT_ENABLED",
-    "STRIPE_CATALOGUE_WRITES_ENABLED",
   ])
-  if (
-    inventory
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .some((name) => !allowed.has(name))
-  )
+  if ([...names].some((name) => !allowed.has(name)))
     throw new PreviewError(
       "Preview backend has unexpected environment variables."
     )
+  if (requiredPreviewVariables.some((name) => !names.has(name)))
+    throw new PreviewError(missingPreviewVariables)
 }
 
 function commandFailure(result) {
@@ -225,6 +228,41 @@ export function convexCommandFailure(result) {
   if (result.stderr?.includes("unknown option"))
     return "installed Convex CLI rejected a command option"
   return commandFailure(result)
+}
+
+export function convexDeploymentFailure(result) {
+  const output = stripVTControlCharacters(
+    `${result.stderr ?? ""}\n${result.stdout ?? ""}`
+  )
+  if (
+    /Missing CLERK_JWT_ISSUER_DOMAIN|Environment variable CLERK_JWT_ISSUER_DOMAIN is used in auth config file/.test(
+      output
+    )
+  )
+    return "Convex auth config could not read CLERK_JWT_ISSUER_DOMAIN"
+  if (output.includes("TypeScript typecheck via `tsc` failed")) {
+    const diagnostics = [...new Set(output.match(/\berror TS\d{4,5}(?=:)/g))]
+      .slice(0, 8)
+      .map((code) => code.slice(6))
+    return diagnostics.length
+      ? `Convex TypeScript check failed (${diagnostics.join(", ")})`
+      : "Convex TypeScript check failed"
+  }
+  if (output.includes("TypeScript typecheck timed out"))
+    return "Convex TypeScript check timed out"
+  if (output.includes("Schema validation failed"))
+    return "Convex schema validation failed"
+  if (output.includes("Schema was overwritten by another push"))
+    return "Convex detected a concurrent schema push"
+  if (output.includes("[ERROR]")) return "Convex function bundling failed"
+  const pushStage = [
+    ["Error: Unable to finish push", "finish push"],
+    ["Error: Unable to wait for schema", "wait for schema"],
+    ["Error: Unable to start push", "start push"],
+  ].find(([message]) => output.includes(message))
+  const failure = convexCommandFailure({ ...result, stderr: output })
+  if (pushStage) return `Convex could not ${pushStage[1]} (${failure})`
+  return failure
 }
 
 export function previewCommandArgs(args, branch, envFile) {
@@ -433,6 +471,7 @@ export function captureDiagnostics(result) {
     "unexpected failure",
     "The claimed backend must be an isolated hosted Preview deployment.",
     "Preview backend has unexpected environment variables.",
+    missingPreviewVariables,
     "Convex authentication required",
     "installed Convex CLI rejected a command option",
     "command timed out",
@@ -515,7 +554,7 @@ async function main() {
       )
       for (const line of captureDiagnostics(result)) console.log(line)
       if (result.status !== 0 || result.error)
-        throw new PreviewError(convexCommandFailure(result))
+        throw new PreviewError(convexDeploymentFailure(result))
     })
     const url = await stage("selected Convex URL", () =>
       previewUrl(readFileSync(childEnv.CLEO_PREVIEW_URL_FILE, "utf8"))

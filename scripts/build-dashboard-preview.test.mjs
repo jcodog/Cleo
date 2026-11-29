@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url"
 import {
   captureDiagnostics,
   convexCommandFailure,
+  convexDeploymentFailure,
   frontendFailure,
   preparePreviewEnvironments,
   previewCommandArgs,
@@ -293,6 +294,29 @@ test("frontend failures expose only a fixed classification", () => {
   }
 })
 
+test("Convex push failures retain the stage, safe status and compiler codes", () => {
+  for (const [stderr, message] of [
+    [
+      "TypeScript typecheck via `tsc` failed.\nsecret.ts(2,9): error TS2307: fixture-secret",
+      "Convex TypeScript check failed (TS2307)",
+    ],
+    [
+      "Error: Unable to start push to https://fixture.example\nError fetching POST https://fixture.example/path 400 Bad Request: fixture-secret",
+      "Convex could not start push (HTTP 400, request rejected)",
+    ],
+    [
+      "Schema validation failed. document contains fixture-secret",
+      "Convex schema validation failed",
+    ],
+    [
+      "Missing CLERK_JWT_ISSUER_DOMAIN fixture-secret",
+      "Convex auth config could not read CLERK_JWT_ISSUER_DOMAIN",
+    ],
+  ]) {
+    assert.equal(convexDeploymentFailure({ status: 1, stderr }), message)
+  }
+})
+
 test("frontend cannot pass a missing, unsafe or changed backend receipt", async () => {
   const config = previewConfig(env)
   const url = "https://review.convex.cloud"
@@ -371,8 +395,18 @@ test("frontend cannot pass a missing, unsafe or changed backend receipt", async 
 })
 
 test("Preview inventory accepts only explicitly approved deployment variables", () => {
-  const inventory = "CLERK_SECRET_KEY\nSTRIPE_TEST_CHECKOUT_ENABLED"
+  const inventory = [
+    "CLERK_JWT_ISSUER_DOMAIN",
+    "CLERK_SECRET_KEY",
+    "CLEO_DASHBOARD_ORIGIN",
+    "STRIPE_TEST_CHECKOUT_ENABLED",
+    "STRIPE_CATALOGUE_WRITES_ENABLED",
+  ].join("\n")
   assert.doesNotThrow(() => verifyPreviewEnvironment(inventory))
+  assert.throws(
+    () => verifyPreviewEnvironment("CLERK_SECRET_KEY"),
+    /must configure all of/
+  )
   for (const unexpected of ["SENTRY_AUTH_TOKEN", "PROVIDER_CREDENTIAL"]) {
     assert.throws(
       () => verifyPreviewEnvironment(inventory + "\n" + unexpected),
