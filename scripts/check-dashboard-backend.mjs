@@ -18,6 +18,14 @@ export function checkDashboardPreviewEnvironment(env) {
     throw new Error(
       "Vercel Preview requires the shared development NEXT_PUBLIC_CONVEX_URL, NEXT_PUBLIC_CONVEX_SITE_URL, and NEXT_PUBLIC_APP_URL."
     )
+  const landing = URL.parse(env.NEXT_PUBLIC_SITE_URL ?? "")
+  if (
+    landing?.protocol !== "https:" ||
+    landing.origin !== env.NEXT_PUBLIC_SITE_URL
+  )
+    throw new Error(
+      "Vercel Preview requires an HTTPS landing origin in NEXT_PUBLIC_SITE_URL."
+    )
   if (
     !env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.startsWith("pk_test_") ||
     !env.CLERK_SECRET_KEY?.startsWith("sk_test_") ||

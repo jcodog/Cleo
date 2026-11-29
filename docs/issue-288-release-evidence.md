@@ -193,11 +193,10 @@ confirmation wins. Payment-method removal opens Stripe's management flow
 because API detach has no conditional default check. Cleo retains in-app
 payment setup and default selection.
 
-Preview acceptance checks the actual development Clerk instance and any
-configured Stripe sandbox account. The wrapper verifies backend isolation
-before and after the frontend build. The directory uses a single live
+The Vercel Preview builds the frontend after an unauthenticated preflight
+against the shared development backend. Hosted smoke testing and backend
+revision verification are separate checks. The directory uses a single live
 subscription on entry, with an indexed freshness bound for ready accounts.
-The stacked receipt checks the membership index as well as billing tables.
 
 Local production coverage exercised 430 backend tests, 111 dashboard tests
 and 6 Preview scripts on the base branch. Repository coverage thresholds
