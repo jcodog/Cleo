@@ -85,7 +85,7 @@ export function DashboardEntry({
     <div className="w-full">
       <p role="status" className="text-sm text-muted-foreground">
         {unavailable
-          ? "Cleo couldn’t verify access to your saved Discord server."
+          ? "Cleo couldn’t verify Discord access right now."
           : directory?.status === "pending"
             ? "Verifying server access…"
             : "Opening your server…"}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import * as React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 
 test("dashboard entry scopes saved selection and waits for authoritative verification", async (t) => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "React")
@@ -31,7 +32,11 @@ test("dashboard entry scopes saved selection and waits for authoritative verific
       },
     ],
   }
-  let directory: typeof initialValue | undefined = initialValue
+  let directory:
+    | (Omit<typeof initialValue, "clerkUserId"> & {
+        clerkUserId: string | null
+      })
+    | undefined = initialValue
   const state = {
     selectionClerkUserId: "alice",
     selectedDiscordGuildId: "111111111111111111",
@@ -82,6 +87,12 @@ test("dashboard entry scopes saved selection and waits for authoritative verific
     assert.deepEqual(settle(), [], status)
     assert.equal(state.selectedDiscordGuildId, "999999999999999999")
   }
+  directory = { status: "unavailable", guilds: [], clerkUserId: null }
+  const unavailable = renderToStaticMarkup(DashboardEntry())
+  assert.match(unavailable, /couldn’t verify Discord access right now/)
+  assert.match(unavailable, /href="\/dashboard\/servers"/)
+  effects.length = 0
+  directory = initialValue
   directory.status = "ready"
   userId = "bob"
   assert.deepEqual(settle(), [])
