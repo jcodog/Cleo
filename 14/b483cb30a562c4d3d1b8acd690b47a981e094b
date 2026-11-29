@@ -1,0 +1,27 @@
+docs/isolated-review-preview.md
+  s_e6137ca6eb2020::t_337a6f637bb9c1 18-19
+scripts/build-dashboard-preview.mjs
+  s_e6137ca6eb2020::t_d71b0cee30bd35 2-8,373-377,391-396,402-404
+  s_e6137ca6eb2020::t_37e662c50c4aeb 12,351-355,370-372,378-390,397-401,405
+scripts/build-dashboard-preview.test.mjs
+  s_e6137ca6eb2020::t_94d70a769dd4ce 203-204,206
+  s_e6137ca6eb2020::t_d71b0cee30bd35 209-210,213-216,248-251,253-254,257-260
+  s_e6137ca6eb2020::t_061592543f37a3 224-247,252,255-256
+  s_e6137ca6eb2020::t_991d0f635aa8b3 261-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14b483cb30a562c4d3d1b8acd690b47a981e094b",
+  "prompts": {},
+  "sessions": {
+    "s_e6137ca6eb2020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227b1-80e9-70a0-b4e0-461de2c26f48",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
