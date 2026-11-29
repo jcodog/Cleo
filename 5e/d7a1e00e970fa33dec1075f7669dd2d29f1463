@@ -1,0 +1,29 @@
+docs/account-billing-environments.md
+  s_01b19d5ab05a6c::t_b91d83415a9f1c 87
+  s_01b19d5ab05a6c::t_0b4dc0dc3f8249 94-95
+docs/issue-288-release-evidence.md
+  s_01b19d5ab05a6c::t_0b4dc0dc3f8249 196-198
+scripts/check-dashboard-backend.mjs
+  s_01b19d5ab05a6c::t_1daed2f07f6b90 22-28
+  s_01b19d5ab05a6c::t_0b4dc0dc3f8249 21
+scripts/check-dashboard-backend.test.mjs
+  s_01b19d5ab05a6c::t_0b4dc0dc3f8249 3-4,15,24-25,34,38-57
+  s_01b19d5ab05a6c::t_1daed2f07f6b90 35-37
+  s_01b19d5ab05a6c::t_b6f23d843794a3 58-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ed7a1e00e970fa33dec1075f7669dd2d29f1463",
+  "prompts": {},
+  "sessions": {
+    "s_01b19d5ab05a6c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227f9-0863-7163-85f5-43db716060bd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
