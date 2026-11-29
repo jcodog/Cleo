@@ -122,10 +122,13 @@ export function communityQuery(path: string, args?: unknown) {
       args && typeof args === "object" && "discordGuildId" in args
         ? args.discordGuildId
         : undefined
-    const guild = directoryGuilds.find((row) => row.discordGuildId === guildId)
-    return overviewStatus === "botLeft" && guild
+    const resultGuildId = params.get("overviewGuildId") ?? guildId
+    const guild = directoryGuilds.find(
+      (row) => row.discordGuildId === resultGuildId
+    )
+    return (overviewStatus === "ready" || overviewStatus === "botLeft") && guild
       ? {
-          status: "botLeft",
+          status: overviewStatus,
           overview: { discordGuildId: guild.discordGuildId, name: guild.name },
         }
       : { status: overviewStatus === "notFound" ? "notFound" : "forbidden" }
@@ -178,7 +181,7 @@ export function communityQuery(path: string, args?: unknown) {
   if (path === "discordConnections:status")
     return linkedRolesConnected ? { metadataPublished: true } : null
   if (path === "queries/dashboard/discord/guilds/directory:list")
-    return directory
+    return params.has("loadingDirectory") ? undefined : directory
   if (path === "queries/dashboard/discord/guilds/manageable:list")
     return directory.status === "ready" ? directory.guilds : []
   if (path === "queries/dashboard/staff/access:get") return null
@@ -213,6 +216,16 @@ export async function communityWrite(
 ) {
   if (path.startsWith("billingPortalActions:")) {
     if (path !== "billingPortalActions:profile") calls.push({ path, args })
+    if (
+      path === "billingPortalActions:profile" &&
+      params.has("holdBillingProfile")
+    ) {
+      await new Promise<void>((resolve) => {
+        window.addEventListener("resolve-billing-profile", () => resolve(), {
+          once: true,
+        })
+      })
+    }
     return billingFixture(path, args)
   }
   if (path === "accountBillingActions:prices")
@@ -328,8 +341,12 @@ export async function communityWrite(
       ? { status: "verificationPending", guilds: [] }
       : { status: "ready", verifiedAt, guilds: [] }
   }
-  if (path === "premiumActions:portal")
+  if (path === "premiumActions:portal") {
+    window.dispatchEvent(
+      new CustomEvent("billing-portal-fixture", { detail: args })
+    )
     return "https://billing.stripe.com/session/fixture"
+  }
   if (path === "communityActions:disconnectLinkedRoles") {
     if (params.has("disconnectRolesFailure"))
       throw new Error("Provider unavailable")

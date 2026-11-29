@@ -277,6 +277,7 @@ export const portal = action({
       v.union(
         v.literal("/billing"),
         v.literal("/billing/payment-details"),
+        v.literal("/billing/subscriptions"),
         v.literal("/billing/invoices")
       )
     ),

@@ -35,7 +35,7 @@ export function AccountProfile() {
           elements: {
             rootBox: "w-full min-w-0",
             cardBox: "w-full max-w-full min-w-0 shadow-none",
-            card: "w-full min-w-0 shadow-none",
+            card: "w-full min-w-0 bg-transparent shadow-none",
           },
         }}
       >

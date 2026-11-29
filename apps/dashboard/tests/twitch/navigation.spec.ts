@@ -51,7 +51,7 @@ test("permission gaps stay on the workspace and confirmed loss redirects with a 
   })
 })
 
-test("a pending workspace deep link shows the requested section title", async ({
+test("a preloaded forbidden workspace stays loading until authentication resolves", async ({
   page,
 }) => {
   const overviewRequest = page.waitForRequest(
@@ -73,6 +73,89 @@ test("a pending workspace deep link shows the requested section title", async ({
   await expect(
     page.getByRole("heading", { name: "Settings", level: 1, exact: true })
   ).toBeVisible()
+  await expect(page.getByText("Access not available")).toHaveCount(0)
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("resolve-workspace-auth"))
+  )
+  await expect(
+    page.getByText("Access not available", { exact: true })
+  ).toBeVisible()
+})
+
+test("a workspace never renders another guild's overview", async ({ page }) => {
+  for (const status of ["ready", "botLeft"]) {
+    await page.goto(
+      `/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=${status}&overviewGuildId=444444444444444444`
+    )
+    await expect(
+      page.getByRole("region", { name: "Server overview" })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("heading", {
+        name: "Second server",
+        exact: true,
+        level: 1,
+      })
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole("link", { name: "Open Premium Guild" })
+    ).toHaveCount(0)
+  }
+})
+
+test("the guild selector keeps its labels specific to the directory state", async ({
+  page,
+}) => {
+  for (const [path, query, label] of [
+    ["/dashboard/333333333333333333", "&loadingDirectory", "Select a server"],
+    [
+      "/dashboard/333333333333333333",
+      "&pendingDirectory&emptyDirectory",
+      "Select a server",
+    ],
+    ["/dashboard/333333333333333333", "&emptyDirectory", "No servers"],
+    ["/dashboard/333333333333333333", "", "Cleo community"],
+    ["/dashboard/servers", "&savedServer=333333333333333333", "All servers"],
+  ] as const) {
+    await page.goto(`${path}?community&navigation${query}`)
+    await expect(
+      page.getByRole("button", { name: "Select Discord guild" })
+    ).toHaveText(label)
+  }
+})
+
+test("the top bar exposes a named Dashboard link only in account, billing and staff", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  for (const [path, showsReturn] of [
+    ["/account/connections", true],
+    ["/billing/subscriptions", true],
+    ["/staff/billing/products", true],
+    ["/dashboard/333333333333333333", false],
+    ["/dashboard/servers", false],
+    ["/twitch", false],
+    ["/kick", false],
+  ] as const) {
+    await page.goto(`${path}?community&navigation&accountUI`)
+    const header = page.locator("header").filter({
+      has: page.getByRole("button", { name: "Toggle color theme" }),
+    })
+    const dashboard = header.getByRole("link", {
+      name: "Dashboard",
+      exact: true,
+    })
+    if (showsReturn) {
+      await expect(dashboard).toBeVisible()
+      await expect(dashboard).toHaveAttribute("href", "/dashboard")
+      await expect(dashboard.getByText("Dashboard")).toBeHidden()
+      await dashboard.focus()
+      await expect(dashboard).toBeFocused()
+    } else {
+      await expect(header).toBeVisible()
+      await expect(dashboard).toHaveCount(0)
+    }
+  }
 })
 
 test("bot-left access is remembered until the directory confirms access loss", async ({

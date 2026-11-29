@@ -3,7 +3,13 @@ import type { StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js
 
 const params = new URLSearchParams(location.search)
 export const loadStripe = () =>
-  Promise.resolve(params.has("stripeUnavailable") ? null : {})
+  params.has("holdStripe")
+    ? new Promise((resolve) => {
+        window.addEventListener("resolve-stripe", () => resolve({}), {
+          once: true,
+        })
+      })
+    : Promise.resolve(params.has("stripeUnavailable") ? null : {})
 export function CheckoutElementsProvider({
   children,
 }: {

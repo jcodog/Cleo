@@ -2493,7 +2493,10 @@ export declare const api: {
       {
         returnOrigin?: string;
         returnPath?:
-          "/billing" | "/billing/payment-details" | "/billing/invoices";
+          | "/billing"
+          | "/billing/payment-details"
+          | "/billing/subscriptions"
+          | "/billing/invoices";
       },
       string
     >;

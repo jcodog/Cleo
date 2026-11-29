@@ -154,7 +154,7 @@ export function DiscordGuildWorkspacePageShell({
     !shownOverview ||
     (shownOverview.status === "forbidden" &&
       (currentDirectory?.status === "pending" ||
-        (!directory && isAuthenticated)))
+        (!directory && (isAuthenticated || isLoading))))
   ) {
     return (
       <WorkspaceSkeleton

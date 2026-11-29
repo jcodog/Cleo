@@ -36,13 +36,13 @@ export function PersonalBilling({ view }: { view: BillingView }) {
 
 function BillingSkeleton() {
   return (
-    <div
-      aria-busy="true"
-      aria-label="Billing"
-      className="mx-auto w-full max-w-7xl space-y-5 py-2"
-    >
-      <Skeleton className="h-8 w-40" />
-      <Skeleton className="aspect-[1.586] w-full max-w-xs rounded-xl" />
+    <div role="status" className="mx-auto w-full max-w-7xl space-y-5 py-2">
+      <span className="sr-only">Loading billing…</span>
+      <Skeleton aria-hidden="true" className="h-8 w-40" />
+      <Skeleton
+        aria-hidden="true"
+        className="aspect-[1.586] w-full max-w-xs rounded-xl"
+      />
     </div>
   )
 }
@@ -182,7 +182,7 @@ function Billing({
     return run(async () => {
       const url = await portal({
         returnOrigin: window.location.origin,
-        returnPath: view === "subscriptions" ? "/billing" : `/billing/${view}`,
+        returnPath: `/billing/${view}`,
       })
       window.location.assign(url)
     })

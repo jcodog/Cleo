@@ -100,13 +100,20 @@ if (!communityFixtureMode)
   })
 const client = new ConvexReactClient("https://twitch-fixture.invalid")
 client.setAuth = (_fetchToken, onChange) => {
-  onChange?.(!new URLSearchParams(location.search).has("workspacePending"))
+  if (new URLSearchParams(location.search).has("workspacePending")) {
+    window.addEventListener("resolve-workspace-auth", () => onChange?.(true), {
+      once: true,
+    })
+  } else {
+    onChange?.(true)
+  }
 }
 client.clearAuth = () => {}
+const fetchFixtureAccessToken = async () => "fixture-token"
 const useFixtureAuth = () => ({
   isLoading: false,
   isAuthenticated: true,
-  fetchAccessToken: async () => "fixture-token",
+  fetchAccessToken: fetchFixtureAccessToken,
 })
 client.watchQuery = (...[reference, args]) => ({
   localQueryResult: () => {

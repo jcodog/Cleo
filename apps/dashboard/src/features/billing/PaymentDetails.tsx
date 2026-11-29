@@ -242,8 +242,9 @@ export function PaymentDetails({
     )
   if (loading)
     return (
-      <div aria-busy="true" aria-label="Payment methods" className={walletGrid}>
-        <Skeleton className={cn(tileSize, "rounded-xl")} />
+      <div role="status" className={walletGrid}>
+        <span className="sr-only">Loading payment methods…</span>
+        <Skeleton aria-hidden="true" className={cn(tileSize, "rounded-xl")} />
       </div>
     )
   return (

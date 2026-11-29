@@ -203,6 +203,7 @@ test("commercial Price reads and Portal sessions are bound to the purchaser, eve
   )
   for (const returnPath of [
     "/billing/payment-details",
+    "/billing/subscriptions",
     "/billing/invoices",
   ] as const) {
     await f.payer.action(api.premiumActions.portal, { returnPath })
@@ -210,6 +211,7 @@ test("commercial Price reads and Portal sessions are bound to the purchaser, eve
   assert.deepEqual(returnUrls, [
     "https://dashboard.example/billing",
     "https://dashboard.example/billing/payment-details",
+    "https://dashboard.example/billing/subscriptions",
     "https://dashboard.example/billing/invoices",
   ])
   const requestCount = requests.length
@@ -220,13 +222,19 @@ test("commercial Price reads and Portal sessions are bound to the purchaser, eve
     }),
     /Validator error/
   )
-  await assert.rejects(
-    f.payer.action(api.premiumActions.portal, {
-      returnOrigin: "https://untrusted.example",
-      returnPath: "/billing/invoices",
-    }),
-    /not configured/
-  )
+  for (const returnOrigin of [
+    "https://untrusted.example",
+    "https://dashboard.example.untrusted.example",
+    "https://dashboard.example/billing",
+  ]) {
+    await assert.rejects(
+      f.payer.action(api.premiumActions.portal, {
+        returnOrigin,
+        returnPath: "/billing/subscriptions",
+      }),
+      /not configured|return address is invalid/
+    )
+  }
   assert.equal(requests.length, requestCount)
   await assert.rejects(
     f.other.action(api.premiumActions.portal, {}),

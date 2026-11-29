@@ -157,11 +157,10 @@ export function PaymentSetupDialog({
                 The payment form could not load. Close it and try again.
               </p>
             ) : (
-              <Skeleton
-                aria-busy="true"
-                aria-label="Payment form"
-                className="h-32 w-full"
-              />
+              <div role="status">
+                <span className="sr-only">Loading payment form…</span>
+                <Skeleton aria-hidden="true" className="h-32 w-full" />
+              </div>
             )}
             <div className={billingFormActions}>
               <Button
@@ -301,11 +300,10 @@ export function BillingDetailsDialog({
             Secure address collection is unavailable. Please contact support.
           </p>
         ) : (
-          <Skeleton
-            aria-busy="true"
-            aria-label="Billing details form"
-            className="h-40 w-full"
-          />
+          <div role="status">
+            <span className="sr-only">Loading billing details form…</span>
+            <Skeleton aria-hidden="true" className="h-40 w-full" />
+          </div>
         )}
       </DialogContent>
     </Dialog>

@@ -31,6 +31,7 @@ test("hosted account has one Clerk navigation with native pages and routed appli
   assert.equal(profile.props.routing, "path")
   assert.equal(profile.props.path, "/account")
   assert.equal(profile.props.appearance.elements.navbar, undefined)
+  assert.match(profile.props.appearance.elements.card, /\bbg-transparent\b/)
   assert.equal(
     profile.props.appearance.elements.profileSection__connectedAccounts,
     undefined
