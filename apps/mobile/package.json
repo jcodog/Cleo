@@ -4,6 +4,15 @@
   "private": true,
   "type": "module",
   "main": "expo-router/entry",
+  "expo": {
+    "install": {
+      "exclude": [
+        "react",
+        "react-dom",
+        "typescript"
+      ]
+    }
+  },
   "scripts": {
     "dev": "expo start --dev-client",
     "build": "expo export --platform ios --platform android",
@@ -14,7 +23,7 @@
     "format": "prettier --write .",
     "test": "node --experimental-test-module-mocks --import tsx --test \"src/**/*.test.ts\"",
     "test:coverage": "c8 --check-coverage --lines=100 --statements=100 --functions=100 --branches=100 --all --src=src/lib --include=\"src/lib/**/*.ts\" --exclude=\"src/**/*.test.ts\" --reporter=text --reporter=html --reporter=cobertura --reports-dir=../../coverage/apps/mobile --temp-directory=../../.coverage-tmp/apps/mobile node --experimental-test-module-mocks --import tsx --test \"src/**/*.test.ts\"",
-    "check:expo": "expo install --check"
+    "check:expo": "node scripts/check-expo-overrides.mjs && expo install --check"
   },
   "dependencies": {
     "@clerk/expo": "4.17.8",
@@ -40,6 +49,6 @@
   },
   "devDependencies": {
     "@types/react": "catalog:",
-    "typescript": "~7.0.2"
+    "typescript": "7.0.2"
   }
 }
