@@ -1,0 +1,21 @@
+apps/landing/src/features/landing/LandingPage.tsx
+  s_e6137ca6eb2020::t_3f29733c1e24d2 97-98,200
+apps/dashboard/src/features/dashboard/DashboardEntry.tsx
+  s_e6137ca6eb2020::t_fc074ff6934564 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "69d58a10f74cd09fa293d8246e2a4b5ce6ae4d5a",
+  "prompts": {},
+  "sessions": {
+    "s_e6137ca6eb2020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227b1-80e9-70a0-b4e0-461de2c26f48",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
