@@ -200,34 +200,63 @@ test("source verification distinguishes SHA, lookup and dirty checkout failures"
         assert.ok(args.includes("--untracked-files=all"))
       return results.shift()
     }
-  assert.doesNotThrow(() =>
-    verifySource(sha, run(head, { status: 0, stdout: "" }))
-  )
+  const verify = (...results) => verifySource(sha, { git: run(...results) })
+  assert.doesNotThrow(() => verify(head, { status: 0, stdout: "" }))
   assert.throws(
-    () => verifySource(sha, run({ status: 0, stdout: "different" })),
+    () => verify({ status: 0, stdout: "different" }),
     /HEAD differs/
   )
-  assert.throws(
-    () => verifySource(sha, run({ status: 128 })),
-    /HEAD lookup failed/
-  )
-  assert.throws(
-    () => verifySource(sha, run(head, { status: 128 })),
-    /Git status failed/
-  )
+  assert.throws(() => verify({ status: 128 }), /HEAD lookup failed/)
+  assert.throws(() => verify(head, { status: 128 }), /Git status failed/)
   assert.throws(
     () =>
-      verifySource(
-        sha,
-        run(head, {
-          status: 0,
-          stdout: "?? apps/dashboard/.npmrc\0 M bun.lock\0?? fixture-secret\0",
-        })
-      ),
+      verify(head, {
+        status: 0,
+        stdout: "?? apps/dashboard/.npmrc\0 M bun.lock\0?? fixture-secret\0",
+      }),
     {
       message:
         "checkout is dirty (1 tracked changes, 2 untracked files; known paths apps/dashboard/.npmrc, bun.lock)",
     }
+  )
+})
+
+test("a hosted root Vercel config must exactly match the committed dashboard config", (t) => {
+  const checkout = mkdtempSync(join(tmpdir(), "cleo-preview-source-test-"))
+  t.after(() => rmSync(checkout, { recursive: true, force: true }))
+  const sha = env.VERCEL_GIT_COMMIT_SHA
+  const path = join(checkout, "vercel.json")
+  const approved = { framework: "nextjs", buildCommand: "approved" }
+  const verify = (status, hosted = true) =>
+    verifySource(sha, {
+      checkout,
+      hosted,
+      git: (_command, args) => {
+        if (args[0] === "rev-parse") return { status: 0, stdout: sha }
+        if (args[0] === "status") return { status: 0, stdout: status }
+        assert.deepEqual(args, ["show", `${sha}:apps/dashboard/vercel.json`])
+        return { status: 0, stdout: JSON.stringify(approved) }
+      },
+    })
+  const mirror = "?? vercel.json\0"
+  writeFileSync(path, '{ "buildCommand":"approved", "framework":"nextjs" }')
+  assert.doesNotThrow(() => verify(mirror))
+  assert.throws(() => verify(mirror, false), /checkout is dirty/)
+  assert.throws(() => verify(mirror + "?? other\0"), /checkout is dirty/)
+  assert.throws(() => verify(mirror + " M package.json\0"), /checkout is dirty/)
+  assert.throws(() => verify(" M vercel.json\0"), /checkout is dirty/)
+  writeFileSync(
+    path,
+    JSON.stringify({ ...approved, ignored: "fixture-secret" })
+  )
+  assert.throws(() => verify(mirror), {
+    message:
+      "untracked root Vercel config differs from the committed dashboard config",
+  })
+  writeFileSync(path, "malformed fixture-secret")
+  assert.throws(
+    () => verify(mirror),
+    /differs from the committed dashboard config/
   )
 })
 

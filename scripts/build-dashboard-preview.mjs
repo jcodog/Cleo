@@ -1,8 +1,15 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs"
+import {
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { isDeepStrictEqual } from "node:util"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const backend = join(root, "packages/backend")
@@ -341,8 +348,11 @@ export function preparePreviewEnvironments(env, directory) {
   }
 }
 
-export function verifySource(sha, git = spawnSync) {
-  const options = { cwd: root, encoding: "utf8", timeout: 30000 }
+export function verifySource(
+  sha,
+  { git = spawnSync, checkout = root, hosted = process.env.VERCEL === "1" } = {}
+) {
+  const options = { cwd: checkout, encoding: "utf8", timeout: 30000 }
   const head = git("git", ["rev-parse", "HEAD"], options)
   if (head.status !== 0 || head.error)
     throw new PreviewError(`Git HEAD lookup failed (${commandFailure(head)})`)
@@ -357,6 +367,42 @@ export function verifySource(sha, git = spawnSync) {
     throw new PreviewError(`Git status failed (${commandFailure(dirty)})`)
   if (dirty.stdout) {
     const entries = dirty.stdout.split("\0").filter(Boolean)
+    // Vercel materializes a root config for the dashboard project. Only accept
+    // a regular file whose entire JSON configuration matches the verified SHA.
+    if (hosted && entries.length === 1 && entries[0] === "?? vercel.json") {
+      const expected = git(
+        "git",
+        ["show", `${sha}:apps/dashboard/vercel.json`],
+        options
+      )
+      const path = join(checkout, "vercel.json")
+      try {
+        const info = lstatSync(path)
+        if (
+          expected.status === 0 &&
+          !expected.error &&
+          info.isFile() &&
+          info.size <= 64 * 1024 &&
+          isDeepStrictEqual(
+            JSON.parse(readFileSync(path, "utf8")),
+            JSON.parse(expected.stdout)
+          )
+        ) {
+          console.log(
+            stageMessage(
+              "source verification",
+              "verified the root Vercel config against the source SHA"
+            )
+          )
+          return
+        }
+      } catch {
+        // Keep filesystem and JSON errors, including file contents, out of logs.
+      }
+      throw new PreviewError(
+        "untracked root Vercel config differs from the committed dashboard config"
+      )
+    }
     const untracked = entries.filter((entry) => entry.startsWith("?? ")).length
     const paths = new Set(entries.map((entry) => entry.slice(3)))
     // Only these fixed names may appear in logs. Never replay Git's filenames.

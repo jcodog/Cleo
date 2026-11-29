@@ -15,6 +15,8 @@ from the repository root. Production keeps the existing frontend build and
 `git.deploymentEnabled.main=false`. Configured Preview builds fail closed without the
 trusted repository, exact branch, full source SHA, clean checkout, development
 Clerk identity, controlled origin and project Preview Deploy Key.
+On Vercel, the only permitted untracked artifact is a root `vercel.json`
+whose JSON exactly matches the dashboard configuration at the verified commit.
 
 Maintainers run the wrapper from the repository root, with the protected Vercel
 Preview environment configured:
