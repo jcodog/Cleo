@@ -217,8 +217,17 @@ test("source verification distinguishes SHA, lookup and dirty checkout failures"
   )
   assert.throws(
     () =>
-      verifySource(sha, run(head, { status: 0, stdout: "?? fixture-secret" })),
-    { message: "checkout contains tracked changes or untracked files" }
+      verifySource(
+        sha,
+        run(head, {
+          status: 0,
+          stdout: "?? apps/dashboard/.npmrc\0 M bun.lock\0?? fixture-secret\0",
+        })
+      ),
+    {
+      message:
+        "checkout is dirty (1 tracked changes, 2 untracked files; known paths apps/dashboard/.npmrc, bun.lock)",
+    }
   )
 })
 

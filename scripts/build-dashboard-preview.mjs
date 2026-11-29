@@ -350,15 +350,33 @@ export function verifySource(sha, git = spawnSync) {
     throw new PreviewError("Git HEAD differs from the expected source SHA")
   const dirty = git(
     "git",
-    ["status", "--porcelain", "--untracked-files=all"],
+    ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"],
     options
   )
   if (dirty.status !== 0 || dirty.error)
     throw new PreviewError(`Git status failed (${commandFailure(dirty)})`)
-  if (dirty.stdout.trim())
+  if (dirty.stdout) {
+    const entries = dirty.stdout.split("\0").filter(Boolean)
+    const untracked = entries.filter((entry) => entry.startsWith("?? ")).length
+    const paths = new Set(entries.map((entry) => entry.slice(3)))
+    // Only these fixed names may appear in logs. Never replay Git's filenames.
+    const known = [
+      ".gitignore",
+      ".npmrc",
+      ".vercelignore",
+      "apps/dashboard/.npmrc",
+      "apps/dashboard/package.json",
+      "apps/dashboard/vercel.json",
+      "bun.lock",
+      "package.json",
+      "turbo.json",
+      "vercel.json",
+    ].filter((path) => paths.has(path))
+    const detail = known.length ? `; known paths ${known.join(", ")}` : ""
     throw new PreviewError(
-      "checkout contains tracked changes or untracked files"
+      `checkout is dirty (${entries.length - untracked} tracked changes, ${untracked} untracked files${detail})`
     )
+  }
 }
 
 export function captureDiagnostics(result) {
