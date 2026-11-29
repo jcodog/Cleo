@@ -1,0 +1,23 @@
+apps/discord-bot/package.json
+  s_e6137ca6eb2020::t_5f42e00f6de139 28
+apps/mobile/package.json
+  s_e6137ca6eb2020::t_e9aadb83747e1e 35-36,43
+bun.lock
+  s_e6137ca6eb2020::t_78e3204710d452 58,117-118,125,762,764,766,768,770,772,774,776,778,780,782,784,2450-2455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "296dccdee5964dd7ad366fd839acb12174a13f81",
+  "prompts": {},
+  "sessions": {
+    "s_e6137ca6eb2020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227b1-80e9-70a0-b4e0-461de2c26f48",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
