@@ -1,0 +1,27 @@
+docs/isolated-review-preview.md
+  s_e6137ca6eb2020::t_f4bdc62b4b619a 35,48-52
+scripts/build-dashboard-preview.test.mjs
+  s_e6137ca6eb2020::t_e9f184a3a965a5 9-10,19,136-142,151-244,261-267,282-288,300,424
+  s_e6137ca6eb2020::t_8774fb20d1955c 11,13,245-246,251-255
+  s_e6137ca6eb2020::t_e2abd19f904184 247-250,357-359
+scripts/build-dashboard-preview.mjs
+  s_e6137ca6eb2020::t_1493899295d02d 51,201,289-294,296-298,307,312,432
+  s_e6137ca6eb2020::t_e2abd19f904184 295
+  s_e6137ca6eb2020::t_e9f184a3a965a5 12-50,52-69,137,139,145,152-159,161-169,172-173,196-198,202-238,240-247,249-254,266-267,269-281,283-284,286,299-306,308-311,338,344-393,398,405,407-408,410-424,427-429,434-436,439-448,450-457,459-460,464,469-473,476-486,502-504,509-513,523-524
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fc36024c3f5d638710aa0c89fe87ec006343490",
+  "prompts": {},
+  "sessions": {
+    "s_e6137ca6eb2020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227b1-80e9-70a0-b4e0-461de2c26f48",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
