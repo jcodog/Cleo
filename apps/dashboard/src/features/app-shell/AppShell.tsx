@@ -1,4 +1,5 @@
 import { SidebarInset, SidebarProvider } from "@workspace/ui/components/sidebar"
+import { Toaster } from "@workspace/ui/components/sonner"
 
 import { AppSidebar } from "@/features/app-shell/AppSidebar"
 import { AppTopbar } from "@/features/app-shell/AppTopbar"
@@ -11,18 +12,21 @@ export function AppShell({
   showDiscordGuildSelect,
   showPlatformSelector,
   staffEntry,
+  showLinkedRoles = true,
 }: AppShellProps) {
   return (
     <SidebarProvider>
+      <Toaster />
       <AppSidebar
         navSections={navSections}
         footerNavSections={footerNavSections}
         showDiscordGuildSelect={showDiscordGuildSelect}
         showPlatformSelector={showPlatformSelector}
+        showLinkedRoles={showLinkedRoles}
       />
 
-      <SidebarInset className="min-h-0 overflow-hidden">
-        <main className="flex min-h-0 flex-1 flex-col">
+      <SidebarInset className="min-h-0 min-w-0 overflow-clip">
+        <div className="flex min-h-0 flex-1 flex-col">
           <AppTopbar staffEntry={staffEntry} />
           <section
             id="dashboard-page"
@@ -30,7 +34,7 @@ export function AppShell({
           >
             {children}
           </section>
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   )

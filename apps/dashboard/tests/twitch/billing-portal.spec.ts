@@ -1,0 +1,366 @@
+import { test, expect } from "@playwright/test"
+
+const fixture = "?community&navigation&accountUI"
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"))
+})
+
+test("the inset clips its corners while billing scrolls under the sticky header", async ({
+  page,
+}) => {
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 400 })
+    await page.goto(`/billing${fixture}`)
+    const inset = page.getByRole("main")
+    const header = inset.locator("header").filter({
+      has: page.getByRole("button", { name: "Toggle color theme" }),
+    })
+    await expect(inset).toHaveCSS("overflow", "clip")
+    if (width === 1440)
+      await expect(inset).not.toHaveCSS("border-top-left-radius", "0px")
+    await expect(
+      page.getByRole("img", { name: /visa card ending 4242/ })
+    ).toBeVisible()
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight)
+    )
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0)
+    await expect.poll(async () => (await header.boundingBox())?.y).toBe(0)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(width)
+  }
+})
+
+test("billing loading states expose quiet status text until the Stripe forms are ready", async ({
+  page,
+}) => {
+  await page.goto(`/billing${fixture}&holdBillingProfile&holdStripe`)
+  const walletStatus = page
+    .getByRole("status")
+    .getByText("Loading payment methods…", { exact: true })
+  await expect(walletStatus).toHaveClass("sr-only")
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("resolve-billing-profile"))
+  )
+  await page.getByRole("button", { name: "Add payment method" }).click()
+  await expect(walletStatus).toHaveCount(0)
+  const payment = page.getByRole("dialog", { name: "Add payment method" })
+  await expect(
+    payment
+      .getByRole("status")
+      .getByText("Loading payment form…", { exact: true })
+  ).toHaveClass("sr-only")
+  await page.evaluate(() => window.dispatchEvent(new Event("resolve-stripe")))
+  await expect(payment.getByLabel("Stripe payment collection")).toBeVisible()
+  await expect(payment.getByRole("status")).toHaveCount(0)
+
+  await page.goto(`/billing${fixture}&holdStripe`)
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const details = page.getByRole("dialog", { name: "Billing details" })
+  await expect(
+    details
+      .getByRole("status")
+      .getByText("Loading billing details form…", { exact: true })
+  ).toHaveClass("sr-only")
+  await page.evaluate(() => window.dispatchEvent(new Event("resolve-stripe")))
+  await expect(
+    details.getByLabel("Stripe billing address collection")
+  ).toBeVisible()
+  await expect(details.getByRole("status")).toHaveCount(0)
+})
+
+test("subscription management supplies its own return path to the billing portal", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.addEventListener("billing-portal-fixture", (event) => {
+      if (event instanceof CustomEvent)
+        console.debug("billing-portal-fixture", JSON.stringify(event.detail))
+    })
+  })
+  await page.route("https://billing.stripe.com/session/fixture", (route) =>
+    route.fulfill({ body: "Stripe portal fixture" })
+  )
+  await page.goto(`/billing/subscriptions${fixture}`)
+  const returnOrigin = new URL(page.url()).origin
+  const request = page.waitForEvent("console", {
+    predicate: (message) =>
+      message.text().startsWith("billing-portal-fixture "),
+  })
+  await page.getByRole("button", { name: "Manage subscriptions" }).click()
+  expect(
+    JSON.parse((await request).text().replace("billing-portal-fixture ", ""))
+  ).toEqual({ returnOrigin, returnPath: "/billing/subscriptions" })
+  await expect(page).toHaveURL("https://billing.stripe.com/session/fixture")
+})
+
+for (const width of [1440, 834, 375]) {
+  test(`billing portal shows masked default method, details and invoices at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 1000 })
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    await page.goto(`/billing${fixture}`)
+    await expect(
+      page.getByRole("heading", { name: "Payment methods" })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("img", { name: /visa card ending 4242.*Default/ })
+    ).toBeVisible()
+    await expect(
+      page.getByText("billing@example.com", { exact: true })
+    ).toBeVisible()
+    await expect(page.getByText("1 Test Street", { exact: true })).toBeVisible()
+    await expect(
+      page.getByRole("table", { name: "Billing invoices" })
+    ).toHaveCount(0)
+    await expect(page.getByText("Billing connection details")).toHaveCount(0)
+    await expect(
+      page.getByRole("img", { name: /mastercard card ending 4444/ })
+    ).toBeVisible()
+    if (width === 834) {
+      await page.getByRole("button", { name: "Toggle color theme" }).click()
+      await expect(page.locator("html")).not.toHaveClass(/\bdark\b/)
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth
+      )
+    ).toBe(true)
+    await page.screenshot({
+      path: info.outputPath(`billing-portal-${width}.png`),
+      fullPage: true,
+    })
+    expect(errors).toEqual([])
+    await page.getByRole("button", { name: "Manage saved methods" }).click()
+    const dialog = page.getByRole("dialog", { name: "Saved payment methods" })
+    await expect(dialog).toContainText("mastercard card •••• 4444")
+    await dialog.getByRole("button", { name: "Make default" }).click()
+    await expect(dialog.getByRole("status")).toContainText(
+      "Default payment method updated"
+    )
+    await page.keyboard.press("Escape")
+    await expect(
+      page.getByRole("img", { name: /mastercard card ending 4444.*Default/ })
+    ).toBeVisible()
+    await page.getByRole("button", { name: "Manage saved methods" }).click()
+    await dialog
+      .getByRole("button", { name: "Remove", exact: true })
+      .first()
+      .click()
+    await expect(
+      dialog.getByRole("button", { name: "Continue in Stripe" })
+    ).toBeEnabled()
+    await expect(
+      dialog.getByText(/protect|subscription defaults/)
+    ).toBeVisible()
+    await expect(
+      dialog.getByRole("button", { name: "Confirm removal" })
+    ).toHaveCount(0)
+    await page.route("https://billing.stripe.com/session/fixture", (route) =>
+      route.fulfill({ body: "Stripe portal fixture" })
+    )
+    await dialog.getByRole("button", { name: "Continue in Stripe" }).click()
+    await expect(page).toHaveURL("https://billing.stripe.com/session/fixture")
+    await page.goto(`/billing/invoices${fixture}`)
+    await expect(
+      page.getByRole("table", { name: "Billing invoices" })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("link", { name: "Download invoice CLEO-001" })
+    ).toHaveAttribute("href", "https://pay.stripe.com/invoice/fixture/pdf")
+    await expect(
+      page.getByRole("img", { name: /visa card ending/ })
+    ).toHaveCount(0)
+    await page.screenshot({
+      path: info.outputPath(`billing-invoices-${width}.png`),
+      fullPage: true,
+    })
+  })
+}
+
+test("Elements saves a method without granting subscriptions and handles cancellation", async ({
+  page,
+}, info) => {
+  await page.goto(`/billing/payment-details${fixture}&emptyBilling`)
+  const add = page.getByRole("button", {
+    name: "Add payment method",
+    exact: true,
+  })
+  await add.focus()
+  await page.keyboard.press("Enter")
+  const dialog = page.getByRole("dialog", { name: "Add payment method" })
+  await expect(dialog.getByLabel("Stripe payment collection")).toBeVisible()
+  await page.screenshot({ path: info.outputPath("add-payment-method.png") })
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(add).toBeFocused()
+  await expect(page.getByText("No payment method saved")).toBeVisible()
+  await page
+    .getByRole("button", { name: "Add payment method", exact: true })
+    .click()
+  await dialog.getByRole("button", { name: "Save payment method" }).click()
+  await expect(
+    page.getByRole("img", { name: /visa card ending 1111/ })
+  ).toBeVisible()
+  await expect(page.getByRole("img", { name: /Default/ })).toHaveCount(0)
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  await expect(
+    page.getByRole("dialog", { name: "Saved payment methods" })
+  ).toContainText("visa card •••• 1111")
+  await page.keyboard.press("Escape")
+  await expect(
+    page.getByRole("heading", { name: "No subscriptions yet" })
+  ).toHaveCount(0)
+})
+
+test("declined setup and method changes stay recoverable inside their dialogs", async ({
+  page,
+}) => {
+  await page.goto(
+    `/billing/payment-details${fixture}&denySetup&failMethodChange`
+  )
+  await page
+    .getByRole("button", { name: "Add payment method", exact: true })
+    .click()
+  const setup = page.getByRole("dialog", { name: "Add payment method" })
+  await setup.getByRole("button", { name: "Save payment method" }).click()
+  await expect(setup.getByRole("alert")).toContainText(
+    "could not be authorised"
+  )
+  await expect(
+    setup.getByRole("button", { name: "Save payment method" })
+  ).toBeEnabled()
+  await setup.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  const methods = page.getByRole("dialog", { name: "Saved payment methods" })
+  await methods.getByRole("button", { name: "Make default" }).click()
+  await expect(methods.getByRole("status")).toContainText(
+    "could not be updated"
+  )
+  await expect(
+    methods.getByRole("button", { name: "Make default" })
+  ).toBeEnabled()
+})
+
+test("async return strips its secret and checks server status without granting Premium", async ({
+  page,
+}) => {
+  await page.goto(
+    `/billing/payment-details${fixture}&emptyBilling&setupProcessing&setup_intent=seti_fixture&setup_intent_client_secret=never-retain-this&redirect_status=succeeded`
+  )
+  await expect(
+    page.getByText("Your bank is still confirming the payment method.", {
+      exact: true,
+    })
+  ).toBeVisible()
+  expect(page.url()).not.toContain("setup_intent_client_secret")
+  expect(page.url()).not.toContain("redirect_status")
+  await page.getByRole("button", { name: "Check payment setup status" }).click()
+  await expect(page.getByRole("img", { name: /card ending/ })).toHaveCount(0)
+  await expect(
+    page.getByRole("heading", { name: "No subscriptions yet" })
+  ).toHaveCount(0)
+})
+
+test("Stripe failure preserves verified subscription history and retry controls", async ({
+  page,
+}) => {
+  await page.goto(`/billing/payment-details${fixture}&failBillingProfile`)
+  await expect(page.getByRole("alert")).toContainText(
+    "Payment details could not be loaded from Stripe"
+  )
+  await expect(
+    page.getByRole("button", { name: "Retry payment details" })
+  ).toBeVisible()
+  await page.goto(`/billing/subscriptions${fixture}&failBillingProfile`)
+  await expect(page.getByRole("heading", { name: "Piano Club" })).toBeVisible()
+  await expect(page.getByText("No payment method saved")).toHaveCount(0)
+})
+
+test("invoices recover after a failed profile request", async ({ page }) => {
+  await page.goto(`/billing/invoices${fixture}&failBillingProfile`)
+  await expect(
+    page.getByText("Invoices could not be loaded. Please try again.")
+  ).toBeVisible()
+  await page.evaluate(() => {
+    const url = new URL(location.href)
+    url.searchParams.delete("failBillingProfile")
+    history.replaceState(null, "", url)
+  })
+  await page.getByRole("button", { name: "Retry invoices" }).click()
+  await expect(
+    page.getByRole("table", { name: "Billing invoices" })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Retry invoices" })
+  ).toHaveCount(0)
+})
+
+test("a failed refresh clears stale payment details before retry", async ({
+  page,
+}) => {
+  await page.goto(`/billing/payment-details${fixture}&failBillingRefresh`)
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Make default" })
+    .click()
+  await expect(page.getByRole("alert")).toContainText(
+    "Payment details could not be loaded"
+  )
+  await expect(page.getByRole("img", { name: /card ending/ })).toHaveCount(0)
+  await page.getByRole("button", { name: "Retry payment details" }).click()
+  await expect(
+    page.getByRole("dialog", { name: "Saved payment methods" })
+  ).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(
+    page.getByRole("img", { name: /mastercard card ending 4444.*Default/ })
+  ).toBeVisible()
+})
+
+test("billing identity is edited through Stripe Address Element without changing subscriptions", async ({
+  page,
+}) => {
+  await page.goto(`/billing/payment-details${fixture}`)
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Billing details" })
+  await expect(
+    dialog.getByLabel("Stripe billing address collection")
+  ).toBeVisible()
+  await dialog
+    .getByRole("textbox", { name: "Billing email" })
+    .fill("updated@example.com")
+  await dialog.getByRole("button", { name: "Save billing details" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(
+    page.getByText("updated@example.com", { exact: true })
+  ).toBeVisible()
+  await expect(page.getByText("Test Billing", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Piano Club" })).toHaveCount(0)
+})
+
+test("SDK unavailability leaves an accessible cancellable form rather than an indefinite disabled form", async ({
+  page,
+}) => {
+  await page.goto(`/billing/payment-details${fixture}&stripeUnavailable`)
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Billing details" })
+  await expect(dialog.getByRole("alert")).toContainText(
+    "Secure address collection is unavailable"
+  )
+  await dialog.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(
+    page.getByRole("heading", { name: "Payment methods" })
+  ).toBeVisible()
+})

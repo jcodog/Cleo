@@ -11,26 +11,10 @@ test("staff UserButton link opens the staff dashboard from the Cleo dashboard", 
   assert.deepEqual(
     getStaffUserButtonLink({
       href: "/staff",
-      mode: "staff",
     }),
     {
       href: "/staff",
-      icon: "shield-lock",
       label: "Staff Dashboard",
-    }
-  )
-})
-
-test("staff UserButton link returns to the Cleo dashboard from staff mode", () => {
-  assert.deepEqual(
-    getStaffUserButtonLink({
-      href: "/dashboard",
-      mode: "dashboard",
-    }),
-    {
-      href: "/dashboard",
-      icon: "home",
-      label: "Cleo Dashboard",
     }
   )
 })

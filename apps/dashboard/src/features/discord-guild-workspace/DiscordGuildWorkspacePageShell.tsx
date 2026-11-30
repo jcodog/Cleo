@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
+import { usePathname, useRouter } from "next/navigation"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import type { Id } from "@workspace/backend/convex/_generated/dataModel.js"
 import {
@@ -17,6 +18,7 @@ import {
   useQuery,
 } from "convex/react"
 
+import { getRouteDiscordGuildId } from "@/features/app-shell/routes"
 import { getConvexAuthHydrationResult } from "@/features/app-shell/convexAuthHydration"
 
 import {
@@ -53,7 +55,9 @@ export function DiscordGuildWorkspacePageShell({
   preloadedOverview,
   section = "overview",
 }: DiscordGuildWorkspacePageShellProps) {
-  const { sessionId } = useAuth()
+  const { sessionId, userId } = useAuth()
+  const pathname = usePathname()
+  const router = useRouter()
   const { isAuthenticated, isLoading } = useConvexAuth()
   const liveOverviewResult = usePreloadedQuery(preloadedOverview)
   const directory = useQuery(
@@ -82,12 +86,58 @@ export function DiscordGuildWorkspacePageShell({
   )
   const markedGuildIdsRef = useRef(new Set<Id<"guilds">>())
 
+  const routeGuildId = getRouteDiscordGuildId(pathname)
+  const currentDirectory =
+    userId && directory?.clerkUserId === userId ? directory : undefined
+  const displayGuild = currentDirectory?.guilds.find(
+    (guild) => guild.discordGuildId === routeGuildId
+  )
+  const shownOverview =
+    (overviewResult?.status === "ready" ||
+      overviewResult?.status === "botLeft") &&
+    overviewResult.overview.discordGuildId !== routeGuildId
+      ? undefined
+      : overviewResult
+  const accessKey =
+    userId && sessionId && routeGuildId
+      ? `${userId}:${sessionId}:${routeGuildId}`
+      : null
+  const hasVerifiedAccess =
+    ((overviewResult?.status === "ready" ||
+      overviewResult?.status === "botLeft") &&
+      overviewResult.overview.discordGuildId === routeGuildId) ||
+    (currentDirectory?.status === "ready" && displayGuild?.verified === true)
+  const verifiedAccess = useRef<string | null>(null)
   useEffect(() => {
-    if (!isAuthenticated || overviewResult?.status !== "ready") {
+    if (verifiedAccess.current !== accessKey) verifiedAccess.current = null
+    if (!isAuthenticated || !accessKey) return
+
+    if (hasVerifiedAccess) {
+      verifiedAccess.current = accessKey
+    } else if (
+      verifiedAccess.current === accessKey &&
+      currentDirectory?.status === "ready" &&
+      (overviewResult?.status === "forbidden" ||
+        overviewResult?.status === "notFound")
+    ) {
+      verifiedAccess.current = null
+      router.replace("/dashboard/servers?notice=access-changed")
+    }
+  }, [
+    accessKey,
+    currentDirectory?.status,
+    hasVerifiedAccess,
+    isAuthenticated,
+    overviewResult?.status,
+    router,
+  ])
+
+  useEffect(() => {
+    if (!isAuthenticated || shownOverview?.status !== "ready") {
       return
     }
 
-    const guildId = overviewResult.overview.guildId
+    const guildId = shownOverview.overview.guildId
 
     if (markedGuildIdsRef.current.has(guildId)) {
       return
@@ -98,13 +148,24 @@ export function DiscordGuildWorkspacePageShell({
     void markOpened({ guildId }).catch(() => {
       markedGuildIdsRef.current.delete(guildId)
     })
-  }, [isAuthenticated, markOpened, overviewResult])
+  }, [isAuthenticated, markOpened, shownOverview])
 
-  if (overviewResult === undefined) {
-    return <WorkspaceSkeleton />
+  if (
+    !shownOverview ||
+    (shownOverview.status === "forbidden" &&
+      (currentDirectory?.status === "pending" ||
+        (!directory && (isAuthenticated || isLoading))))
+  ) {
+    return (
+      <WorkspaceSkeleton
+        name={displayGuild?.name}
+        iconUrl={displayGuild?.iconUrl}
+        title={DISCORD_GUILD_SECTION_TITLES[section]}
+      />
+    )
   }
 
-  if (overviewResult.status === "notFound") {
+  if (shownOverview.status === "notFound") {
     return (
       <WorkspaceState
         description="This Discord server has not been synced to Cleo yet."
@@ -114,18 +175,20 @@ export function DiscordGuildWorkspacePageShell({
     )
   }
 
-  if (overviewResult.status === "forbidden") {
-    const state = directory?.status ?? "pending"
+  if (shownOverview.status === "forbidden") {
+    const state =
+      directory?.status === "unavailable" && directory.clerkUserId === null
+        ? "unavailable"
+        : (currentDirectory?.status ?? "ready")
     const titles = {
-      pending: "Checking Discord permissions",
+      pending: "Access not available",
       expired: "Verification expired",
       unavailable: "Verification unavailable",
       missingDiscord: "Connect Discord",
       ready: "Access not available",
     }
     const descriptions = {
-      pending:
-        "Discord is verifying management permissions. Stay on this page while the check completes. Server tools remain restricted.",
+      pending: "Server tools are currently unavailable.",
       expired:
         "Your management evidence has expired. Server tools remain restricted until Discord verification succeeds.",
       unavailable:
@@ -146,8 +209,8 @@ export function DiscordGuildWorkspacePageShell({
 
   return (
     <WorkspaceReadyView
-      isBotLeft={overviewResult.status === "botLeft"}
-      overview={overviewResult.overview}
+      isBotLeft={shownOverview.status === "botLeft"}
+      overview={shownOverview.overview}
       section={section}
     />
   )

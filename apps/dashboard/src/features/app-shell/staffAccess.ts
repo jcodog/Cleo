@@ -8,7 +8,6 @@ export type StaffToolAccess =
 
 export type StaffTopbarEntry = {
   href: string
-  mode: "dashboard" | "staff"
 }
 
 export function canShowStaffTools(access: StaffToolAccess): boolean {
@@ -19,19 +18,11 @@ export function getStaffTopbarEntry(
   area: AppShellArea,
   access: StaffToolAccess
 ): StaffTopbarEntry | null {
-  if (!canShowStaffTools(access)) {
+  if (area === "staff" || !canShowStaffTools(access)) {
     return null
-  }
-
-  if (area === "staff") {
-    return {
-      href: "/dashboard",
-      mode: "dashboard",
-    }
   }
 
   return {
     href: "/staff",
-    mode: "staff",
   }
 }

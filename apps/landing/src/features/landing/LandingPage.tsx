@@ -94,8 +94,8 @@ function Hero() {
             <span className="block text-cleo-cyan">easier to manage.</span>
           </h1>
           <p className="max-w-xl text-base leading-7 text-pretty text-foreground/76 sm:text-lg sm:leading-8">
-            Set up welcomes, moderation, logs, support, and automations from one
-            dashboard, with help from Cleo when you need it.
+            Configure welcome messages, moderation, logs, support, and
+            automations in one dashboard. Ask Cleo when you need help.
           </p>
         </div>
 
@@ -197,7 +197,7 @@ const VALUE_AREAS = [
     icon: IconShieldCheck,
     title: "Protect your members",
     description:
-      "Give moderators clear settings and keep important outcomes easy to find.",
+      "Set moderation rules and review the actions taken on your server.",
   },
   {
     icon: IconAdjustments,

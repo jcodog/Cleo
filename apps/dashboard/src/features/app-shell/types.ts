@@ -25,5 +25,6 @@ export type AppShellProps = {
   topbarRight?: ReactNode
   showDiscordGuildSelect?: boolean
   showPlatformSelector?: boolean
+  showLinkedRoles?: boolean
   staffEntry?: StaffTopbarEntry | null
 }

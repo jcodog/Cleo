@@ -2,8 +2,7 @@ import type { StaffTopbarEntry } from "@/features/app-shell/staffAccess"
 
 export type StaffUserButtonLink = {
   href: string
-  icon: "home" | "shield-lock"
-  label: "Cleo Dashboard" | "Staff Dashboard"
+  label: "Staff Dashboard"
 }
 
 export function getStaffUserButtonLink(
@@ -13,17 +12,8 @@ export function getStaffUserButtonLink(
     return null
   }
 
-  if (staffEntry.mode === "staff") {
-    return {
-      href: staffEntry.href,
-      icon: "shield-lock",
-      label: "Staff Dashboard",
-    }
-  }
-
   return {
     href: staffEntry.href,
-    icon: "home",
-    label: "Cleo Dashboard",
+    label: "Staff Dashboard",
   }
 }

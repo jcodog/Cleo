@@ -9,6 +9,13 @@ export function usePathname() {
 }
 export function useRouter() {
   return {
+    refresh() {
+      window.dispatchEvent(new Event("router-refresh-fixture"))
+    },
+    replace(href: string) {
+      history.replaceState({}, "", href)
+      window.dispatchEvent(new PopStateEvent("popstate"))
+    },
     push(href: string) {
       history.pushState({}, "", href)
       window.dispatchEvent(new PopStateEvent("popstate"))
@@ -17,10 +24,11 @@ export function useRouter() {
 }
 export default function Link({
   href,
+  prefetch: _prefetch,
   children,
   onClick,
   ...props
-}: React.ComponentProps<"a"> & { href: string }) {
+}: React.ComponentProps<"a"> & { href: string; prefetch?: boolean }) {
   const router = useRouter()
   return (
     <a
