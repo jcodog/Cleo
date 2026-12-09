@@ -57,7 +57,10 @@ export function verifyWebDeployment(deployment, projectId, sha) {
     "Deployment checks still pending"
   )
   assert.ok(
-    !deployment.checksConclusion || deployment.checksConclusion === "succeeded",
+    deployment.checksState
+      ? deployment.checksConclusion === "succeeded"
+      : !deployment.checksConclusion ||
+          deployment.checksConclusion === "succeeded",
     "Deployment checks did not succeed"
   )
 }
@@ -88,6 +91,36 @@ export async function poll(
     if (index + 1 < attempts) await pause()
   }
   throw new Error("Vercel deployment was not ready in time")
+}
+
+/**
+ * Reject an automatic release after a newer commit has reached main.
+ * Manual dispatch can still name an older SHA.
+ */
+export async function assertCurrentMain({
+  repository,
+  sha,
+  token,
+  fetcher = fetch,
+}) {
+  assert.match(sha, shaPattern, "Release SHA is missing")
+  assert.match(repository, /^[\w.-]+\/[\w.-]+$/, "Repository is missing")
+  assert.ok(token, "GitHub token missing")
+  const response = await fetcher(
+    `https://api.github.com/repos/${repository}/commits/main`,
+    {
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    }
+  )
+  assert.ok(response.ok, `Could not read current main (${response.status})`)
+  const commit = await response.json()
+  assert.equal(commit.sha, sha, "Release superseded by current main")
 }
 
 /** Read the public Convex health query and require the stamped release SHA. */
@@ -253,6 +286,15 @@ async function main() {
   const command = process.argv[2]
   const sha = process.env.RELEASE_SHA
   assert.match(sha ?? "", shaPattern, "Release SHA is missing")
+  if (command === "assert-current") {
+    await assertCurrentMain({
+      repository: process.env.GITHUB_REPOSITORY,
+      sha,
+      token: process.env.GH_TOKEN,
+    })
+    summary(`Automatic release ${sha} is still current main`)
+    return
+  }
   if (command === "backend-health") {
     await backendHealth(process.env.CONVEX_PRODUCTION_URL, sha)
     summary(`Convex health verified at ${sha}`)

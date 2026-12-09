@@ -182,6 +182,7 @@ await import("./test-twitch-workflow.mjs")
 const release = readWorkflow("production-release.yml")
 assert.equal(release.concurrency["cancel-in-progress"], false)
 assert.equal(release.concurrency.group, "cleo-production-promotion")
+assert.match(String(release.jobs.backend.if), /!cancelled\(\)/)
 assert.equal(release.jobs.backend.environment, "discord-production")
 assert.equal(release.jobs["discord-activate"].environment, "discord-production")
 assert.equal(release.jobs["discord-activate"]["runs-on"], "cleo-prod")
@@ -230,44 +231,7 @@ for (const job of Object.values(release.jobs)) {
     }
   }
 }
-const { convexOrigin, verifyProject } = await import("./production-deploy.mjs")
-assert.equal(
-  convexOrigin("https://happy-animal-123.convex.cloud"),
-  "https://happy-animal-123.convex.cloud"
-)
-assert.throws(() => convexOrigin("http://happy-animal-123.convex.cloud/"))
-verifyProject(
-  {
-    id: "prj_dashboard",
-    link: {
-      type: "github",
-      org: "jcodog",
-      repo: "Cleo",
-      productionBranch: "main",
-    },
-    rootDirectory: "apps/dashboard",
-    autoAssignCustomDomains: false,
-  },
-  "prj_dashboard",
-  "apps/dashboard"
-)
-assert.throws(() =>
-  verifyProject(
-    {
-      id: "prj_dashboard",
-      link: {
-        type: "github",
-        org: "jcodog",
-        repo: "Cleo",
-        productionBranch: "main",
-      },
-      rootDirectory: "apps/dashboard",
-      autoAssignCustomDomains: true,
-    },
-    "prj_dashboard",
-    "apps/dashboard"
-  )
-)
+await import("./test-production-deploy.mjs")
 const archiveGuard = spawnSync(
   "bash",
   [".github/scripts/test-discord-archive-guard.sh"],

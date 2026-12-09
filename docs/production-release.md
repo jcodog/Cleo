@@ -18,7 +18,7 @@ These variables are no longer read: `CLEO_PRODUCTION_AUTO_PROMOTION_ENABLED`, `C
 
 ## What a deploy does
 
-A successful push to `main` of Regression Tests and Coverage starts a deploy of both bots, Convex, and both web apps. A pull request run does not. Production Release can also be dispatched on `main`:
+A successful push to `main` of Regression Tests and Coverage starts a deploy of both bots, Convex, and both web apps. A pull request run does not. Before each production write, an automatic deploy checks that its commit is still the tip of `main`, so an older regression cannot replace a newer release. A manual deploy can still name an older SHA. Production Release can also be dispatched on `main`:
 
 - `validate` tests and packages the selected bot. It does not deploy.
 - `deploy` packages the selected bots, stages both web apps without serving them, deploys Convex, activates the selected bots on the VPS, then promotes the staged web apps.
