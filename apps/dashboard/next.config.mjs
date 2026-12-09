@@ -1,11 +1,5 @@
-import { dashboardPreviewAppUrl } from "../../scripts/check-dashboard-backend.mjs"
-
-const previewAppUrl = dashboardPreviewAppUrl(process.env)
-if (previewAppUrl) process.env.NEXT_PUBLIC_APP_URL = previewAppUrl
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  ...(previewAppUrl ? { env: { NEXT_PUBLIC_APP_URL: previewAppUrl } } : {}),
   logging: {
     incomingRequests: { ignore: [/setup_intent_client_secret=/] },
   },

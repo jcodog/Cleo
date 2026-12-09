@@ -40,4 +40,4 @@ On the `cleo` project (root `apps/dashboard`) and the `cleo-landing` project (ro
 - Keep the production branch as `main`, with Git production deployments enabled.
 - Leave the ignored build step empty.
 - Turn automatic custom-domain assignment on if it is still off. The old workflow forced it off so a staged build would not serve traffic.
-- Dashboard Preview still needs the shared development Convex URL and site URL, plus Clerk test keys. `NEXT_PUBLIC_APP_URL` is optional there: the build uses `https://${VERCEL_BRANCH_URL || VERCEL_URL}`. Production still requires `NEXT_PUBLIC_APP_URL`.
+- Dashboard Preview still needs the shared development Convex URL, site URL, app URL, and Clerk test keys. The dashboard build checks those before `next build`.
