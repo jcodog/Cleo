@@ -29,7 +29,7 @@ A successful push to `main` of Regression Tests and Coverage starts a deploy of 
 
 Discord Production Operations and Twitch Production Operations dispatch `validate` or `rollback` for one bot.
 
-The Convex deploy stamps `packages/backend/convex/releaseVersion.ts` in the runner workspace, then checks `releaseHealth:read` for that SHA. The stamp is not committed. The bots activate only after that check. The dashboard and landing builds do not run `npx convex deploy`. Their generated Convex client is already in the repo, and they read `NEXT_PUBLIC_CONVEX_URL`. Running Convex deploy from the Vercel build as well would deploy production from every `main` push with no regression check, and the same command on a preview would deploy production from a pull request.
+The Convex deploy stamps `packages/backend/convex/releaseVersion.ts` in the runner workspace, then checks `releaseHealth:read` for that SHA. The stamp is not committed. The bots activate only after that check. The dashboard uses the checked-in Convex client and reads `NEXT_PUBLIC_CONVEX_URL`. Landing has no Convex dependency. Running Convex deploy from the Vercel build as well would deploy production from every `main` push with no regression check, and the same command on a preview would deploy production from a pull request.
 
 ## Vercel projects
 
@@ -40,4 +40,4 @@ On the `cleo` project (root `apps/dashboard`) and the `cleo-landing` project (ro
 - Keep the production branch as `main`, with Git production deployments enabled.
 - Leave the ignored build step empty.
 - Turn automatic custom-domain assignment on if it is still off. The old workflow forced it off so a staged build would not serve traffic.
-- Dashboard Preview still needs the shared development Convex URL, site URL, app URL, and Clerk test keys. The dashboard build checks those before `next build`.
+- Dashboard Preview needs the shared development `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_CONVEX_SITE_URL`, plus `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and `CLERK_SECRET_KEY`. The dashboard build checks these before `next build`. `NEXT_PUBLIC_CONVEX_SITE_URL` must be set for every Preview branch.
