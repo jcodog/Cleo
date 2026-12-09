@@ -390,12 +390,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github.raw" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
+          umask 077
+          curl_config="$RUNNER_TEMP/github-curl.config"
+          trap 'rm -f "$curl_config"' EXIT
+          cat > "$curl_config" <<EOF
+          header = "Authorization: Bearer ${GH_TOKEN}"
+          header = "Accept: application/vnd.github.raw"
+          header = "X-GitHub-Api-Version: 2022-11-28"
+          EOF
+          curl -fsSL --config "$curl_config" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${RELEASE_SHA}" \
             -o "$RUNNER_TEMP/production-deploy.mjs"
+          rm -f "$curl_config"
           "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-deploy.mjs" assert-deployable
       - name: Activate release and record resulting state
         id: runtime
@@ -570,12 +576,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github.raw" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
+          umask 077
+          curl_config="$RUNNER_TEMP/github-curl.config"
+          trap 'rm -f "$curl_config"' EXIT
+          cat > "$curl_config" <<EOF
+          header = "Authorization: Bearer ${GH_TOKEN}"
+          header = "Accept: application/vnd.github.raw"
+          header = "X-GitHub-Api-Version: 2022-11-28"
+          EOF
+          curl -fsSL --config "$curl_config" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${RELEASE_SHA}" \
             -o "$RUNNER_TEMP/production-deploy.mjs"
+          rm -f "$curl_config"
           /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-deploy.mjs" assert-deployable
       - name: Activate with readiness and automatic rollback
         env:
