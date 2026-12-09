@@ -7,7 +7,7 @@ const workflow = readFileSync(
 )
 const activate = workflow.slice(
   workflow.indexOf("\n  twitch-activate:"),
-  workflow.indexOf("\n  web-promote:")
+  workflow.indexOf("\n  discord-rollback:")
 )
 const rollback = workflow.slice(workflow.indexOf("\n  twitch-rollback:"))
 assert.match(activate, /^ {4}environment: twitch-production$/m)

@@ -181,15 +181,15 @@ await import("./test-discord-workflow.mjs")
 await import("./test-twitch-workflow.mjs")
 const release = readWorkflow("production-release.yml")
 assert.equal(release.concurrency["cancel-in-progress"], false)
-assert.equal(release.concurrency.group, "cleo-production-promotion")
+assert.equal(release.concurrency.group, "cleo-production")
 assert.match(String(release.jobs.backend.if), /!cancelled\(\)/)
 assert.equal(release.jobs.backend.environment, "discord-production")
 assert.equal(release.jobs["discord-activate"].environment, "discord-production")
 assert.equal(release.jobs["discord-activate"]["runs-on"], "cleo-prod")
 assert.equal(release.jobs["twitch-activate"].environment, "twitch-production")
 assert.equal(release.jobs["twitch-activate"]["runs-on"], "cleo-prod")
-assert.equal(release.jobs["web-stage"].environment, "vercel-production")
-assert.equal(release.jobs["web-promote"].environment, "vercel-production")
+assert.equal(release.jobs["web-stage"], undefined)
+assert.equal(release.jobs["web-promote"], undefined)
 assert.equal(release.jobs["discord-rollback"].environment, "discord-production")
 assert.equal(release.jobs["discord-rollback"]["runs-on"], "cleo-prod")
 assert.equal(release.jobs["twitch-rollback"].environment, "twitch-production")
@@ -199,13 +199,7 @@ const releaseText = readFileSync(
 )
 for (const reference of [
   "secrets.CONVEX_DEPLOY_KEY",
-  "secrets.VERCEL_TOKEN",
   "vars.CONVEX_PRODUCTION_URL",
-  "vars.VERCEL_TEAM_ID",
-  "vars.VERCEL_DASHBOARD_PROJECT_ID",
-  "vars.VERCEL_LANDING_PROJECT_ID",
-  "production-deploy.mjs web-stage",
-  "production-deploy.mjs web-promote",
   "production-deploy.mjs backend-health",
   "deploy-discord-release deploy",
   "deploy-discord-release rollback",
@@ -215,11 +209,11 @@ for (const reference of [
   assert.ok(releaseText.includes(reference), reference)
 assert.doesNotMatch(
   releaseText,
-  /production-policy|310957278|CLEO_\w+_DEPLOY_ENABLED|CLEO_PRODUCTION_AUTO_PROMOTION|CLEO_COORDINATED_RELEASE/
+  /production-policy|310957278|CLEO_\w+_DEPLOY_ENABLED|CLEO_PRODUCTION_AUTO_PROMOTION|CLEO_COORDINATED_RELEASE|VERCEL_TOKEN|vercel-production|web-stage|web-promote/
 )
 const toolingRef = "${{ github.workflow_sha }}"
 const releaseSha = "${{ needs.plan.outputs.sha }}"
-for (const name of ["plan", "web-stage", "web-promote"]) {
+for (const name of ["plan"]) {
   const checkout = release.jobs[name].steps.find(
     (step) => step.name === "Checkout release tooling"
   )
@@ -261,17 +255,13 @@ for (const name of ["discord-activate", "twitch-activate"]) {
   assert.match(step.run, /\[\[ "\$TOOLING_SHA" =~ \^\[a-f0-9\]\{40\}\$ \]\]/)
 }
 for (const job of Object.values(release.jobs)) {
-  for (const key of ["CONVEX_DEPLOY_KEY", "VERCEL_TOKEN", "GH_TOKEN"])
+  for (const key of ["CONVEX_DEPLOY_KEY", "GH_TOKEN"])
     assert.equal(job.env?.[key], undefined, "secrets stay on the deploy step")
   for (const step of job.steps ?? []) {
     if (step.env?.CONVEX_DEPLOY_KEY)
       assert.match(step.run, /bun run --filter @workspace\/backend deploy/)
-    if (step.env?.VERCEL_TOKEN)
-      assert.match(step.run, /production-deploy\.mjs web-(stage|promote)/)
-    if (/\bbun\s+(?:ci|install)\b|\bbuild\b/.test(step.run ?? "")) {
+    if (/\bbun\s+(?:ci|install)\b|\bbuild\b/.test(step.run ?? ""))
       assert.equal(step.env?.CONVEX_DEPLOY_KEY, undefined)
-      assert.equal(step.env?.VERCEL_TOKEN, undefined)
-    }
   }
 }
 await import("./test-production-deploy.mjs")

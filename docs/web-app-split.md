@@ -118,7 +118,9 @@ OAuth flow to migrate in this branch.
 Keep project `cleo`, ID `prj_8mnlqWlXCBoyekRFprvHII02OYw0`, rooted at
 `apps/dashboard`. Keep its existing auth/backend credentials and attached domains
 until reviewed cutover. Both checked-in `vercel.json` files use Bun's frozen
-workspace install and a targeted app build; neither deploys Convex or bots.
+workspace install and a targeted app build. Git deploys every branch, including
+`main`. Neither file disables production or sets an ignored build step, and
+neither deploys Convex or bots.
 
 Create Git project `cleo-landing` from `jcodog/Cleo`, root `apps/landing`, framework
 Next.js. Enable access to sources outside the root directory and Vercel's Skip

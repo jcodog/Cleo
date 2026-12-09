@@ -1,7 +1,8 @@
 name: Production Release
 
-# Deploys Convex, the Discord and Twitch bots, and the Vercel dashboard and landing apps.
-# A required reviewer on the job's GitHub environment is the approval. There is no policy script.
+# Deploys Convex and the Discord and Twitch bots.
+# Vercel builds the dashboard and landing apps from Git on its own.
+# A required reviewer on the job's GitHub environment is the approval.
 
 on:
   workflow_run:
@@ -41,7 +42,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: cleo-production-promotion
+  group: cleo-production
   cancel-in-progress: false
 
 jobs:
@@ -256,53 +257,13 @@ jobs:
             ${{ runner.temp }}/cleo-twitch-artifact/*.tar.gz
             ${{ runner.temp }}/cleo-twitch-artifact/*.sha256
 
-  web-stage:
-    name: Stage production web builds
+  backend:
+    name: Deploy Convex
     needs: [plan, discord-package, twitch-package]
     if: >-
       !cancelled() && needs.plan.outputs.deploy == 'true' &&
       (needs.discord-package.result == 'success' || needs.discord-package.result == 'skipped') &&
       (needs.twitch-package.result == 'success' || needs.twitch-package.result == 'skipped')
-    environment: vercel-production
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      dashboard: ${{ steps.stage.outputs.dashboard }}
-      landing: ${{ steps.stage.outputs.landing }}
-    env:
-      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
-      VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
-      VERCEL_DASHBOARD_PROJECT_ID: ${{ vars.VERCEL_DASHBOARD_PROJECT_ID }}
-      VERCEL_LANDING_PROJECT_ID: ${{ vars.VERCEL_LANDING_PROJECT_ID }}
-    steps:
-      - name: Checkout release tooling
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .nvmrc
-      - name: Require a regression-tested commit on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-deploy.mjs assert-deployable
-      - name: Stage dashboard and landing without serving traffic
-        id: stage
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: node .github/scripts/production-deploy.mjs web-stage
-
-  backend:
-    name: Deploy Convex
-    needs: [plan, web-stage]
-    if: >-
-      !cancelled() && needs.plan.outputs.deploy == 'true' &&
-      needs.web-stage.result == 'success'
     environment: discord-production
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -626,46 +587,6 @@ jobs:
             test "$(systemctl is-active cleo-twitch.service)" = active
           fi
           exit "$result"
-
-  web-promote:
-    name: Promote production web
-    needs: [plan, web-stage, backend, discord-activate, twitch-activate]
-    if: >-
-      !cancelled() && needs.plan.outputs.deploy == 'true' &&
-      needs.web-stage.result == 'success' && needs.backend.result == 'success' &&
-      (needs.discord-activate.result == 'success' || needs.discord-activate.result == 'skipped') &&
-      (needs.twitch-activate.result == 'success' || needs.twitch-activate.result == 'skipped')
-    environment: vercel-production
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions:
-      contents: read
-      actions: read
-    env:
-      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
-      STAGED_DASHBOARD: ${{ needs.web-stage.outputs.dashboard }}
-      STAGED_LANDING: ${{ needs.web-stage.outputs.landing }}
-      VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
-      VERCEL_DASHBOARD_PROJECT_ID: ${{ vars.VERCEL_DASHBOARD_PROJECT_ID }}
-      VERCEL_LANDING_PROJECT_ID: ${{ vars.VERCEL_LANDING_PROJECT_ID }}
-    steps:
-      - name: Checkout release tooling
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .nvmrc
-      - name: Require a regression-tested commit on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-deploy.mjs assert-deployable
-      - name: Promote staged dashboard and landing
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: node .github/scripts/production-deploy.mjs web-promote
 
   discord-rollback:
     name: Roll back Discord
