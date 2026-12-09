@@ -74,7 +74,7 @@ jobs:
       - name: Checkout release tooling
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -278,10 +278,10 @@ jobs:
       VERCEL_DASHBOARD_PROJECT_ID: ${{ vars.VERCEL_DASHBOARD_PROJECT_ID }}
       VERCEL_LANDING_PROJECT_ID: ${{ vars.VERCEL_LANDING_PROJECT_ID }}
     steps:
-      - name: Checkout release
+      - name: Checkout release tooling
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: ${{ needs.plan.outputs.sha }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -333,16 +333,24 @@ jobs:
       - name: Stamp the release SHA into the Convex bundle
         run: |
           node --input-type=module -e 'import { writeFileSync } from "node:fs"; const sha = process.env.RELEASE_SHA; if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Release SHA is missing"); writeFileSync("packages/backend/convex/releaseVersion.ts", `export const releaseSha: string | null = ${JSON.stringify(sha)}\n`)'
+      - name: Checkout release tooling
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/production-deploy.mjs
+          sparse-checkout-cone-mode: false
+          path: ${{ runner.temp }}/release-tooling
       - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-deploy.mjs assert-deployable
+        run: node "$RUNNER_TEMP/release-tooling/.github/scripts/production-deploy.mjs" assert-deployable
       - name: Deploy Convex
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: bun run --filter @workspace/backend deploy
       - name: Verify deployed Convex health
-        run: node .github/scripts/production-deploy.mjs backend-health
+        run: node "$RUNNER_TEMP/release-tooling/.github/scripts/production-deploy.mjs" backend-health
 
   discord-activate:
     name: Activate Discord release
@@ -389,8 +397,10 @@ jobs:
       - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
+          TOOLING_SHA: ${{ github.workflow_sha }}
         run: |
           umask 077
+          [[ "$TOOLING_SHA" =~ ^[a-f0-9]{40}$ ]]
           curl_config="$RUNNER_TEMP/github-curl.config"
           trap 'rm -f "$curl_config"' EXIT
           cat > "$curl_config" <<EOF
@@ -399,7 +409,7 @@ jobs:
           header = "X-GitHub-Api-Version: 2022-11-28"
           EOF
           curl -fsSL --config "$curl_config" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${RELEASE_SHA}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${TOOLING_SHA}" \
             -o "$RUNNER_TEMP/production-deploy.mjs"
           rm -f "$curl_config"
           "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-deploy.mjs" assert-deployable
@@ -575,8 +585,10 @@ jobs:
       - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
+          TOOLING_SHA: ${{ github.workflow_sha }}
         run: |
           umask 077
+          [[ "$TOOLING_SHA" =~ ^[a-f0-9]{40}$ ]]
           curl_config="$RUNNER_TEMP/github-curl.config"
           trap 'rm -f "$curl_config"' EXIT
           cat > "$curl_config" <<EOF
@@ -585,7 +597,7 @@ jobs:
           header = "X-GitHub-Api-Version: 2022-11-28"
           EOF
           curl -fsSL --config "$curl_config" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${RELEASE_SHA}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${TOOLING_SHA}" \
             -o "$RUNNER_TEMP/production-deploy.mjs"
           rm -f "$curl_config"
           /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-deploy.mjs" assert-deployable
@@ -637,10 +649,10 @@ jobs:
       VERCEL_DASHBOARD_PROJECT_ID: ${{ vars.VERCEL_DASHBOARD_PROJECT_ID }}
       VERCEL_LANDING_PROJECT_ID: ${{ vars.VERCEL_LANDING_PROJECT_ID }}
     steps:
-      - name: Checkout release
+      - name: Checkout release tooling
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: ${{ needs.plan.outputs.sha }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0

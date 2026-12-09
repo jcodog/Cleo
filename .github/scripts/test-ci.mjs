@@ -206,7 +206,7 @@ for (const reference of [
   "vars.VERCEL_LANDING_PROJECT_ID",
   "production-deploy.mjs web-stage",
   "production-deploy.mjs web-promote",
-  "production-deploy.mjs backend-health",
+  'production-deploy.mjs" backend-health',
   "deploy-discord-release deploy",
   "deploy-discord-release rollback",
   "deploy-twitch-release deploy",
@@ -217,6 +217,48 @@ assert.doesNotMatch(
   releaseText,
   /production-policy|310957278|CLEO_\w+_DEPLOY_ENABLED|CLEO_PRODUCTION_AUTO_PROMOTION|CLEO_COORDINATED_RELEASE/
 )
+const toolingRef = "${{ github.workflow_sha }}"
+const releaseSha = "${{ needs.plan.outputs.sha }}"
+for (const name of ["plan", "web-stage", "web-promote"]) {
+  const checkout = release.jobs[name].steps.find(
+    (step) => step.name === "Checkout release tooling"
+  )
+  assert.equal(checkout.with.ref, toolingRef, name)
+}
+assert.equal(
+  release.jobs.backend.steps.find((step) => step.name === "Checkout release")
+    .with.ref,
+  releaseSha
+)
+const backendTooling = release.jobs.backend.steps.find(
+  (step) => step.name === "Checkout release tooling"
+)
+assert.equal(backendTooling.with.ref, toolingRef)
+assert.equal(
+  backendTooling.with["sparse-checkout"],
+  ".github/scripts/production-deploy.mjs"
+)
+for (const step of release.jobs.backend.steps) {
+  if (!step.run?.includes("production-deploy.mjs")) continue
+  assert.match(step.run, /release-tooling/)
+  assert.doesNotMatch(step.run, /node \.github\/scripts\/production-deploy\.mjs/)
+}
+for (const name of ["discord-package", "twitch-package"]) {
+  assert.equal(
+    release.jobs[name].steps.find((step) => step.name === "Checkout release")
+      .with.ref,
+    releaseSha
+  )
+}
+assert.doesNotMatch(releaseText, /production-deploy\.mjs\?ref=\$\{RELEASE_SHA\}/)
+for (const name of ["discord-activate", "twitch-activate"]) {
+  const step = release.jobs[name].steps.find((item) =>
+    item.run?.includes("production-deploy.mjs")
+  )
+  assert.equal(step.env.TOOLING_SHA, toolingRef)
+  assert.match(step.run, /ref=\$\{TOOLING_SHA\}/)
+  assert.match(step.run, /\[\[ "\$TOOLING_SHA" =~ \^\[a-f0-9\]\{40\}\$ \]\]/)
+}
 for (const job of Object.values(release.jobs)) {
   for (const key of ["CONVEX_DEPLOY_KEY", "VERCEL_TOKEN", "GH_TOKEN"])
     assert.equal(job.env?.[key], undefined, "secrets stay on the deploy step")
