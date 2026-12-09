@@ -7,17 +7,42 @@ const functions = [
   ["action", "premiumActions:offer", { discordGuildId: "000000000000000000" }],
 ]
 
+/** Preview-only origin when the project has no Preview NEXT_PUBLIC_APP_URL. */
+export function dashboardPreviewAppUrl(env) {
+  if (env.VERCEL_ENV !== "preview" || env.NEXT_PUBLIC_APP_URL) return undefined
+  const host = env.VERCEL_BRANCH_URL || env.VERCEL_URL
+  if (typeof host !== "string" || host.length === 0) return undefined
+  const hostname = host.replace(/^https:\/\//, "").replace(/\/$/, "")
+  if (!hostname || /[/?#:@]/.test(hostname)) return undefined
+  return `https://${hostname}`
+}
+
 export function checkDashboardPreviewEnvironment(env) {
+  const missingConvex = []
   if (
     env.NEXT_PUBLIC_CONVEX_URL !==
-      "https://compassionate-goose-199.convex.cloud" ||
-    env.NEXT_PUBLIC_CONVEX_SITE_URL !==
-      "https://compassionate-goose-199.convex.site" ||
-    env.NEXT_PUBLIC_APP_URL !== "https://dev-app.cleoai.cloud"
+    "https://compassionate-goose-199.convex.cloud"
   )
+    missingConvex.push("NEXT_PUBLIC_CONVEX_URL")
+  if (
+    env.NEXT_PUBLIC_CONVEX_SITE_URL !==
+    "https://compassionate-goose-199.convex.site"
+  )
+    missingConvex.push("NEXT_PUBLIC_CONVEX_SITE_URL")
+  if (missingConvex.length > 0)
     throw new Error(
-      "Vercel Preview requires the shared development NEXT_PUBLIC_CONVEX_URL, NEXT_PUBLIC_CONVEX_SITE_URL, and NEXT_PUBLIC_APP_URL."
+      `Vercel Preview requires the shared development ${missingConvex.join(" and ")}.`
     )
+  const appUrl = env.NEXT_PUBLIC_APP_URL || dashboardPreviewAppUrl(env)
+  if (env.VERCEL_ENV === "production" && !env.NEXT_PUBLIC_APP_URL)
+    throw new Error("Production requires NEXT_PUBLIC_APP_URL.")
+  if (!appUrl)
+    throw new Error(
+      "Vercel Preview requires NEXT_PUBLIC_APP_URL or VERCEL_BRANCH_URL."
+    )
+  const app = URL.parse(appUrl)
+  if (app?.protocol !== "https:" || app.origin !== appUrl)
+    throw new Error("NEXT_PUBLIC_APP_URL must be an HTTPS origin.")
   const landing = URL.parse(env.NEXT_PUBLIC_SITE_URL ?? "")
   if (
     landing?.protocol !== "https:" ||
