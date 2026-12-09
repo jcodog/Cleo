@@ -340,17 +340,17 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/scripts/production-deploy.mjs
           sparse-checkout-cone-mode: false
-          path: ${{ runner.temp }}/release-tooling
+          path: release-tooling
       - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node "$RUNNER_TEMP/release-tooling/.github/scripts/production-deploy.mjs" assert-deployable
+        run: node release-tooling/.github/scripts/production-deploy.mjs assert-deployable
       - name: Deploy Convex
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: bun run --filter @workspace/backend deploy
       - name: Verify deployed Convex health
-        run: node "$RUNNER_TEMP/release-tooling/.github/scripts/production-deploy.mjs" backend-health
+        run: node release-tooling/.github/scripts/production-deploy.mjs backend-health
 
   discord-activate:
     name: Activate Discord release

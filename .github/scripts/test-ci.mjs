@@ -206,7 +206,7 @@ for (const reference of [
   "vars.VERCEL_LANDING_PROJECT_ID",
   "production-deploy.mjs web-stage",
   "production-deploy.mjs web-promote",
-  'production-deploy.mjs" backend-health',
+  "production-deploy.mjs backend-health",
   "deploy-discord-release deploy",
   "deploy-discord-release rollback",
   "deploy-twitch-release deploy",
@@ -234,6 +234,7 @@ const backendTooling = release.jobs.backend.steps.find(
   (step) => step.name === "Checkout release tooling"
 )
 assert.equal(backendTooling.with.ref, toolingRef)
+assert.equal(backendTooling.with.path, "release-tooling")
 assert.equal(
   backendTooling.with["sparse-checkout"],
   ".github/scripts/production-deploy.mjs"
