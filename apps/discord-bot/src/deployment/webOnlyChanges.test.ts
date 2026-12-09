@@ -373,9 +373,10 @@ test("Twitch classifier and workflow retain runtime deployment and short-circuit
     assert.ok(workflow.includes(`- name: ${name}`), name)
   }
   const packageStart = workflow.indexOf("  twitch-package:")
-  const packageEnd = workflow.indexOf("  packages-ready:")
+  const packageEnd = workflow.indexOf("\n  backend:")
+  assert.ok(packageEnd > packageStart)
   const packageJob = workflow.slice(packageStart, packageEnd)
-  assert.ok(packageJob.includes("if: needs.authorise.outputs.twitch == 'true'"))
+  assert.ok(packageJob.includes("if: needs.plan.outputs.twitch == 'true'"))
   assert.ok(!packageJob.includes("@workspace/backend deploy"))
-  assert.ok(workflow.includes("needs.authorise.outputs.twitch == 'true'"))
+  assert.ok(workflow.includes("needs.plan.outputs.twitch == 'true'"))
 })

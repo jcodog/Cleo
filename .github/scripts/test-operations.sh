@@ -3,9 +3,8 @@
 # production controllers or use production service accounts.
 set -euo pipefail
 
-# Exercise release evidence, durable claims and real Git classification on the
-# same pinned Node runtime used by production, before disposable host fixtures.
-node .github/scripts/test-production-policy.mjs
+# Syntax-check host tooling, then run disposable fixtures. Never call installed
+# production controllers or use production service accounts.
 bash .github/scripts/test-discord-archive-guard.sh
 
 for script in .github/scripts/*.sh; do

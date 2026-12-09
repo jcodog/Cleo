@@ -14,11 +14,10 @@ permissions: {}
 
 jobs:
   operations:
-    if: github.repository == 'jcodog/Cleo' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       actions: read
-      deployments: write
     uses: ./.github/workflows/production-release.yml
     with:
       operation: ${{ inputs.operation }}

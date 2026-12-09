@@ -70,7 +70,7 @@ authorisation, redirect or Stripe-originated billing delivery is verified yet.
 
 PRs #277, #282 and #283 and the original hosted-account commit are preserved on
 `feat/cleo-dashboard-account-billing`. Only that development branch and `main`
-remain. See [stash audit](stash-audit.md) for the complete recovery accounting.
+remain.
 
 The official Cleo server may now purchase or receive Premium. Fresh purchaser
 authority remains required; the official ID confers no Discord permissions.

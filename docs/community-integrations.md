@@ -283,7 +283,7 @@ continuation. It is safe to repeat. `nextReconcileAt` is absent on legacy rows,
 numeric for scheduled work and `null` after verified terminal/expired state.
 An expired legacy active row gets one provider reconciliation before leaving the
 queue. Run the equivalent migration in production only as part of a separately
-approved release through the existing coordinator. No production migration was
+approved Production Release. No production migration was
 performed during development. No new environment variables are required.
 
 Native Linked Roles sweeps select only active connections due for refresh;
@@ -363,8 +363,8 @@ block Twitch readiness. These changes do not enable moderation.
 
 No VPS command was executed. No new service, worker, database, proxy route,
 systemd unit or host-controller upgrade is needed for this implementation.
-After merge and a separately authorised release, use the existing protected
-release coordinator and artifact deployment workflow documented in
+After merge and a separately authorised release, use Production Release,
+documented in
 [Discord deployment](discord-production-deployment.md) and
 [Twitch bootstrap](twitch/bootstrap.md). Do not copy source into running releases.
 

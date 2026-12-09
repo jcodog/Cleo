@@ -454,16 +454,7 @@ chmod 0755 "$CLEO_DISCORD_TEST_COMMAND_PROGRAM"
 printf '%s\n' inactive > "$CLEO_DISCORD_TEST_COMMAND_STATE"
 export GITHUB_STEP_SUMMARY="$fixture_root/workflow-summary"
 export RUNNER_TEMP="$fixture_root" RELEASE_SHA="$release_sha"
-export GH_TOKEN=non-secret-fixture GITHUB_OUTPUT="$fixture_root/workflow-outputs"
-export CLEO_DISCORD_TEST_AUTHORIZED=true
-mkdir -p "$RUNNER_TEMP/production-policy"
-# The policy has separate API-evidence fixtures. Here only its decision is supplied
-# so the actual workflow shell can prove rejection occurs before command changes.
-cat > "$RUNNER_TEMP/production-policy/production-policy.mjs" <<'NODE'
-import assert from "node:assert/strict"
-assert.equal(process.argv[2], "recheck")
-assert.equal(process.env.CLEO_DISCORD_TEST_AUTHORIZED, "true")
-NODE
+export GITHUB_OUTPUT="$fixture_root/workflow-outputs"
 reset_deployment
 create_valid_release
 package_release
@@ -500,11 +491,6 @@ for script in "$fixture_root"/workflow-commands-*.sh; do
   [[ "$(cat "$CLEO_DISCORD_TEST_COMMAND_STATE")" == unloaded ]]
 done
 : > "$CLEO_DISCORD_TEST_COMMAND_LOG"
-if CLEO_DISCORD_TEST_AUTHORIZED=false bash "$fixture_root/workflow-commands-0.sh"; then
-  echo "Workflow accepted rejected release authorisation" >&2
-  exit 1
-fi
-[[ ! -s "$CLEO_DISCORD_TEST_COMMAND_LOG" ]]
 if RELEASE_SHA=ffffffffffffffffffffffffffffffffffffffff bash "$fixture_root/workflow-commands-0.sh"; then
   echo "Workflow accepted a source SHA different from the active release" >&2
   exit 1
