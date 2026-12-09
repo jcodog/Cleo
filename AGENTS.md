@@ -74,7 +74,10 @@ General UI direction:
 - Do not use Next API routes or server actions for backend logic.
 - Keep shared logic in packages.
 - Keep app-specific code inside apps.
-- Keep changes small and focused.
+- Keep changes small, focused, and proportional to the request.
+- Keep pull requests small and single-purpose.
+- Do not add infrastructure, policy layers, or abstractions without a demonstrated need.
+- Do not commit reports, verification evidence, plan or result JSON, or screenshots. Put them in the pull request comment or CI artefacts.
 - Prefer explicit types over clever inference.
 - Conserve tokens in reasoning, replies, and comments while preserving code quality.
 - Do not add route aliases unless necessary.
@@ -133,11 +136,11 @@ This uses the root Turborepo development script and may start multiple workspace
 
 ## Apps
 
-- `apps/dashboard`: canonical dashboard, auth, account management, and future dashboard billing surfaces
-- `apps/web`: may be added later for a non-dashboard web app
+- `apps/landing`: public Next.js site
+- `apps/dashboard`: authenticated dashboard, account management, and billing
 - `apps/discord-bot`: Discord bot and assistant features
-- `apps/kick-bot`: Kick bot and webhook handling
-- `apps/ws-relay`: real-time relay
+- `apps/twitch-bot`: Twitch bot, chat, and live notifications
+- `apps/mobile`: Expo mobile app
 
 ## Packages
 
@@ -146,6 +149,7 @@ This uses the root Turborepo development script and may start multiple workspace
 - `packages/logger`: shared typed logging and redaction helpers
 - `packages/env`: typed server and client-safe env entrypoints
 - `packages/ui`: shared shadcn UI primitives using Tabler Icons by default
+- `packages/typescript-config`: shared TypeScript configuration
 
 ## Validation and finishing work
 

@@ -1,11 +1,10 @@
 # Discord production deployment
 
-Production promotion is coordinated by [the production release gate](production-release-gating.md).
-A successful complete push-to-main regression authenticates the exact release SHA
-before packaging, one Convex deployment when required, and affected runtime
-activation. The Discord operations workflow retains manual validation and recorded
-rollback. Manual deployment uses the coordinator with an explicit current main SHA
-and matching successful regression run ID and attempt. Vercel remains a separate boundary.
+Production promotion runs through [Production Release](production-release.md).
+A successful regression on `main` packages this bot, deploys Convex, and activates
+the release on the VPS after a reviewer approves `discord-production`. Discord
+Production Operations can validate the package or roll back the recorded runtime
+without a new Convex deploy.
 
 ## Architecture
 
@@ -13,7 +12,7 @@ The production VPS is an application host, not a CI build machine.
 
 ### Hosted Linux x64 validation and packaging
 
-`Validate and package Discord bot` runs on GitHub-hosted `ubuntu-24.04` and:
+`Package Discord bot` runs on GitHub-hosted `ubuntu-24.04` and:
 
 1. checks out the exact commit;
 2. installs the locked workspace with `bun ci`;
@@ -27,16 +26,15 @@ The production VPS is an application host, not a CI build machine.
 8. creates an immutable release manifest and deterministic tarball;
 9. uploads the release tarball and SHA-256 checksum.
 
-The coordinator requires every affected runtime package to succeed before its
-separate backend stage can deploy Convex once when needed. Discord activation
-then requires that backend barrier and its own successful package.
+Discord packaging finishes before Convex deploys. Activation then requires
+that Convex deploy and the Discord package.
 
 The packager fails if the compiled output is missing, if packaging changes the
 validated `dist` tree, or if the packaged `dist` differs from the validated build.
 
 ### Production VPS activation
 
-`Activate Discord release on production VPS` runs on `cleo-prod` and deliberately
+`Activate Discord release` runs on `cleo-prod` and deliberately
 does not check out the repository or set up Node, Bun, or another package manager.
 It invokes root-owned host tooling installed by `ops/discord/bootstrap-host.sh`.
 
@@ -182,7 +180,7 @@ controlled activation, rollback and recovery restarts. A failed reset does not
 hide a subsequent restart/readiness failure. The command-registration service
 keeps its separate reset/start behavior. The sudoers rule adds only the exact
 runtime reset command, with no wildcard or new service permissions. Both the
-coordinator and runner smoke reject an installed contract-4 controller.
+Production Release and runner smoke reject an installed contract-4 controller.
 
 This unreleased contract-5 controller also completes and validates archive listings
 before checking traversal paths. This avoids a `pipefail` race when an early grep
@@ -245,39 +243,34 @@ New releases contain neither source TypeScript nor `tsx`, and they do not contai
 the workspace Bun lock or Bun configuration. Local development remains source-based;
 this restriction applies only to immutable production release artifacts.
 
-## Bootstrap and rollout for JCN-207
+## Bootstrap and rollout
 
-The artifact-only workflow depends on root-owned host tooling, so the deployment gate
-must remain disabled while the new host contract is installed.
+The artifact-only workflow depends on root-owned host tooling. Do not approve a
+`discord-production` deployment while that host contract is being installed.
 
-Use this sequence for the migration:
-
-1. Set repository Actions variable `CLEO_DISCORD_DEPLOY_ENABLED=false`.
-2. Merge the reviewed deployment change into `main` using the normal verified commit
-   path.
-3. Update the trusted administrative checkout used for host bootstrap.
-4. Run `sudo bash ops/discord/bootstrap-host.sh`.
-5. Restart the GitHub Actions runner service if group membership changed.
-6. Dispatch **Discord Production Runner Smoke** from `main` and require success.
+1. Merge the reviewed deployment change into `main`.
+2. Update the trusted administrative checkout used for host bootstrap.
+3. Run `sudo bash ops/discord/bootstrap-host.sh`.
+4. Restart the GitHub Actions runner service if group membership changed.
+5. Dispatch **Discord Production Runner Smoke** from `main` and require success.
    The smoke workflow executes `check-discord-runtime` as `cleo`, using the same
    NVM runtime contract as `run-discord-release`, so a missing or stale runtime
    fails before deployment.
-7. Dispatch **Discord Production Operations** with `operation=validate` and require the
+6. Dispatch **Discord Production Operations** with `operation=validate` and require the
    hosted x64 validation/package job to pass.
-8. Set `CLEO_DISCORD_DEPLOY_ENABLED=true`.
-9. Dispatch **Production Release** with `operation=deploy`, the explicit current
-   main SHA and its successful complete push regression run ID and attempt.
-10. Inspect the activation job summary and confirm the attempted SHA, running SHA,
-    persisted application SHA, and active systemd service agree.
-11. After a second manifest-based release exists, exercise `operation=rollback` and
-    verify the rollback summary and command state.
+7. Dispatch **Production Release** with `operation=deploy` and approve the
+   production environments.
+8. Inspect the activation job summary and confirm the attempted SHA, running SHA,
+   persisted application SHA, and active systemd service agree.
+9. After a second manifest-based release exists, exercise `operation=rollback` and
+   verify the rollback summary and command state.
 
-Do not enable automatic deployment before bootstrap, smoke, and validation have all
+Do not approve a production deployment before bootstrap, smoke, and validation have
 passed.
 
 Any later change to files installed by `bootstrap-host.sh`, including host scripts,
-systemd units, sudoers policy, or the bootstrap script itself, requires the gate to
-be disabled and bootstrap to be rerun before activation resumes.
+systemd units, sudoers policy, or the bootstrap script itself, requires bootstrap
+to be rerun before the next activation is approved.
 
 ## One-time VPS prerequisites
 
@@ -352,15 +345,10 @@ sudo -u cleo /usr/local/libexec/cleo/check-discord-env \
 
 ## GitHub production environment
 
-The `discord-production` environment holds `CONVEX_DEPLOY_KEY` for the coordinated backend stage. Restrict the
-environment to `main`.
-
-`CLEO_DISCORD_DEPLOY_ENABLED` controls automatic and manual deploy activation:
-
-- unset or `false`: automatic deployment and manual `deploy` are blocked;
-- `true`: authenticated successful main regressions and coordinator manual `deploy` may activate production;
-- manual `validate` remains available while the gate is off;
-- manual `rollback` remains available while the gate is off.
+The `discord-production` environment holds `CONVEX_DEPLOY_KEY` for the Convex
+deploy in Production Release. Restrict the environment to `main` and require a
+reviewer. See [production release](production-release.md). `validate` does not use
+the environment. `rollback` does.
 
 ## Operations
 
@@ -379,15 +367,12 @@ the VPS.
 
 ### Deploy
 
-Automatic deployment starts only after successful complete trusted main
-regression. Manual deployment uses **Production Release** with `operation=deploy`,
-the explicit current main SHA, and its matching successful push regression run ID
-and attempt. The coordinator authenticates that evidence, classifies outstanding
-changes, packages all affected runtimes on hosted Linux x64, then deploys Convex
-once if required. Affected runtimes activate only after the package and backend
-barriers succeed and the protected enablement controls pass. The VPS consumes
-verified artifacts without building or installing packages. **Discord Production
-Operations** accepts only `validate` or `rollback`.
+A successful regression on `main` starts Production Release. Dispatch the same
+workflow with `operation=deploy` to deploy the current `main` SHA, or pass an
+explicit SHA. The hosted job packages the Linux x64 artifact. Convex deploys
+before the VPS activates that artifact. The VPS does not build or install
+packages. Reviewers approve `discord-production` for the Convex and activation
+jobs. **Discord Production Operations** accepts only `validate` or `rollback`.
 
 ### Rollback
 

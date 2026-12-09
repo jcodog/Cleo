@@ -33,24 +33,19 @@ export function extractCommandScripts(workflow) {
     3,
     "Expected forward, recovery and incident rollback command steps"
   )
-  const freshnessGuard =
-    'GH_TOKEN="$GH_TOKEN" "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" recheck\n' +
-    'test "$(basename "$release_root")" = "$RELEASE_SHA"\n'
+  const freshnessGuard = 'test "$(basename "$release_root")" = "$RELEASE_SHA"\n'
   assert.ok(
     scripts[0].includes(freshnessGuard),
-    "Forward registration must recheck eligibility and active SHA"
+    "Forward registration must confirm the active SHA"
   )
   assert.ok(
     scripts[0].indexOf(freshnessGuard) <
       scripts[0].indexOf(
         'sudo -n /usr/bin/systemctl start "$CLEO_DISCORD_COMMAND_SERVICE"'
       ),
-    "Reject stale releases before starting the command registration service"
+    "Reject a different active SHA before starting command registration"
   )
-  assert.equal(
-    scripts[0].replace(freshnessGuard, "").replace("export -n GH_TOKEN\n", ""),
-    scripts[1]
-  )
+  assert.equal(scripts[0].replace(freshnessGuard, ""), scripts[1])
   assert.equal(scripts[1], scripts[2])
   return scripts
 }
@@ -78,7 +73,7 @@ assert.throws(
         ""
       )
     ),
-  /recheck eligibility/
+  /active SHA/
 )
 
 if (

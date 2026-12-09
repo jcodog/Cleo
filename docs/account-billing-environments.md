@@ -58,7 +58,6 @@ added a console-error regression. A fresh authenticated billing load has no
 runtime errors, only Clerk's expected development-key warning. The original
 Next.js theme/script warning was not reproduced in this session.
 
-See [real authenticated screenshots](screenshots/account-repair-2026-10-30/README.md).
 A temporary Discord verification failure recovered on explicit retry. Its initial
 cause remains undetermined; safe reason/status logging was added without changing
 authority. Clerk keys in the frontend and deployed backend were confirmed equal,

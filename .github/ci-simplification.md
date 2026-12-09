@@ -85,9 +85,8 @@ During the earlier PR #250 inspection, GitHub returned no main branch protection
 or repository rulesets. That historical observation is superseded: Protect main,
 ID `25120348`, is active and requires the existing aggregate, signed PR changes,
 up-to-date branches and resolved conversations, with no bypass actors. PR #251
-preserves it without settings changes. See the current
-[release discipline and partial #193 scope](../docs/production-release-gating.md#commit-and-troubleshooting-discipline);
-the emergency administrator exception remains outstanding.
+preserves it without settings changes. The emergency administrator exception
+remains outstanding.
 
 Linear tools were unavailable in this session. GitHub mirrors supplied context:
 [JCN-93](https://github.com/jcodog/Cleo/issues/69),
@@ -136,6 +135,5 @@ source mtime change and packaging under distinct caller locale/TZ values.
 Only universally available C/POSIX locales and POSIX timezone strings are used.
 The Linux packager, manifest verification and all negative release tests remain.
 
-JCN-206 now coordinates production promotion after this unchanged regression.
-See [production release gating](../docs/production-release-gating.md) for the
-current dependency graph, trust checks and manual operations.
+Production promotion after this regression is described in
+[production release](../docs/production-release.md).

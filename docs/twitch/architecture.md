@@ -57,11 +57,9 @@ Chat presence uses `chat:<user>` consumers and `channel.chat.message` version 1,
 
 The Convex-only `TWITCH_CHAT_PRESENCE_ENABLED` gate defaults off. Creation also requires a recent authenticated `chat-v1` runtime readiness report matching the configured Client ID and bot ID. The existing runtime maintenance loop sends this report after token and listener checks; it never scans desired subscriptions. Dashboard status separates broadcaster authorization, dedicated bot readiness, chat subscription state and announcement subscriptions. The bounded `twitchChatActions:migrate` backfills existing users without reauthorizing valid grants. See the [activation and rollback runbook](chatbot-rollout.md).
 
-## Workflow diagnostics
+## Production workflow
 
-`CLEO_TWITCH_DEPLOY_ENABLED` is configured in the GitHub `twitch-production` environment. Its former job-level use could evaluate before environment variables existed. A protected validation job now reads it in a step and publishes a boolean output consumed by the backend/activation jobs. Missing or non-true values fail closed. Trusted-main automatic deployment and the protected environment remain intact.
-
-`secrets.CONVEX_DEPLOY_KEY` remains a valid protected step-level context reference. VS Code cannot discover private environment secret names; an editor diagnostic about that name is not a reason to move it into a repository variable or remove environment protection. Workflow validation is recorded in the implementation report. No workflow was dispatched or production deployed during this task.
+Twitch activation and rollback run on the `cleo-prod` runner in the `twitch-production` environment. A required reviewer on that environment is the approval. `secrets.CONVEX_DEPLOY_KEY` stays on the Convex deploy step in `discord-production`. An editor diagnostic about that private secret name is not a reason to move it into a repository variable. See [production release](../production-release.md).
 
 ## Primary references
 

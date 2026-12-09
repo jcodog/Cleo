@@ -142,7 +142,6 @@ an approved process requires a new revision that rerun/dispatch cannot provide;
 record the reason, approval and issue/release reference, and retain normal signed
 PR/check requirements. It is not a release-gate bypass.
 
-See [release troubleshooting discipline](docs/production-release-gating.md#commit-and-troubleshooting-discipline).
 Issue #193 remains partially addressed; its emergency administrator exception is
 not implemented. The existing Protect main ruleset and zero bypass actors must
 remain intact pending a separately approved policy decision.

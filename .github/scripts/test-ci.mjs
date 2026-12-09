@@ -74,8 +74,7 @@ for (const file of [
     file
   )
 for (const file of [
-  ".github/scripts/production-policy.mjs",
-  ".github/scripts/actions-condition.mjs",
+  ".github/scripts/production-deploy.mjs",
   ".github/workflows/production-release.yml",
   ".github/workflows/regression.yml",
   "ops/discord/bin/deploy-discord-release",
@@ -179,10 +178,96 @@ assert.ok(
 
 const gate = workflow.jobs.regression
 await import("./test-discord-workflow.mjs")
-await import("./test-production-security.mjs")
-await import("./test-production-policy.mjs")
-await import("./test-production-workflow.mjs")
-await import("./test-coordinated-release.mjs")
+await import("./test-twitch-workflow.mjs")
+const release = readWorkflow("production-release.yml")
+assert.equal(release.concurrency["cancel-in-progress"], false)
+assert.equal(release.concurrency.group, "cleo-production-promotion")
+assert.equal(release.jobs.backend.environment, "discord-production")
+assert.equal(release.jobs["discord-activate"].environment, "discord-production")
+assert.equal(release.jobs["discord-activate"]["runs-on"], "cleo-prod")
+assert.equal(release.jobs["twitch-activate"].environment, "twitch-production")
+assert.equal(release.jobs["twitch-activate"]["runs-on"], "cleo-prod")
+assert.equal(release.jobs["web-stage"].environment, "vercel-production")
+assert.equal(release.jobs["web-promote"].environment, "vercel-production")
+assert.equal(release.jobs["discord-rollback"].environment, "discord-production")
+assert.equal(release.jobs["discord-rollback"]["runs-on"], "cleo-prod")
+assert.equal(release.jobs["twitch-rollback"].environment, "twitch-production")
+const releaseText = readFileSync(
+  join(root, ".github/workflows/production-release.yml"),
+  "utf8"
+)
+for (const reference of [
+  "secrets.CONVEX_DEPLOY_KEY",
+  "secrets.VERCEL_TOKEN",
+  "vars.CONVEX_PRODUCTION_URL",
+  "vars.VERCEL_TEAM_ID",
+  "vars.VERCEL_DASHBOARD_PROJECT_ID",
+  "vars.VERCEL_LANDING_PROJECT_ID",
+  "production-deploy.mjs web-stage",
+  "production-deploy.mjs web-promote",
+  "production-deploy.mjs backend-health",
+  "deploy-discord-release deploy",
+  "deploy-discord-release rollback",
+  "deploy-twitch-release deploy",
+  "deploy-twitch-release rollback",
+])
+  assert.ok(releaseText.includes(reference), reference)
+assert.doesNotMatch(
+  releaseText,
+  /production-policy|310957278|CLEO_\w+_DEPLOY_ENABLED|CLEO_PRODUCTION_AUTO_PROMOTION|CLEO_COORDINATED_RELEASE/
+)
+for (const job of Object.values(release.jobs)) {
+  for (const key of ["CONVEX_DEPLOY_KEY", "VERCEL_TOKEN", "GH_TOKEN"])
+    assert.equal(job.env?.[key], undefined, "secrets stay on the deploy step")
+  for (const step of job.steps ?? []) {
+    if (step.env?.CONVEX_DEPLOY_KEY)
+      assert.match(step.run, /bun run --filter @workspace\/backend deploy/)
+    if (step.env?.VERCEL_TOKEN)
+      assert.match(step.run, /production-deploy\.mjs web-(stage|promote)/)
+    if (/\bbun\s+(?:ci|install)\b|\bbuild\b/.test(step.run ?? "")) {
+      assert.equal(step.env?.CONVEX_DEPLOY_KEY, undefined)
+      assert.equal(step.env?.VERCEL_TOKEN, undefined)
+    }
+  }
+}
+const { convexOrigin, verifyProject } = await import("./production-deploy.mjs")
+assert.equal(
+  convexOrigin("https://happy-animal-123.convex.cloud"),
+  "https://happy-animal-123.convex.cloud"
+)
+assert.throws(() => convexOrigin("http://happy-animal-123.convex.cloud/"))
+verifyProject(
+  {
+    id: "prj_dashboard",
+    link: {
+      type: "github",
+      org: "jcodog",
+      repo: "Cleo",
+      productionBranch: "main",
+    },
+    rootDirectory: "apps/dashboard",
+    autoAssignCustomDomains: false,
+  },
+  "prj_dashboard",
+  "apps/dashboard"
+)
+assert.throws(() =>
+  verifyProject(
+    {
+      id: "prj_dashboard",
+      link: {
+        type: "github",
+        org: "jcodog",
+        repo: "Cleo",
+        productionBranch: "main",
+      },
+      rootDirectory: "apps/dashboard",
+      autoAssignCustomDomains: true,
+    },
+    "prj_dashboard",
+    "apps/dashboard"
+  )
+)
 const archiveGuard = spawnSync(
   "bash",
   [".github/scripts/test-discord-archive-guard.sh"],

@@ -1,5 +1,8 @@
 name: Production Release
 
+# Deploys Convex, the Discord and Twitch bots, and the Vercel dashboard and landing apps.
+# A required reviewer on the job's GitHub environment is the approval. There is no policy script.
+
 on:
   workflow_run:
     workflows: [Regression Tests and Coverage]
@@ -8,25 +11,17 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Validate packages, deploy current verified main, or recover one runtime
+        description: Package the selected bots, deploy them, or roll back one runtime
         type: choice
         options: [validate, deploy, rollback]
         default: validate
         required: true
       sha:
-        description: Explicit 40-character current main SHA for validate or deploy
-        type: string
-        required: false
-      run_id:
-        description: Successful push-to-main regression run ID for deploy
-        type: string
-        required: false
-      run_attempt:
-        description: Explicit successful complete regression attempt for deploy
+        description: Commit to package or deploy. Defaults to the current workflow SHA.
         type: string
         required: false
       service:
-        description: Validation scope or runtime to roll back. Deploy always uses classification.
+        description: Bots to package, deploy, or roll back. Rollback needs discord or twitch.
         type: choice
         options: [both, discord, twitch]
         default: both
@@ -45,65 +40,21 @@ on:
 
 permissions: {}
 
-# One lock covers automatic/manual backend, runtime activation, and incident recovery.
-# Never cancel a production action. Queued superseded runs fail the fresh main check.
 concurrency:
   group: cleo-production-promotion
   cancel-in-progress: false
-  queue: max
-
-env:
-  AUTO_PROMOTION_ENABLED: ${{ vars.CLEO_PRODUCTION_AUTO_PROMOTION_ENABLED }}
-  COORDINATED_RELEASE_ENABLED: ${{ vars.CLEO_COORDINATED_RELEASE_ENABLED }}
-  INPUT_OPERATION: ${{ inputs.operation || 'deploy' }}
-  INPUT_SHA: ${{ inputs.sha }}
-  INPUT_RUN_ID: ${{ inputs.run_id }}
-  INPUT_RUN_ATTEMPT: ${{ inputs.run_attempt }}
-  INPUT_SERVICE: ${{ inputs.service || 'both' }}
 
 jobs:
-  rollout:
-    name: Resolve production enablement
-    if: github.repository == 'jcodog/Cleo' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
-    outputs:
-      enabled: ${{ steps.gate.outputs.enabled }}
-    steps:
-      - id: gate
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          enabled=true
-          if [[ "$INPUT_OPERATION" == deploy && "${COORDINATED_RELEASE_ENABLED,,}" != true ]]; then
-            enabled=false
-            echo 'HELD: coordinated release setup has not been approved. No production action is eligible.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [[ "$EVENT_NAME" == workflow_run && "${AUTO_PROMOTION_ENABLED,,}" != true ]]; then
-            enabled=false
-            echo 'Automatic production promotion is disabled. No Convex, runtime activation or command registration will run. Complete the controlled rollout and intentionally set CLEO_PRODUCTION_AUTO_PROMOTION_ENABLED=true to enable it.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
-
-  control:
-    name: Pin trusted promotion policy
-    needs: rollout
+  plan:
+    name: Select release
     if: >-
-      needs.rollout.outputs.enabled == 'true' &&
-      github.repository == 'jcodog/Cleo' && github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' &&
       (
-        github.event_name == 'workflow_dispatch' ||
+        github.event_name != 'workflow_run' ||
         (
-          github.event_name == 'workflow_run' &&
-          github.event.workflow_run.repository.full_name == github.repository &&
-          github.event.workflow_run.head_repository.full_name == github.repository &&
-          github.event.workflow_run.workflow_id == 310957278 &&
-          github.event.workflow_run.path == '.github/workflows/regression.yml' &&
+          github.event.workflow_run.conclusion == 'success' &&
           github.event.workflow_run.event == 'push' &&
-          github.event.workflow_run.head_branch == 'main' &&
-          github.event.workflow_run.status == 'completed' &&
-          github.event.workflow_run.conclusion == 'success'
+          github.event.workflow_run.head_branch == 'main'
         )
       )
     runs-on: ubuntu-24.04
@@ -111,130 +62,121 @@ jobs:
     permissions:
       contents: read
     outputs:
-      digest: ${{ steps.policy.outputs.digest }}
-      artifact: ${{ steps.policy.outputs.artifact }}
+      sha: ${{ steps.select.outputs.sha }}
+      operation: ${{ steps.select.outputs.operation }}
+      discord: ${{ steps.select.outputs.discord }}
+      twitch: ${{ steps.select.outputs.twitch }}
+      deploy: ${{ steps.select.outputs.deploy }}
+      rollback_discord: ${{ steps.select.outputs.rollback_discord }}
+      rollback_twitch: ${{ steps.select.outputs.rollback_twitch }}
     steps:
-      - name: Validate operation selection
+      - id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GITHUB_SHA: ${{ github.sha }}
+          INPUT_OPERATION: ${{ inputs.operation }}
+          INPUT_SHA: ${{ inputs.sha }}
+          INPUT_SERVICE: ${{ inputs.service }}
         run: |
-          if [[ "$INPUT_OPERATION" == rollback && "$INPUT_SERVICE" != discord && "$INPUT_SERVICE" != twitch ]]; then
-            echo '::error::Rollback requires exactly one runtime: discord or twitch.'
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == workflow_run ]]; then
+            operation=deploy
+            service=both
+            sha="$HEAD_SHA"
+          else
+            operation="${INPUT_OPERATION:-deploy}"
+            service="${INPUT_SERVICE:-both}"
+            sha="${INPUT_SHA:-$GITHUB_SHA}"
+          fi
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$operation" == validate || "$operation" == deploy || "$operation" == rollback ]]
+          [[ "$service" == both || "$service" == discord || "$service" == twitch ]]
+          if [[ "$operation" == rollback && "$service" == both ]]; then
+            echo '::error::Rollback requires discord or twitch.'
             exit 1
           fi
-      # workflow_sha identifies trusted workflow code, never a PR artifact or input ref.
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - id: policy
-        env:
-          ARTIFACT: production-policy-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          echo "digest=$(sha256sum .github/scripts/production-policy.mjs | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: ${{ steps.policy.outputs.artifact }}
-          path: .github/scripts/production-policy.mjs
-          if-no-files-found: error
-          retention-days: 7
-
-  authorise:
-    name: Authenticate exact release and classify outstanding changes
-    needs: control
-    if: inputs.operation != 'rollback'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: read
-      deployments: read
-    outputs:
-      sha: ${{ steps.plan.outputs.sha }}
-      source_run: ${{ steps.plan.outputs.source_run }}
-      source_attempt: ${{ steps.plan.outputs.source_attempt }}
-      backend: ${{ steps.plan.outputs.backend }}
-      discord: ${{ steps.plan.outputs.discord }}
-      twitch: ${{ steps.plan.outputs.twitch }}
-      backend_base: ${{ steps.plan.outputs.backend_base }}
-      discord_base: ${{ steps.plan.outputs.discord_base }}
-      twitch_base: ${{ steps.plan.outputs.twitch_base }}
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          ref: ${{ github.workflow_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version-file: .nvmrc
-      - name: Verify source evidence and component baselines
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-policy.mjs plan
+          discord=false
+          twitch=false
+          deploy=false
+          rollback_discord=false
+          rollback_twitch=false
+          if [[ "$operation" != rollback && ( "$service" == both || "$service" == discord ) ]]; then
+            discord=true
+          fi
+          if [[ "$operation" != rollback && ( "$service" == both || "$service" == twitch ) ]]; then
+            twitch=true
+          fi
+          if [[ "$operation" == deploy ]]; then deploy=true; fi
+          if [[ "$operation" == rollback && "$service" == discord ]]; then rollback_discord=true; fi
+          if [[ "$operation" == rollback && "$service" == twitch ]]; then rollback_twitch=true; fi
+          {
+            echo "sha=$sha"
+            echo "operation=$operation"
+            echo "discord=$discord"
+            echo "twitch=$twitch"
+            echo "deploy=$deploy"
+            echo "rollback_discord=$rollback_discord"
+            echo "rollback_twitch=$rollback_twitch"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Production release"
+            echo
+            echo "Operation: $operation"
+            echo "Service: $service"
+            echo "SHA: \`$sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   discord-package:
-    name: Validate and package Discord bot
-    needs: authorise
-    if: needs.authorise.outputs.discord == 'true'
-    environment: discord-production
+    name: Package Discord bot
+    needs: plan
+    if: needs.plan.outputs.discord == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
-      artifact_name: discord-release-${{ needs.authorise.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-      enabled: ${{ steps.gate.outputs.enabled }}
+      artifact_name: discord-release-${{ needs.plan.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Checkout exact commit
+      - name: Checkout release
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           fetch-depth: 0
           persist-credentials: false
-          ref: ${{ needs.authorise.outputs.sha }}
-
+          ref: ${{ needs.plan.outputs.sha }}
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
-
       - name: Verify packaging architecture
         run: test "$(node -p '`${process.platform}-${process.arch}`')" = "linux-x64"
-
-      - name: Install exact dependencies
+      - name: Install dependencies
         run: bun ci
-
-      - name: Manual Discord validation checks
-        if: inputs.operation == 'validate'
+      - name: Validate Discord bot
+        if: needs.plan.outputs.operation == 'validate'
         run: |
           bun run --filter @workspace/discord-bot test
           bun run --filter @workspace/discord-bot typecheck
           bun run --filter @workspace/discord-bot lint
       - name: Build Discord bot
         env:
-          RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
+          RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           git diff --exit-code
           bun run --filter @workspace/discord-bot build
-
       - name: Package portable Linux x64 release
         env:
-          CLEO_DISCORD_RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-        id: package
-        run: >-
-          bash .github/scripts/package-discord-release.sh
-          "${{ runner.temp }}/cleo-discord-artifact"
-
-      - name: Upload validated release artifact
+          CLEO_DISCORD_RELEASE_SHA: ${{ needs.plan.outputs.sha }}
+        run: bash .github/scripts/package-discord-release.sh "${{ runner.temp }}/cleo-discord-artifact"
+      - name: Upload release artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: discord-release-${{ needs.authorise.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: discord-release-${{ needs.plan.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -242,295 +184,156 @@ jobs:
             ${{ runner.temp }}/cleo-discord-artifact/*.tar.gz
             ${{ runner.temp }}/cleo-discord-artifact/*.sha256
 
-      - name: Resolve protected Discord enablement
-        id: gate
-        env:
-          DEPLOY_ENABLED: ${{ vars.CLEO_DISCORD_DEPLOY_ENABLED }}
-        run: |
-          enabled=false
-          if [[ "${DEPLOY_ENABLED,,}" == true ]]; then enabled=true; fi
-          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
-
   twitch-package:
-    name: Validate and package Twitch bot
-    needs: authorise
-    if: needs.authorise.outputs.twitch == 'true'
-    environment: twitch-production
+    name: Package Twitch bot
+    needs: plan
+    if: needs.plan.outputs.twitch == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
-      artifact_name: cleo-twitch-${{ needs.authorise.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-      enabled: ${{ steps.gate.outputs.enabled }}
+      artifact_name: cleo-twitch-${{ needs.plan.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Resolve protected environment deploy gate
-        id: gate
-        env:
-          DEPLOY_ENABLED: ${{ vars.CLEO_TWITCH_DEPLOY_ENABLED }}
-        run: |
-          enabled=false
-          if [[ "${DEPLOY_ENABLED,,}" == true ]]; then enabled=true; fi
-          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
-      - name: Checkout exact trusted commit
+      - name: Checkout release
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          ref: ${{ needs.authorise.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.3.14"
-      - name: Set up pinned Node
+          bun-version-file: package.json
+      - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
-      - name: Frozen dependency install
+      - name: Install dependencies
         run: bun ci
-      - name: Verify the build source matches the trusted commit
+      - name: Verify the build source matches the release
         run: git diff --exit-code
-      - name: Host deployment behavior checks
+      - name: Host deployment checks
         run: bash ops/twitch/test.sh
-      - name: Manual Twitch validation checks
-        if: inputs.operation == 'validate'
+      - name: Validate Twitch bot
+        if: needs.plan.outputs.operation == 'validate'
         run: |
           bun run --filter @workspace/twitch-bot test
           bun run --filter @workspace/twitch-bot typecheck
           bun run --filter @workspace/twitch-bot lint
-      - name: Build Twitch once
+      - name: Build Twitch bot
         env:
-          RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
+          RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           bun run --filter @workspace/twitch-bot build
-      - name: Package and verify Linux x64 artifact
+      - name: Package Linux x64 artifact
         env:
-          RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
+          RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: bun run --filter @workspace/twitch-bot package:release "${{ runner.temp }}/cleo-twitch-artifact" "$RELEASE_SHA"
-      - name: Upload verified release
-        id: package
+      - name: Upload release artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cleo-twitch-${{ needs.authorise.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: cleo-twitch-${{ needs.plan.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
           path: |
             ${{ runner.temp }}/cleo-twitch-artifact/*.tar.gz
             ${{ runner.temp }}/cleo-twitch-artifact/*.sha256
-      - name: Record validation result
-        run: echo 'Twitch checks and immutable artifact verification passed. No chat message was sent.' >> "$GITHUB_STEP_SUMMARY"
-
-  packages-ready:
-    name: Require all affected packages before production
-    needs: [control, authorise, discord-package, twitch-package]
-    if: always() && needs.authorise.result == 'success'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: "24.15.0"
-      - name: Download trusted control file from this coordinator run
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
-      - name: Check required package outcomes and protected enablement
-        env:
-          DISCORD_REQUIRED: ${{ needs.authorise.outputs.discord }}
-          TWITCH_REQUIRED: ${{ needs.authorise.outputs.twitch }}
-          DISCORD_RESULT: ${{ needs.discord-package.result }}
-          TWITCH_RESULT: ${{ needs.twitch-package.result }}
-          DISCORD_ENABLED: ${{ needs.discord-package.outputs.enabled }}
-          TWITCH_ENABLED: ${{ needs.twitch-package.outputs.enabled }}
-        run: |
-          node "$RUNNER_TEMP/production-policy/production-policy.mjs" packages
-          if [[ "$INPUT_OPERATION" == deploy ]]; then
-            [[ "$DISCORD_REQUIRED" != true || "$DISCORD_ENABLED" == true ]]
-            [[ "$TWITCH_REQUIRED" != true || "$TWITCH_ENABLED" == true ]]
-          fi
 
   web-stage:
-    name: Stage immutable production web builds without serving traffic
-    needs: [control, authorise, packages-ready]
+    name: Stage production web builds
+    needs: [plan, discord-package, twitch-package]
     if: >-
-      !cancelled() && needs.authorise.result == 'success' &&
-      needs.packages-ready.result == 'success' &&
-      inputs.operation != 'validate' && inputs.operation != 'rollback'
+      !cancelled() && needs.plan.outputs.deploy == 'true' &&
+      (needs.discord-package.result == 'success' || needs.discord-package.result == 'skipped') &&
+      (needs.twitch-package.result == 'success' || needs.twitch-package.result == 'skipped')
     environment: vercel-production
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
-      actions: read
-      deployments: read
     outputs:
       dashboard: ${{ steps.stage.outputs.dashboard }}
       landing: ${{ steps.stage.outputs.landing }}
     env:
-      RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-      SOURCE_RUN_ID: ${{ needs.authorise.outputs.source_run }}
-      SOURCE_ATTEMPT: ${{ needs.authorise.outputs.source_attempt }}
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
       VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
       VERCEL_DASHBOARD_PROJECT_ID: ${{ vars.VERCEL_DASHBOARD_PROJECT_ID }}
       VERCEL_LANDING_PROJECT_ID: ${{ vars.VERCEL_LANDING_PROJECT_ID }}
     steps:
-      - name: Require protected web enablement
-        env:
-          DEPLOY_ENABLED: ${{ vars.CLEO_VERCEL_DEPLOY_ENABLED }}
-        run: test "${DEPLOY_ENABLED,,}" = true
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - name: Checkout release
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          node-version: "24.15.0"
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
-      - name: Stage both projects at the authenticated source SHA
+          node-version-file: .nvmrc
+      - name: Stage dashboard and landing without serving traffic
         id: stage
         env:
-          GH_TOKEN: ${{ github.token }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" web-stage
+        run: node .github/scripts/production-deploy.mjs web-stage
 
   backend:
-    name: Authorised backend barrier and single Convex deployment
-    needs: [control, authorise, packages-ready, web-stage]
-    if: >-
-      !cancelled() && needs.control.result == 'success' &&
-      needs.authorise.result == 'success' && needs.packages-ready.result == 'success' &&
-      needs.web-stage.result == 'success' &&
-      inputs.operation != 'validate' && inputs.operation != 'rollback'
+    name: Deploy Convex
+    needs: [plan, web-stage]
+    if: !cancelled() && needs.plan.outputs.deploy == 'true' && needs.web-stage.result == 'success'
     environment: discord-production
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    outputs:
-      backend: ${{ steps.health.outputs.backend }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
     env:
-      RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-      SOURCE_RUN_ID: ${{ needs.authorise.outputs.source_run }}
-      SOURCE_ATTEMPT: ${{ needs.authorise.outputs.source_attempt }}
-      COMPONENT: backend
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
       CONVEX_PRODUCTION_URL: ${{ vars.CONVEX_PRODUCTION_URL }}
-      BACKEND_BASE_SHA: ${{ needs.authorise.outputs.backend_base }}
-      EXPECTED_BACKEND_SHA: ${{ needs.authorise.outputs.backend == 'true' && needs.authorise.outputs.sha || needs.authorise.outputs.backend_base }}
     steps:
-      - name: Download trusted control file from this coordinator run
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - name: Checkout release
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        if: needs.authorise.outputs.backend == 'true'
-        with:
-          ref: ${{ needs.authorise.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        if: needs.authorise.outputs.backend == 'true'
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        if: needs.authorise.outputs.backend == 'true'
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
-      - name: Frozen install at the release SHA
-        if: needs.authorise.outputs.backend == 'true'
+      - name: Install dependencies
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           bun ci
-      - name: Verify backend baseline or explicit first-release authorisation
-        env:
-          BACKEND_BOOTSTRAP_SHA: ${{ vars.CLEO_BACKEND_BOOTSTRAP_SHA }}
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" backend-preflight
-      - name: Stamp the authenticated backend revision
-        if: needs.authorise.outputs.backend == 'true'
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" stamp-backend
-      - name: Claim durable backend receipt
-        id: claim
-        if: needs.authorise.outputs.backend == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" claim
-      - name: Recheck authorisation and deploy Convex once
-        if: needs.authorise.outputs.backend == 'true' && steps.claim.outputs.apply == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
+      - name: Stamp the release SHA into the Convex bundle
         run: |
-          export -n GH_TOKEN CONVEX_DEPLOY_KEY
-          if ! GH_TOKEN="$GH_TOKEN" node "$RUNNER_TEMP/production-policy/production-policy.mjs" recheck; then
-            GH_TOKEN="$GH_TOKEN" node "$RUNNER_TEMP/production-policy/production-policy.mjs" release
-            exit 1
-          fi
-          CONVEX_DEPLOY_KEY="$CONVEX_DEPLOY_KEY" bun run --filter @workspace/backend deploy
-      - name: Verify deployed backend code and database health
-        id: health
+          node --input-type=module -e 'import { writeFileSync } from "node:fs"; const sha = process.env.RELEASE_SHA; if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Release SHA is missing"); writeFileSync("packages/backend/convex/releaseVersion.ts", `export const releaseSha: string | null = ${JSON.stringify(sha)}\n`)'
+      - name: Deploy Convex
         env:
-          BACKEND_APPLIED: ${{ steps.claim.outputs.apply }}
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" backend-health
-      - name: Confirm durable backend success
-        if: needs.authorise.outputs.backend == 'true' && steps.claim.outputs.apply == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" complete
-      - name: Record backend result
-        env:
-          REQUIRED: ${{ needs.authorise.outputs.backend }}
-          APPLIED: ${{ steps.claim.outputs.apply }}
-          RECEIPT: ${{ steps.claim.outputs.receipt }}
-        run: echo "Backend barrier passed for $RELEASE_SHA. Convex required=$REQUIRED, applied=${APPLIED:-false}, receipt=${RECEIPT:-none}." >> "$GITHUB_STEP_SUMMARY"
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: bun run --filter @workspace/backend deploy
+      - name: Verify deployed Convex health
+        run: node .github/scripts/production-deploy.mjs backend-health
 
   discord-activate:
-    name: Activate Discord release on production VPS
-    needs: [control, authorise, discord-package, backend]
+    name: Activate Discord release
+    needs: [plan, discord-package, backend]
     if: >-
-      !cancelled() && needs.control.result == 'success' && needs.authorise.result == 'success' &&
-      needs.discord-package.result == 'success' && needs.authorise.outputs.discord == 'true' &&
+      !cancelled() && needs.plan.outputs.deploy == 'true' &&
+      needs.plan.outputs.discord == 'true' &&
+      needs.discord-package.result == 'success' &&
       needs.backend.result == 'success'
     environment: discord-production
     runs-on: cleo-prod
     timeout-minutes: 10
-    outputs:
-      discord: ${{ steps.receipt.outputs.discord }}
     permissions:
       contents: read
       actions: read
-      deployments: write
     env:
-      RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-      SOURCE_RUN_ID: ${{ needs.authorise.outputs.source_run }}
-      SOURCE_ATTEMPT: ${{ needs.authorise.outputs.source_attempt }}
-      COMPONENT: discord
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
       CLEO_DISCORD_HOST_CONTRACT_VERSION: "5"
       CLEO_DISCORD_HOST_NODE_VERSION: "24.15.0"
       CLEO_DISCORD_HOST_NODE: /usr/local/libexec/cleo/node
@@ -543,20 +346,7 @@ jobs:
       CLEO_DISCORD_RUNTIME_GROUP: cleo
       CLEO_DISCORD_DEPLOY_GROUP: cleo-deploy
       CLEO_DISCORD_RUNTIME_READ_GROUP: cleo-runtime
-
     steps:
-      - name: Download trusted control file from this coordinator run
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
       - name: Verify production runner contract
         run: |
           test "$(/usr/local/libexec/cleo/deploy-discord-release contract-version)" = \
@@ -565,34 +355,19 @@ jobs:
             "$CLEO_DISCORD_HOST_CONTRACT_VERSION" \
             "$CLEO_DISCORD_HOST_NODE_VERSION" \
             "$CLEO_DISCORD_RELEASE_PLATFORM"
-
-      - name: Download validated release artifact
+      - name: Download release artifact
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: ${{ needs.discord-package.outputs.artifact_name }}
           path: ${{ runner.temp }}/cleo-discord-release
-
-      - name: Claim auditable runtime intent
-        id: claim
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" claim
-
       - name: Activate release and record resulting state
         id: runtime
         env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
-          CLEO_DISCORD_EXPECTED_SHA: ${{ needs.authorise.outputs.sha }}
-          CLEO_DISCORD_RELEASE_ARCHIVE: ${{ runner.temp }}/cleo-discord-release/cleo-discord-${{ needs.authorise.outputs.sha }}.tar.gz
-          CLEO_DISCORD_RELEASE_CHECKSUM: ${{ runner.temp }}/cleo-discord-release/cleo-discord-${{ needs.authorise.outputs.sha }}.tar.gz.sha256
+          CLEO_DISCORD_EXPECTED_SHA: ${{ needs.plan.outputs.sha }}
+          CLEO_DISCORD_RELEASE_ARCHIVE: ${{ runner.temp }}/cleo-discord-release/cleo-discord-${{ needs.plan.outputs.sha }}.tar.gz
+          CLEO_DISCORD_RELEASE_CHECKSUM: ${{ runner.temp }}/cleo-discord-release/cleo-discord-${{ needs.plan.outputs.sha }}.tar.gz.sha256
         run: |
-          export -n GH_TOKEN
-          if ! GH_TOKEN="$GH_TOKEN" "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" recheck; then
-            GH_TOKEN="$GH_TOKEN" "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" release
-            exit 1
-          fi
+          unset GH_TOKEN GITHUB_TOKEN
           echo "attempted=true" >> "$GITHUB_OUTPUT"
           set +e
           /usr/local/libexec/cleo/deploy-discord-release deploy
@@ -600,7 +375,6 @@ jobs:
           set -e
           if [[ "$deployment_status" -ge 128 ]]; then exit "$deployment_status"; fi
           echo "completed=true" >> "$GITHUB_OUTPUT"
-
           current_target="$(readlink -f "$CLEO_DISCORD_DEPLOY_ROOT/current" 2>/dev/null || true)"
           running_sha="${current_target##*/}"
           service_status="$(systemctl is-active "$CLEO_DISCORD_SERVICE" 2>/dev/null || true)"
@@ -614,11 +388,8 @@ jobs:
             state_previous="${state_values[1]:-none}"
             state_fingerprint="${state_values[2]:-unavailable}"
           fi
-
           result="failed"
-          if [[ "$deployment_status" -eq 0 ]]; then
-            result="succeeded"
-          fi
+          if [[ "$deployment_status" -eq 0 ]]; then result="succeeded"; fi
           {
             echo "### Discord production runtime activation"
             echo
@@ -632,20 +403,16 @@ jobs:
             printf '| Command fingerprint | `%s` |\n' "$state_fingerprint"
             printf '| Service status | `%s` |\n' "${service_status:-unknown}"
           } >> "$GITHUB_STEP_SUMMARY"
-
           if [[ "$deployment_status" -eq 0 ]]; then
             test "$running_sha" = "$CLEO_DISCORD_EXPECTED_SHA"
             test "$service_status" = active
           fi
           exit "$deployment_status"
-
       - name: Deploy and verify active release commands
         id: commands
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          export -n GH_TOKEN
           set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
           command_result=failed
           trap 'status=$?; if [[ $status -lt 128 ]]; then echo "completed=true" >> "$GITHUB_OUTPUT"; fi; echo "Command deployment result: $command_result"; echo "Command deployment: $command_result" >> "$GITHUB_STEP_SUMMARY"' EXIT
           release_root="$(readlink -f "$CLEO_DISCORD_DEPLOY_ROOT/current")"
@@ -670,7 +437,6 @@ jobs:
           NODE
           )"
           echo "Command deployment started: $metadata"
-          GH_TOKEN="$GH_TOKEN" "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" recheck
           test "$(basename "$release_root")" = "$RELEASE_SHA"
           sudo -n /usr/bin/systemctl reset-failed "$CLEO_DISCORD_COMMAND_SERVICE" >/dev/null 2>&1 || true
           sudo -n /usr/bin/systemctl start "$CLEO_DISCORD_COMMAND_SERVICE"
@@ -682,12 +448,12 @@ jobs:
             echo "Global Discord commands verified by the active release registration program."
             echo "$metadata"
           } >> "$GITHUB_STEP_SUMMARY"
-
       - name: Restore runtime after explicit command deployment failure
         id: recovery
         if: failure() && steps.runtime.outcome == 'success' && steps.commands.outcome == 'failure'
         run: |
           echo "Command deployment failed; attempting one runtime rollback." >> "$GITHUB_STEP_SUMMARY"
+          unset GH_TOKEN GITHUB_TOKEN
           set +e
           /usr/local/libexec/cleo/deploy-discord-release rollback
           recovery_status=$?
@@ -695,7 +461,6 @@ jobs:
           if [[ "$recovery_status" -ge 128 ]]; then exit "$recovery_status"; fi
           echo "completed=true" >> "$GITHUB_OUTPUT"
           exit "$recovery_status"
-
       - name: Deploy and verify restored release commands
         id: restored_commands
         if: >-
@@ -704,6 +469,7 @@ jobs:
           (steps.recovery.outcome == 'success' || steps.runtime.outcome == 'failure')
         run: |
           set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
           command_result=failed
           trap 'status=$?; if [[ $status -lt 128 ]]; then echo "completed=true" >> "$GITHUB_OUTPUT"; fi; echo "Command deployment result: $command_result"; echo "Command deployment: $command_result" >> "$GITHUB_STEP_SUMMARY"' EXIT
           release_root="$(readlink -f "$CLEO_DISCORD_DEPLOY_ROOT/current")"
@@ -738,85 +504,36 @@ jobs:
             echo "Global Discord commands verified by the active release registration program."
             echo "$metadata"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Finalise confirmed discord activate receipt
-        id: receipt
-        if: >-
-          !cancelled() && steps.runtime.outputs.completed == 'true' && (
-            (steps.runtime.outcome == 'success' && steps.commands.outputs.completed == 'true' && (
-              steps.commands.outcome == 'success' ||
-              (steps.commands.outcome == 'failure' && steps.recovery.outputs.completed == 'true' && (
-                steps.recovery.outcome == 'failure' ||
-                (steps.recovery.outcome == 'success' && steps.restored_commands.outputs.completed == 'true')
-              ))
-            )) ||
-            (steps.runtime.outcome == 'failure' && steps.restored_commands.outputs.completed == 'true')
-          )
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
-          RECEIPT_STATE: ${{ job.status }}
-        run: '"$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" complete'
 
   twitch-activate:
-    name: Activate Twitch release on production VPS
-    needs: [control, authorise, twitch-package, backend]
+    name: Activate Twitch release
+    needs: [plan, twitch-package, backend]
     if: >-
-      !cancelled() && needs.control.result == 'success' && needs.authorise.result == 'success' &&
-      needs.twitch-package.result == 'success' && needs.authorise.outputs.twitch == 'true' &&
+      !cancelled() && needs.plan.outputs.deploy == 'true' &&
+      needs.plan.outputs.twitch == 'true' &&
+      needs.twitch-package.result == 'success' &&
       needs.backend.result == 'success'
     environment: twitch-production
     runs-on: cleo-prod
     timeout-minutes: 10
-    outputs:
-      twitch: ${{ steps.receipt.outputs.twitch }}
     permissions:
       contents: read
       actions: read
-      deployments: write
     env:
-      RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-      SOURCE_RUN_ID: ${{ needs.authorise.outputs.source_run }}
-      SOURCE_ATTEMPT: ${{ needs.authorise.outputs.source_attempt }}
-      COMPONENT: twitch
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
     steps:
-      - name: Download trusted control file from this coordinator run
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
       - name: Verify installed host contract
         run: /usr/local/libexec/cleo/twitch/check-twitch-runner
-      - name: Download verified artifact
+      - name: Download release artifact
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: ${{ needs.twitch-package.outputs.artifact_name }}
           path: ${{ runner.temp }}/cleo-twitch-release
-      - name: Claim auditable runtime intent
-        id: claim
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-policy/production-policy.mjs" claim
-
       - name: Activate with readiness and automatic rollback
-        id: runtime
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/cleo-twitch-release
         run: |
-          export -n GH_TOKEN
-          if ! GH_TOKEN="$GH_TOKEN" /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-policy/production-policy.mjs" recheck; then
-            GH_TOKEN="$GH_TOKEN" /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-policy/production-policy.mjs" release
-            exit 1
-          fi
+          unset GH_TOKEN GITHUB_TOKEN
           set +e
           /usr/local/libexec/cleo/twitch/deploy-twitch-release deploy "$RELEASE_SHA" \
             "$ARTIFACT_DIRECTORY/cleo-twitch-$RELEASE_SHA.tar.gz" \
@@ -824,7 +541,6 @@ jobs:
           result=$?
           set -e
           if [[ "$result" -ge 128 ]]; then exit "$result"; fi
-          echo "completed=true" >> "$GITHUB_OUTPUT"
           {
             echo '### Twitch production activation'
             echo "Attempted SHA: $RELEASE_SHA"
@@ -838,144 +554,52 @@ jobs:
             test "$(systemctl is-active cleo-twitch.service)" = active
           fi
           exit "$result"
-      - name: Finalise confirmed twitch activate receipt
-        id: receipt
-        if: >-
-          !cancelled() && steps.runtime.outputs.completed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
-          RECEIPT_STATE: ${{ job.status }}
-        run: '/usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-policy/production-policy.mjs" complete'
-
-  discord-current:
-    name: Verify unchanged Discord without restarting
-    needs: [authorise, backend]
-    if: >-
-      !cancelled() && needs.backend.result == 'success' &&
-      needs.authorise.outputs.discord == 'false'
-    environment: discord-production
-    runs-on: cleo-prod
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - name: Verify active release against confirmed receipt
-        env:
-          EXPECTED_SHA: ${{ needs.authorise.outputs.discord_base }}
-        run: |
-          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
-          test "$(readlink -f /srv/cleo/discord-bot/current)" = "/srv/cleo/discord-bot/releases/$EXPECTED_SHA"
-          state="$(/usr/local/libexec/cleo/read-discord-deployment-state /srv/cleo/discord-bot/shared/deployment-state.env)"
-          test "${state%%$'\n'*}" = "$EXPECTED_SHA"
-          for probe in 1 2 3; do
-            systemctl is-active --quiet cleo-discord.service
-            sleep 2
-          done
-          echo "Discord already-current at $EXPECTED_SHA. No activation performed." >> "$GITHUB_STEP_SUMMARY"
-
-  twitch-current:
-    name: Verify unchanged Twitch without restarting
-    needs: [authorise, backend]
-    if: >-
-      !cancelled() && needs.backend.result == 'success' &&
-      needs.authorise.outputs.twitch == 'false'
-    environment: twitch-production
-    runs-on: cleo-prod
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - name: Verify current release and live process readiness
-        env:
-          EXPECTED_SHA: ${{ needs.authorise.outputs.twitch_base }}
-        run: |
-          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
-          test "$(readlink -f /srv/cleo/twitch-bot/current)" = "/srv/cleo/twitch-bot/releases/$EXPECTED_SHA"
-          systemctl is-active --quiet cleo-twitch.service
-          pid="$(systemctl show --property MainPID --value cleo-twitch.service)"
-          sudo -n -u cleo /usr/local/libexec/cleo/twitch/check-twitch-readiness "$pid" 1
-          echo "Twitch already-current at $EXPECTED_SHA. No activation performed." >> "$GITHUB_STEP_SUMMARY"
 
   web-promote:
-    name: Promote and verify production web after backend and runtimes
-    needs:
-      [
-        control,
-        authorise,
-        web-stage,
-        backend,
-        discord-activate,
-        twitch-activate,
-        discord-current,
-        twitch-current,
-      ]
+    name: Promote production web
+    needs: [plan, web-stage, backend, discord-activate, twitch-activate]
     if: >-
-      !cancelled() && needs.authorise.result == 'success' &&
+      !cancelled() && needs.plan.outputs.deploy == 'true' &&
       needs.web-stage.result == 'success' && needs.backend.result == 'success' &&
-      ((needs.authorise.outputs.discord == 'true' && needs.discord-activate.result == 'success') ||
-       (needs.authorise.outputs.discord == 'false' && needs.discord-current.result == 'success')) &&
-      ((needs.authorise.outputs.twitch == 'true' && needs.twitch-activate.result == 'success') ||
-       (needs.authorise.outputs.twitch == 'false' && needs.twitch-current.result == 'success'))
+      (needs.discord-activate.result == 'success' || needs.discord-activate.result == 'skipped') &&
+      (needs.twitch-activate.result == 'success' || needs.twitch-activate.result == 'skipped')
     environment: vercel-production
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
-      actions: read
-      deployments: write
-    outputs:
-      dashboard: ${{ steps.promote.outputs.dashboard }}
-      landing: ${{ steps.promote.outputs.landing }}
     env:
-      RELEASE_SHA: ${{ needs.authorise.outputs.sha }}
-      SOURCE_RUN_ID: ${{ needs.authorise.outputs.source_run }}
-      SOURCE_ATTEMPT: ${{ needs.authorise.outputs.source_attempt }}
+      RELEASE_SHA: ${{ needs.plan.outputs.sha }}
       STAGED_DASHBOARD: ${{ needs.web-stage.outputs.dashboard }}
       STAGED_LANDING: ${{ needs.web-stage.outputs.landing }}
       VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
       VERCEL_DASHBOARD_PROJECT_ID: ${{ vars.VERCEL_DASHBOARD_PROJECT_ID }}
       VERCEL_LANDING_PROJECT_ID: ${{ vars.VERCEL_LANDING_PROJECT_ID }}
-      CONVEX_PRODUCTION_URL: ${{ vars.CONVEX_PRODUCTION_URL }}
-      BACKEND_VERIFIED_SHA: ${{ needs.authorise.outputs.backend == 'true' && needs.authorise.outputs.sha || needs.authorise.outputs.backend_base }}
-      DISCORD_VERIFIED_SHA: ${{ needs.authorise.outputs.discord == 'true' && needs.authorise.outputs.sha || needs.authorise.outputs.discord_base }}
-      TWITCH_VERIFIED_SHA: ${{ needs.authorise.outputs.twitch == 'true' && needs.authorise.outputs.sha || needs.authorise.outputs.twitch_base }}
     steps:
-      - name: Recheck protected web enablement
-        env:
-          DEPLOY_ENABLED: ${{ vars.CLEO_VERCEL_DEPLOY_ENABLED }}
-        run: test "${DEPLOY_ENABLED,,}" = true
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - name: Checkout release
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
-          node-version: "24.15.0"
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
+          node-version-file: .nvmrc
+      - name: Promote staged dashboard and landing
         env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
-      - name: Promote exact artifacts and confirm provider current versions
-        id: promote
-        env:
-          GH_TOKEN: ${{ github.token }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: node "$RUNNER_TEMP/production-policy/production-policy.mjs" web-promote
+        run: node .github/scripts/production-deploy.mjs web-promote
 
   discord-rollback:
-    name: Roll back Discord production
-    needs: control
-    if: inputs.operation == 'rollback' && inputs.service == 'discord'
+    name: Roll back Discord
+    needs: plan
+    if: needs.plan.outputs.rollback_discord == 'true'
     environment: discord-production
     runs-on: cleo-prod
     timeout-minutes: 10
     permissions:
       contents: read
-      deployments: write
     env:
-      COMPONENT: discord
       CLEO_DISCORD_HOST_CONTRACT_VERSION: "5"
       CLEO_DISCORD_HOST_NODE_VERSION: "24.15.0"
       CLEO_DISCORD_HOST_NODE: /usr/local/libexec/cleo/node
@@ -988,20 +612,7 @@ jobs:
       CLEO_DISCORD_RUNTIME_GROUP: cleo
       CLEO_DISCORD_DEPLOY_GROUP: cleo-deploy
       CLEO_DISCORD_RUNTIME_READ_GROUP: cleo-runtime
-
     steps:
-      - name: Download trusted control file from this coordinator run
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
       - name: Verify production runner contract
         run: |
           test "$(/usr/local/libexec/cleo/deploy-discord-release contract-version)" = \
@@ -1010,17 +621,10 @@ jobs:
             "$CLEO_DISCORD_HOST_CONTRACT_VERSION" \
             "$CLEO_DISCORD_HOST_NODE_VERSION" \
             "$CLEO_DISCORD_RELEASE_PLATFORM"
-
-      - name: Claim auditable runtime intent
-        id: claim
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" claim
-
       - name: Roll back and record resulting state
         id: runtime
         run: |
+          unset GH_TOKEN GITHUB_TOKEN
           rollback_from="unavailable"
           rollback_target="unavailable"
           if pre_state="$(/usr/local/libexec/cleo/read-discord-deployment-state \
@@ -1029,14 +633,12 @@ jobs:
             rollback_from="${pre_values[0]:-unavailable}"
             rollback_target="${pre_values[1]:-unavailable}"
           fi
-
           set +e
           /usr/local/libexec/cleo/deploy-discord-release rollback
           rollback_status=$?
           set -e
           if [[ "$rollback_status" -ge 128 ]]; then exit "$rollback_status"; fi
           echo "completed=true" >> "$GITHUB_OUTPUT"
-
           current_target="$(readlink -f "$CLEO_DISCORD_DEPLOY_ROOT/current" 2>/dev/null || true)"
           running_sha="${current_target##*/}"
           service_status="$(systemctl is-active "$CLEO_DISCORD_SERVICE" 2>/dev/null || true)"
@@ -1050,11 +652,8 @@ jobs:
             state_previous="${state_values[1]:-none}"
             state_fingerprint="${state_values[2]:-unavailable}"
           fi
-
           result="failed"
-          if [[ "$rollback_status" -eq 0 ]]; then
-            result="succeeded"
-          fi
+          if [[ "$rollback_status" -eq 0 ]]; then result="succeeded"; fi
           {
             echo "### Discord production runtime rollback"
             echo
@@ -1069,18 +668,17 @@ jobs:
             printf '| Command fingerprint | `%s` |\n' "$state_fingerprint"
             printf '| Service status | `%s` |\n' "${service_status:-unknown}"
           } >> "$GITHUB_STEP_SUMMARY"
-
           if [[ "$rollback_status" -eq 0 ]]; then
             test "$running_sha" = "$rollback_target"
             test "$state_application" = "$running_sha"
             test "$service_status" = active
           fi
           exit "$rollback_status"
-
       - name: Deploy and verify active release commands
         id: commands
         run: |
           set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
           command_result=failed
           trap 'status=$?; if [[ $status -lt 128 ]]; then echo "completed=true" >> "$GITHUB_OUTPUT"; fi; echo "Command deployment result: $command_result"; echo "Command deployment: $command_result" >> "$GITHUB_STEP_SUMMARY"' EXIT
           release_root="$(readlink -f "$CLEO_DISCORD_DEPLOY_ROOT/current")"
@@ -1115,61 +713,27 @@ jobs:
             echo "Global Discord commands verified by the active release registration program."
             echo "$metadata"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Finalise confirmed discord rollback receipt
-        if: >-
-          !cancelled() && steps.runtime.outputs.completed == 'true' && (
-            steps.runtime.outcome == 'failure' ||
-            (steps.runtime.outcome == 'success' && steps.commands.outputs.completed == 'true')
-          )
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
-          RECEIPT_STATE: ${{ job.status }}
-          RELEASE_SHA: ${{ steps.claim.outputs.sha }}
-        run: '"$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-policy/production-policy.mjs" complete'
 
   twitch-rollback:
-    name: Emergency Twitch rollback
-    needs: control
-    if: inputs.operation == 'rollback' && inputs.service == 'twitch'
+    name: Roll back Twitch
+    needs: plan
+    if: needs.plan.outputs.rollback_twitch == 'true'
     environment: twitch-production
     runs-on: cleo-prod
     timeout-minutes: 10
     permissions:
       contents: read
-      deployments: write
-    env:
-      COMPONENT: twitch
     steps:
-      - name: Download trusted control file from this coordinator run
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: ${{ needs.control.outputs.artifact }}
-          path: ${{ runner.temp }}/production-policy
-          digest-mismatch: error
-      - name: Verify trusted control file checksum
-        env:
-          POLICY_DIGEST: ${{ needs.control.outputs.digest }}
-        run: |
-          [[ "$POLICY_DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          echo "$POLICY_DIGEST  $RUNNER_TEMP/production-policy/production-policy.mjs" | sha256sum -c -
       - name: Verify installed host contract
         run: /usr/local/libexec/cleo/twitch/check-twitch-runner
-      - name: Claim auditable runtime intent
-        id: claim
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-policy/production-policy.mjs" claim
-
-      - name: Restore recorded verified Twitch release
-        id: runtime
+      - name: Restore recorded Twitch release
         run: |
+          unset GH_TOKEN GITHUB_TOKEN
           set +e
           /usr/local/libexec/cleo/twitch/deploy-twitch-release rollback
           result=$?
           set -e
           if [[ "$result" -ge 128 ]]; then exit "$result"; fi
-          echo "completed=true" >> "$GITHUB_OUTPUT"
           {
             echo '### Twitch emergency rollback'
             echo "Controller exit status: $result"
@@ -1183,50 +747,3 @@ jobs:
             test "$(systemctl is-active cleo-twitch.service)" = active
           fi
           exit "$result"
-      - name: Finalise confirmed twitch rollback receipt
-        if: >-
-          !cancelled() && steps.runtime.outputs.completed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RECEIPT_ID: ${{ steps.claim.outputs.receipt }}
-          RECEIPT_STATE: ${{ job.status }}
-          RELEASE_SHA: ${{ steps.claim.outputs.sha }}
-        run: '/usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-policy/production-policy.mjs" complete'
-
-  release-result:
-    name: Production release result
-    needs:
-      [
-        rollout,
-        control,
-        authorise,
-        discord-package,
-        twitch-package,
-        packages-ready,
-        web-stage,
-        backend,
-        discord-activate,
-        twitch-activate,
-        discord-current,
-        twitch-current,
-        web-promote,
-        discord-rollback,
-        twitch-rollback,
-      ]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          ref: ${{ github.workflow_sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version-file: .nvmrc
-      - name: Require a complete release or explicit successful validation/recovery
-        env:
-          RELEASE_NEEDS: ${{ toJSON(needs) }}
-        run: node .github/scripts/production-policy.mjs report

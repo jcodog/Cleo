@@ -35,7 +35,7 @@ branches; all four stashes have been safely accounted for and dropped.
   Address Element rendering. No real payment or saved test card is claimed.
   Populated payment/subscription/invoice screenshots are controlled fixtures.
 - Production lint/typecheck and coverage graphs passed, mobile excluded. Coverage
-  run at `6034a41` included 418 backend and 108 dashboard tests; configured gates stayed 100%. Later validation is recorded in `issue-288-release-evidence.md`.
+  run at `6034a41` included 418 backend and 108 dashboard tests; configured gates stayed 100%.
   Final focused backend/security run passed 56 tests. Dashboard build passed;
   full browser regression passed 75 cases, followed by eight final portal cases
   including address editing, SDK unavailability and final visual layout. Real
@@ -44,7 +44,6 @@ branches; all four stashes have been safely accounted for and dropped.
 - Existing CodeRabbit findings about ambiguous price units and collapsed token
   failure categories are corrected. No local Cubic or other paid review ran.
 
-Evidence: [portal screenshots](screenshots/billing-portal-2026-10-30/README.md).
 Setup: [deployment-scoped environment guide](account-billing-environments.md).
 
 Still required: explicit approval/completion of a no-charge saved-test-method
@@ -77,9 +76,7 @@ authenticated Profile, Security, Connections, Billing, staff catalogue and Price
 detail were tested. Billing correctly shows the maintainer's empty ledger;
 products show the real approved GBP 4.99/month Price (499 minor units) and disabled writes.
 
-Real desktop/mobile screenshots are in
-[signed-in runtime evidence](screenshots/account-repair-2026-10-30/README.md).
-The older screenshots below remain provider-fixture evidence. Actual Elements
+Actual Elements
 payment, populated purchaser Portal and second-account switching acceptance are
 still separate checks. No checkout flag or Stripe settings were changed.
 
@@ -110,7 +107,7 @@ The historical checkpoint below records what was verified at that time. Its
 separate branch/worktree instructions and stop request are superseded by the
 maintainer's consolidated implementation request. The only active development
 branch is now `feat/cleo-dashboard-account-billing`; future work uses one draft
-PR against `main`. See [stash audit](stash-audit.md) for saved-work accounting.
+PR against `main`.
 
 Implemented since consolidation:
 
@@ -153,8 +150,7 @@ Current local validation passed:
 - Production builds, four tasks, and two generated-PWA checks.
 - Production CI/release-contract and asset regressions, using installed Git Bash
   on Windows. No production action was performed by these fixtures.
-- Full Playwright suite, 68 cases, followed by refreshed desktop/mobile visual
-  evidence. See [screenshots](screenshots/dashboard-billing-2026-10-30/README.md).
+- Full Playwright suite, 68 cases.
 
 The new Convex declarations were generated from current source and reviewed.
 Temporary validation logs are ignored and must not be committed. The local
