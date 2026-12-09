@@ -6,11 +6,11 @@ Production Release deploys Convex, the Discord bot, the Twitch bot, and the Verc
 
 Configure these before the workflow can deploy. Do not rename the secrets or variables the jobs already read.
 
-| Environment          | Used by                                           | Required setting                                                                                                                                                          |
-| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `discord-production` | Convex deploy, Discord activate, Discord rollback | Required reviewers. Deployment branches limited to `main`. Secret `CONVEX_DEPLOY_KEY`. Variable `CONVEX_PRODUCTION_URL` if it is not set on the repository.               |
-| `twitch-production`  | Twitch activate, Twitch rollback                  | Required reviewers. Deployment branches limited to `main`.                                                                                                                |
-| `vercel-production`  | Stage web, then promote web                       | Required reviewers. Deployment branches limited to `main`. Secret `VERCEL_TOKEN`. Variables `VERCEL_TEAM_ID`, `VERCEL_DASHBOARD_PROJECT_ID`, `VERCEL_LANDING_PROJECT_ID`. |
+| Environment          | Used by                                                                 | Required setting                                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discord-production` | Convex deploy, Discord activate, Discord rollback, Discord runner smoke | Required reviewers. Deployment branches limited to `main`. Secret `CONVEX_DEPLOY_KEY`. Variable `CONVEX_PRODUCTION_URL` if it is not set on the repository.               |
+| `twitch-production`  | Twitch activate, Twitch rollback                                        | Required reviewers. Deployment branches limited to `main`.                                                                                                                |
+| `vercel-production`  | Stage web, then promote web                                             | Required reviewers. Deployment branches limited to `main`. Secret `VERCEL_TOKEN`. Variables `VERCEL_TEAM_ID`, `VERCEL_DASHBOARD_PROJECT_ID`, `VERCEL_LANDING_PROJECT_ID`. |
 
 Each protected job waits for that environment's reviewers. Vercel projects must keep automatic custom-domain assignment off, production branch `main`, and roots `apps/dashboard` and `apps/landing`. The self-hosted runner label remains `cleo-prod`.
 
@@ -18,7 +18,7 @@ These variables are no longer read: `CLEO_PRODUCTION_AUTO_PROMOTION_ENABLED`, `C
 
 ## What a deploy does
 
-A successful push to `main` of Regression Tests and Coverage starts a deploy of both bots, Convex, and both web apps. A pull request run does not. Before each production write, an automatic deploy checks that its commit is still the tip of `main`, so an older regression cannot replace a newer release. A manual deploy can still name an older SHA. Production Release can also be dispatched on `main`:
+A successful push to `main` of Regression Tests and Coverage starts a deploy of both bots, Convex, and both web apps. A pull request run does not. Before each production write, a deploy must be a commit on `main` with a successful push regression. An automatic deploy must still be the tip of `main`, so an older regression cannot replace a newer release. A manual deploy may name an older SHA only when that commit is still on `main`. Production Release can also be dispatched on `main`:
 
 - `validate` tests and packages the selected bot. It does not deploy.
 - `deploy` packages the selected bots, stages both web apps without serving them, deploys Convex, activates the selected bots on the VPS, then promotes the staged web apps.

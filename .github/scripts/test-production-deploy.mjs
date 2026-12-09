@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import {
   assertCurrentMain,
+  assertDeployable,
   backendHealth,
   poll,
   promoteProject,
@@ -232,7 +233,94 @@ await assert.rejects(
     token: "fixture-token",
     fetcher: async () => new Response("no", { status: 403 }),
   }),
-  /current main/
+  /GitHub request failed/
+)
+
+const regression = {
+  head_sha: sha,
+  event: "push",
+  head_branch: "main",
+  conclusion: "success",
+  path: ".github/workflows/regression.yml",
+}
+const deployable = (pages) => async (requestUrl) => {
+  assert.equal(requestUrl.includes("fixture-token"), false)
+  if (requestUrl.includes("/compare/")) return Response.json(pages.compare)
+  if (requestUrl.includes("/actions/workflows/regression.yml/runs"))
+    return Response.json({ workflow_runs: pages.runs })
+  return new Response("unexpected", { status: 500 })
+}
+await assertDeployable({
+  repository: "jcodog/Cleo",
+  sha,
+  token: "fixture-token",
+  fetcher: deployable({ compare: { status: "identical" }, runs: [regression] }),
+})
+await assertDeployable({
+  repository: "jcodog/Cleo",
+  sha,
+  token: "fixture-token",
+  automatic: false,
+  fetcher: deployable({ compare: { status: "ahead" }, runs: [regression] }),
+})
+await assert.rejects(
+  assertDeployable({
+    repository: "jcodog/Cleo",
+    sha,
+    token: "fixture-token",
+    automatic: true,
+    fetcher: deployable({ compare: { status: "ahead" }, runs: [regression] }),
+  }),
+  /superseded/
+)
+await assert.rejects(
+  assertDeployable({
+    repository: "jcodog/Cleo",
+    sha,
+    token: "fixture-token",
+    fetcher: deployable({
+      compare: { status: "diverged" },
+      runs: [regression],
+    }),
+  }),
+  /not on main/
+)
+await assert.rejects(
+  assertDeployable({
+    repository: "jcodog/Cleo",
+    sha,
+    token: "fixture-token",
+    fetcher: deployable({
+      compare: { status: "identical" },
+      runs: [{ ...regression, event: "pull_request" }],
+    }),
+  }),
+  /regression/
+)
+
+await assert.rejects(
+  stageProject(
+    async (path, method, ...args) => {
+      if (path === "/v13/deployments" && method === "POST")
+        throw new Error("Vercel create failed")
+      return provider().api(path, method, ...args)
+    },
+    projectId,
+    sha,
+    root,
+    noPause
+  ),
+  /Vercel create failed/
+)
+
+const masked = provider({ failed: true })
+const maskedApi = async (path, method, body) => {
+  if (method === "PATCH") throw new Error("Patch failed")
+  return masked.api(path, method, body)
+}
+await assert.rejects(
+  promoteProject(maskedApi, staged, noPause),
+  /Promotion rejected/
 )
 
 console.log("Production deploy behavior checks passed.")

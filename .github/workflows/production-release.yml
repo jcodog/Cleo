@@ -120,8 +120,8 @@ jobs:
           if [[ "$operation" == deploy ]]; then deploy=true; fi
           if [[ "$operation" == rollback && "$service" == discord ]]; then rollback_discord=true; fi
           if [[ "$operation" == rollback && "$service" == twitch ]]; then rollback_twitch=true; fi
-          if [[ "$EVENT_NAME" == workflow_run ]]; then
-            RELEASE_SHA="$sha" node .github/scripts/production-deploy.mjs assert-current
+          if [[ "$operation" == deploy ]]; then
+            RELEASE_SHA="$sha" node .github/scripts/production-deploy.mjs assert-deployable
           fi
           {
             echo "sha=$sha"
@@ -285,11 +285,10 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
-      - name: Require this automatic release to still be current main
-        if: github.event_name == 'workflow_run'
+      - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-deploy.mjs assert-current
+        run: node .github/scripts/production-deploy.mjs assert-deployable
       - name: Stage dashboard and landing without serving traffic
         id: stage
         env:
@@ -331,11 +330,10 @@ jobs:
       - name: Stamp the release SHA into the Convex bundle
         run: |
           node --input-type=module -e 'import { writeFileSync } from "node:fs"; const sha = process.env.RELEASE_SHA; if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Release SHA is missing"); writeFileSync("packages/backend/convex/releaseVersion.ts", `export const releaseSha: string | null = ${JSON.stringify(sha)}\n`)'
-      - name: Require this automatic release to still be current main
-        if: github.event_name == 'workflow_run'
+      - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-deploy.mjs assert-current
+        run: node .github/scripts/production-deploy.mjs assert-deployable
       - name: Deploy Convex
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
@@ -390,12 +388,11 @@ jobs:
         with:
           name: ${{ needs.discord-package.outputs.artifact_name }}
           path: ${{ runner.temp }}/cleo-discord-release
-      - name: Require this automatic release to still be current main
-        if: github.event_name == 'workflow_run'
+      - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          "$CLEO_DISCORD_HOST_NODE" .github/scripts/production-deploy.mjs assert-current
+          "$CLEO_DISCORD_HOST_NODE" .github/scripts/production-deploy.mjs assert-deployable
       - name: Activate release and record resulting state
         id: runtime
         env:
@@ -570,11 +567,10 @@ jobs:
         with:
           name: ${{ needs.twitch-package.outputs.artifact_name }}
           path: ${{ runner.temp }}/cleo-twitch-release
-      - name: Require this automatic release to still be current main
-        if: github.event_name == 'workflow_run'
+      - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: /usr/local/libexec/cleo/twitch/node .github/scripts/production-deploy.mjs assert-current
+        run: /usr/local/libexec/cleo/twitch/node .github/scripts/production-deploy.mjs assert-deployable
       - name: Activate with readiness and automatic rollback
         env:
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/cleo-twitch-release
@@ -631,11 +627,10 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
-      - name: Require this automatic release to still be current main
-        if: github.event_name == 'workflow_run'
+      - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/production-deploy.mjs assert-current
+        run: node .github/scripts/production-deploy.mjs assert-deployable
       - name: Promote staged dashboard and landing
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

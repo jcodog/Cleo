@@ -258,8 +258,8 @@ The artifact-only workflow depends on root-owned host tooling. Do not approve a
    fails before deployment.
 6. Dispatch **Discord Production Operations** with `operation=validate` and require the
    hosted x64 validation/package job to pass.
-7. Dispatch **Production Release** with `operation=deploy` and approve the
-   production environments.
+7. Dispatch **Production Release** with `operation=deploy` and `service=discord`,
+   then approve the production environments.
 8. Inspect the activation job summary and confirm the attempted SHA, running SHA,
    persisted application SHA, and active systemd service agree.
 9. After a second manifest-based release exists, exercise `operation=rollback` and
@@ -368,8 +368,9 @@ the VPS.
 ### Deploy
 
 A successful regression on `main` starts Production Release. Dispatch the same
-workflow with `operation=deploy` to deploy the current `main` SHA, or pass an
-explicit SHA. The hosted job packages the Linux x64 artifact. Convex deploys
+workflow with `operation=deploy` and `service=discord` to deploy the current
+`main` SHA, or pass an explicit SHA that is still on `main` and has a successful
+push regression. The hosted job packages the Linux x64 artifact. Convex deploys
 before the VPS activates that artifact. The VPS does not build or install
 packages. Reviewers approve `discord-production` for the Convex and activation
 jobs. **Discord Production Operations** accepts only `validate` or `rollback`.
