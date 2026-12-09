@@ -61,6 +61,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       sha: ${{ steps.select.outputs.sha }}
       operation: ${{ steps.select.outputs.operation }}
@@ -222,11 +223,11 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .nvmrc
-      - name: Install dependencies
+      - name: Frozen dependency install
         run: bun ci
       - name: Verify the build source matches the release
         run: git diff --exit-code
-      - name: Host deployment checks
+      - name: Host deployment behavior checks
         run: bash ops/twitch/test.sh
       - name: Validate Twitch bot
         if: needs.plan.outputs.operation == 'validate'
@@ -234,17 +235,17 @@ jobs:
           bun run --filter @workspace/twitch-bot test
           bun run --filter @workspace/twitch-bot typecheck
           bun run --filter @workspace/twitch-bot lint
-      - name: Build Twitch bot
+      - name: Build Twitch once
         env:
           RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           bun run --filter @workspace/twitch-bot build
-      - name: Package Linux x64 artifact
+      - name: Package and verify Linux x64 artifact
         env:
           RELEASE_SHA: ${{ needs.plan.outputs.sha }}
         run: bun run --filter @workspace/twitch-bot package:release "${{ runner.temp }}/cleo-twitch-artifact" "$RELEASE_SHA"
-      - name: Upload release artifact
+      - name: Upload verified release
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cleo-twitch-${{ needs.plan.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -267,6 +268,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: read
     outputs:
       dashboard: ${{ steps.stage.outputs.dashboard }}
       landing: ${{ steps.stage.outputs.landing }}
@@ -306,6 +308,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      actions: read
     env:
       RELEASE_SHA: ${{ needs.plan.outputs.sha }}
       CONVEX_PRODUCTION_URL: ${{ vars.CONVEX_PRODUCTION_URL }}
@@ -370,11 +373,6 @@ jobs:
       CLEO_DISCORD_DEPLOY_GROUP: cleo-deploy
       CLEO_DISCORD_RUNTIME_READ_GROUP: cleo-runtime
     steps:
-      - name: Checkout release tooling
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          persist-credentials: false
       - name: Verify production runner contract
         run: |
           test "$(/usr/local/libexec/cleo/deploy-discord-release contract-version)" = \
@@ -383,7 +381,7 @@ jobs:
             "$CLEO_DISCORD_HOST_CONTRACT_VERSION" \
             "$CLEO_DISCORD_HOST_NODE_VERSION" \
             "$CLEO_DISCORD_RELEASE_PLATFORM"
-      - name: Download release artifact
+      - name: Download validated release artifact
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: ${{ needs.discord-package.outputs.artifact_name }}
@@ -392,7 +390,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          "$CLEO_DISCORD_HOST_NODE" .github/scripts/production-deploy.mjs assert-deployable
+          curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github.raw" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${RELEASE_SHA}" \
+            -o "$RUNNER_TEMP/production-deploy.mjs"
+          "$CLEO_DISCORD_HOST_NODE" "$RUNNER_TEMP/production-deploy.mjs" assert-deployable
       - name: Activate release and record resulting state
         id: runtime
         env:
@@ -555,11 +559,6 @@ jobs:
     env:
       RELEASE_SHA: ${{ needs.plan.outputs.sha }}
     steps:
-      - name: Checkout release tooling
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          persist-credentials: false
       - name: Verify installed host contract
         run: /usr/local/libexec/cleo/twitch/check-twitch-runner
       - name: Download release artifact
@@ -570,7 +569,14 @@ jobs:
       - name: Require a regression-tested commit on main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: /usr/local/libexec/cleo/twitch/node .github/scripts/production-deploy.mjs assert-deployable
+        run: |
+          curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github.raw" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/contents/.github/scripts/production-deploy.mjs?ref=${RELEASE_SHA}" \
+            -o "$RUNNER_TEMP/production-deploy.mjs"
+          /usr/local/libexec/cleo/twitch/node "$RUNNER_TEMP/production-deploy.mjs" assert-deployable
       - name: Activate with readiness and automatic rollback
         env:
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/cleo-twitch-release
@@ -610,6 +616,7 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: read
     env:
       RELEASE_SHA: ${{ needs.plan.outputs.sha }}
       STAGED_DASHBOARD: ${{ needs.web-stage.outputs.dashboard }}
