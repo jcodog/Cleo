@@ -1,0 +1,33 @@
+apps/mobile/package.json
+  s_366c23ec41c458::t_2139447ce3bf6c 29,31-32,36,39,46
+apps/dashboard/package.json
+  s_ff64c33e0d67cd::t_ea56854721f20e 23-27,32,34,41
+apps/landing/package.json
+  s_ff64c33e0d67cd::t_cf56937a0caa7f 17-18,22
+packages/shared/package.json
+  s_ff64c33e0d67cd::t_9631a09e88b535 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a6168525f5a2a286e8836241832f0fda3f01d118",
+  "prompts": {},
+  "sessions": {
+    "s_366c23ec41c458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-ffd2-7160-8647-1210eeb7eef0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    },
+    "s_ff64c33e0d67cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f058-06ab-7241-90c1-5963c7aedac2",
+        "model": "unknown"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
