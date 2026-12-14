@@ -1,0 +1,21 @@
+.github/scripts/test-ci.mjs
+  s_366c23ec41c458::t_c296d62e6aa167 101
+.github/workflows/regression.yml
+  s_366c23ec41c458::t_0701c4fa1798e0 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa7789993bd3859f400ed4e1e5bdadfba30c5b18",
+  "prompts": {},
+  "sessions": {
+    "s_366c23ec41c458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-ffd2-7160-8647-1210eeb7eef0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
