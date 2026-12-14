@@ -73,7 +73,7 @@ export function LandingAuthActions({
 
   if (isSignedIn) {
     return (
-      <div className="flex w-full gap-2 sm:w-auto sm:gap-3">
+      <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:gap-3">
         <Link
           className={cn(
             buttonVariants({ size: "lg" }),
@@ -98,7 +98,7 @@ export function LandingAuthActions({
   }
 
   return (
-    <div className="flex w-full gap-2 sm:w-auto sm:gap-3">
+    <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:gap-3">
       <Link
         className={cn(
           buttonVariants({ size: "lg" }),
