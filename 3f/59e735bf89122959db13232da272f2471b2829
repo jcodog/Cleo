@@ -1,0 +1,53 @@
+packages/backend/convex/queries/dashboard/twitch/connection.ts
+  s_366c23ec41c458::t_705f0dbd03a418 10,29
+apps/dashboard/src/features/twitch/TwitchWorkspace.tsx
+  s_366c23ec41c458::t_87240c8f7c454b 62,69-74
+  s_366c23ec41c458::t_f0804c9ec406d4 3,5-6,46-50,52-53,55,61,63-68,75-99,108-109,112-113,115,131,142,144-145,178-182,186-189,224-226,239,243,254-258,285-286,290-296,316,327
+  s_366c23ec41c458::t_08035464a079f8 7-9,51,54,100-107,110-111,114,117-130,132
+  s_366c23ec41c458::t_152077db588079 116
+apps/dashboard/src/features/twitch/components.test.ts
+  s_366c23ec41c458::t_08035464a079f8 90-91
+  s_366c23ec41c458::t_f0804c9ec406d4 51,70,129,286,426
+  s_366c23ec41c458::t_8d866bfe6ff828 39,115,310-316,321-323,334-340
+  s_366c23ec41c458::t_83d588a0c7175f 317-320,324-333
+packages/backend/convex/_generated/api.d.ts
+  s_366c23ec41c458::t_85560a54d649f8 3475,3499,3514-3515
+packages/backend/convex/_generated/dataModel.d.ts
+  s_366c23ec41c458::t_85560a54d649f8 3094,3096,3101-3107
+apps/dashboard/tests/twitch/fixture.tsx
+  s_366c23ec41c458::t_fed1c430d0f4f9 77,79,89,129,141,298-299
+apps/dashboard/tests/twitch/workspace.spec.ts
+  s_366c23ec41c458::t_83d588a0c7175f 365-367,371-375,377-381,386-392
+  s_366c23ec41c458::t_de35539bb1e0ad 368-370,376,382-385,393-396
+packages/backend/convex/twitchChat.ts
+  s_366c23ec41c458::t_f0804c9ec406d4 24-28,34-35,143-151,155-161,165,206-207,342,350-351,353,367-369
+packages/backend/convex/twitchConnection.test.ts
+  s_366c23ec41c458::t_f0804c9ec406d4 5,10,46-71,78
+apps/dashboard/src/features/twitch/ChatConnection.test.ts
+  s_366c23ec41c458::t_08035464a079f8 57-58
+  s_366c23ec41c458::t_f0804c9ec406d4 86
+  s_366c23ec41c458::t_97ecd40384491a 39,43,90
+  s_366c23ec41c458::t_8d866bfe6ff828 45,108-110,112-117
+  s_366c23ec41c458::t_099f583561ff27 111
+apps/dashboard/src/features/twitch/ChatConnection.tsx
+  s_366c23ec41c458::t_f0804c9ec406d4 5-6,31-37,83-87,92-96,123,136-139
+  s_366c23ec41c458::t_08035464a079f8 3-4,42,44
+packages/backend/convex/dbTables/twitchEventSub.ts
+  s_366c23ec41c458::t_705f0dbd03a418 19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3f59e735bf89122959db13232da272f2471b2829",
+  "prompts": {},
+  "sessions": {
+    "s_366c23ec41c458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-ffd2-7160-8647-1210eeb7eef0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
