@@ -24,7 +24,7 @@
     "test:coverage:production": "turbo test:coverage --filter=!@workspace/mobile"
   },
   "devDependencies": {
-    "@fontsource/geist": "5.3.0",
+    "@fontsource/geist": "5.3.1",
     "@next/eslint-plugin-next": "catalog:",
     "@types/node": "catalog:",
     "@workspace/typescript-config": "workspace:*",
@@ -35,7 +35,7 @@
     "prettier": "catalog:",
     "prettier-plugin-tailwindcss": "catalog:",
     "tsx": "catalog:",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "catalog:"
   },
   "engines": {
@@ -47,21 +47,21 @@
       "packages/*"
     ],
     "catalog": {
-      "@next/eslint-plugin-next": "^16.4.6",
+      "@next/eslint-plugin-next": "^16.5.1",
       "@tailwindcss/postcss": "^4.3.5",
-      "@turbo/gen": "^2.11.13",
-      "@types/node": "^26.6.11",
+      "@turbo/gen": "^2.11.14",
+      "@types/node": "^26.6.12",
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
       "eslint-plugin-react-hooks": "^7.1.1",
-      "eslint-plugin-turbo": "^2.11.13",
-      "prettier": "^3.10.1",
+      "eslint-plugin-turbo": "^2.11.14",
+      "prettier": "^3.10.3",
       "prettier-plugin-tailwindcss": "^0.8.1",
       "tailwindcss": "^4.3.5",
       "turbo": "^2.11.7",
       "typescript": "^7.0.2",
-      "tsx": "^4.23.15",
-      "oxlint": "1.95.0"
+      "tsx": "^4.23.16",
+      "oxlint": "1.98.0"
     }
   },
   "trustedDependencies": [
