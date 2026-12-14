@@ -74,7 +74,9 @@ if (locked || expiry || failure === "entitlement")
     name: "Subscriber reminders",
     locked,
   })
+let refreshing = false
 let health = {
+  clerkUserId: "fixture-clerk",
   activated: true,
   botReady: true,
   botValidUntil: Date.now() + (staleHealth ? 5000 : 90000),
@@ -84,6 +86,7 @@ let health = {
 }
 const settings = { configs: [], subscriptions: [] }
 const connection = {
+  clerkUserId: "fixture-clerk",
   providerAccountId: "222",
   displayName: "Example broadcaster",
   username: "example",
@@ -123,7 +126,7 @@ client.watchQuery = (...[reference, args]) => ({
       case "twitchTimers:list":
         return view
       case "twitchChat:status":
-        return health
+        return refreshing ? undefined : health
       case "queries/dashboard/discord/guilds/manageable:list":
         return staleGuild ? [] : guilds
       case "queries/dashboard/discord/guilds/directory:list":
@@ -135,7 +138,7 @@ client.watchQuery = (...[reference, args]) => ({
             : guilds.map((guild) => ({ ...guild, verified: true })),
         }
       case "queries/dashboard/twitch/connection:get":
-        return connection
+        return refreshing ? undefined : connection
       case "twitchEventSub:settings":
         return settings
       default:
@@ -292,6 +295,8 @@ window.addEventListener("timer-fixture", (event) => {
         diagnosticAt: Date.now(),
       })),
     }
+  if ("refreshing" in detail) refreshing = detail.refreshing === true
+  if ("chatRevoked" in detail) health = { ...health, chat: "revoked" }
   if ("revoked" in detail && detail.revoked === true)
     health = { ...health, authorization: "stale" }
   if ("restore" in detail && detail.restore === true)

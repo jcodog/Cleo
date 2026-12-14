@@ -362,6 +362,38 @@ test("lost entitlement preserves the draft, allows saved edits and restores elig
   ).not.toBeVisible()
 })
 
+test("Twitch retains confirmed display only across refresh and navigation", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/twitch?staleHealth")
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: true } })
+    )
+  )
+  await expect(page.getByText("Refreshing chatbot status…")).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toBeDisabled()
+  await page.getByRole("link", { name: "Chatbot timers", exact: true }).click()
+  await page.getByRole("link", { name: "Overview", exact: true }).click()
+  await expect(page.getByText("Linked account synchronized")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.clock.fastForward(6000)
+  await expect(page.getByText("Readiness unavailable")).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", {
+        detail: { refreshing: false, chatRevoked: true },
+      })
+    )
+  )
+  await expect(page.getByText(/Authorization revoked/)).toBeVisible()
+  await expect(page.getByText("Chat connected")).toHaveCount(0)
+})
+
 test("health expires without another query and live lifecycle labels preserve message-zero rotation", async ({
   page,
 }) => {

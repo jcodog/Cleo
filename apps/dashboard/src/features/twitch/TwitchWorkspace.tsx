@@ -1,9 +1,12 @@
 "use client"
 
-import { useClerk, useReverification, useUser } from "@clerk/nextjs"
+import { useAuth, useClerk, useReverification, useUser } from "@clerk/nextjs"
 import { IconBrandTwitch } from "@tabler/icons-react"
-import { useAction, useQuery } from "convex/react"
-import { useState } from "react"
+import { useAction, useConvexAuth, useQuery } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
+import { createStore } from "zustand/vanilla"
+import { useExpired } from "../app-shell/useExpired"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import {
@@ -40,12 +43,93 @@ const labels = {
   reconnectRequired: "Reconnect required",
 }
 
+// One display snapshot per tab. Never use it to enable controls or subscribe.
+type Connection = NonNullable<
+  FunctionReturnType<typeof api.queries.dashboard.twitch.connection.get>
+>
+type Chat = FunctionReturnType<typeof api.twitchChat.status>
+type Snapshot =
+  | { scope: string; connection: Connection; chat?: Chat; until: number }
+  | undefined
+const lastConfirmed = createStore<Snapshot>(() => undefined)
+
 export function TwitchWorkspace({
   view = "overview",
 }: { view?: "overview" | "alerts" } = {}) {
   const clerk = useClerk()
   const { user, isLoaded } = useUser()
-  const connection = useQuery(api.queries.dashboard.twitch.connection.get)
+  const { sessionId } = useAuth()
+  const { isAuthenticated, isLoading } = useConvexAuth()
+  const liveAccount = user?.externalAccounts.find((account) =>
+    isTwitchProvider(account.provider)
+  )
+  const state = getTwitchLinkState(user?.externalAccounts ?? [])
+  const broadcasterId = liveAccount?.providerUserId
+  const scope =
+    isLoaded &&
+    user &&
+    sessionId &&
+    broadcasterId &&
+    state === "connected" &&
+    (isAuthenticated || isLoading)
+      ? JSON.stringify([sessionId, user.id, liveAccount.id, broadcasterId])
+      : null
+  const live = useQuery(
+    api.queries.dashboard.twitch.connection.get,
+    isAuthenticated && user ? {} : "skip"
+  )
+  const matching =
+    live &&
+    live.clerkUserId === user?.id &&
+    live.providerAccountId === broadcasterId
+      ? live
+      : null
+  const canConfigure = !!(
+    scope &&
+    isAuthenticated &&
+    matching?.hasBootstrapPermission
+  )
+  const chat = useQuery(
+    api.twitchChat.status,
+    view === "overview" && canConfigure && broadcasterId
+      ? { broadcasterId }
+      : "skip"
+  )
+  const currentChat =
+    canConfigure && chat?.clerkUserId === user?.id ? chat : undefined
+  const snapshot = useSyncExternalStore(
+    lastConfirmed.subscribe,
+    lastConfirmed.getState,
+    lastConfirmed.getInitialState
+  )
+  const expired = useExpired(snapshot?.until)
+  const cached =
+    scope && snapshot?.scope === scope && !expired ? snapshot : undefined
+  const refreshing = live === undefined || !isAuthenticated
+  const matchingConnection = refreshing ? cached?.connection : matching
+  const displayChat =
+    currentChat ?? (refreshing || canConfigure ? cached?.chat : undefined)
+  useEffect(() => {
+    if (!scope || (!refreshing && !canConfigure)) {
+      lastConfirmed.setState(undefined, true)
+    } else if (matching && canConfigure) {
+      lastConfirmed.setState((previous) => {
+        const now = Date.now()
+        const prior =
+          previous?.scope === scope && previous.until > now
+            ? previous
+            : undefined
+        return {
+          scope,
+          connection: matching,
+          chat: currentChat ?? prior?.chat,
+          until: currentChat || !prior ? now + 90000 : prior.until,
+        }
+      }, true)
+    } else if (lastConfirmed.getState()?.scope !== scope) {
+      lastConfirmed.setState(undefined, true)
+    }
+  }, [scope, refreshing, canConfigure, matching, currentChat])
   const sync = useAction(api.actions.dashboard.account.syncLinkedAccounts.sync)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,17 +139,10 @@ export function TwitchWorkspace({
     return beginTwitchLink(user, window.location.origin, keys)
   })
 
-  if (!isLoaded || connection === undefined)
-    return <Skeleton className="h-32 w-full" />
+  if (!isLoaded) return <Skeleton className="h-32 w-full" />
   if (!user) return <p>Sign in to connect Twitch.</p>
-  const state = getTwitchLinkState(user.externalAccounts)
-  const liveAccount = user.externalAccounts.find((account) =>
-    isTwitchProvider(account.provider)
-  )
-  const matchingConnection =
-    liveAccount?.providerUserId === connection?.providerAccountId
-      ? connection
-      : null
+  if (refreshing && !matchingConnection)
+    return <Skeleton className="h-32 w-full" />
   const synced =
     state === "connected" && !!matchingConnection?.hasBootstrapPermission
   async function link(keys: readonly EventKey[] = []) {
@@ -98,10 +175,18 @@ export function TwitchWorkspace({
   }
   return (
     <section aria-label="Twitch connection" className="flex flex-col gap-6">
+      {(refreshing || busy) && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Refreshing Twitch connection…
+        </p>
+      )}
       {error && (
         <Alert variant="destructive">
           <AlertTitle>Provider unavailable</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>
+            {error}
+            {synced && " Showing the last confirmed connection."}
+          </AlertDescription>
         </Alert>
       )}
       {view === "overview" && (
@@ -136,11 +221,9 @@ export function TwitchWorkspace({
               </div>
             </div>
             <Badge variant={synced ? "secondary" : "outline"}>
-              {busy
-                ? "Connecting"
-                : state === "connected" && !synced
-                  ? "Sync required"
-                  : labels[state]}
+              {state === "connected" && !synced
+                ? "Sync required"
+                : labels[state]}
             </Badge>
           </div>
           <div className="flex flex-col items-start gap-3">
@@ -153,11 +236,11 @@ export function TwitchWorkspace({
               <Button
                 variant="outline"
                 onClick={() => clerk.openUserProfile()}
-                disabled={busy}
+                disabled={busy || refreshing}
               >
                 Manage account
               </Button>
-              <Button onClick={() => link()} disabled={busy}>
+              <Button onClick={() => link()} disabled={busy || refreshing}>
                 {busy ? (
                   <Spinner data-icon="inline-start" />
                 ) : (
@@ -168,7 +251,11 @@ export function TwitchWorkspace({
                   : "Reconnect Twitch"}
               </Button>
               {state !== "notConnected" && (
-                <Button variant="outline" onClick={synchronize} disabled={busy}>
+                <Button
+                  variant="outline"
+                  onClick={synchronize}
+                  disabled={busy || refreshing}
+                >
                   Sync connection
                 </Button>
               )}
@@ -195,12 +282,18 @@ export function TwitchWorkspace({
             </dd>
             <dt className="text-muted-foreground">Last synchronized</dt>
             <dd>
-              {connection?.syncedAt
-                ? new Date(connection.syncedAt).toLocaleString()
+              {matchingConnection?.syncedAt
+                ? new Date(matchingConnection.syncedAt).toLocaleString()
                 : "Not yet synchronized"}
             </dd>
           </dl>
-          <ChatConnection />
+          {synced && (
+            <ChatConnection
+              key={scope}
+              status={displayChat}
+              refreshing={!currentChat || busy}
+            />
+          )}
           <nav
             aria-label="Twitch workspace"
             className="flex flex-wrap gap-6 border-t pt-5 text-sm"
@@ -220,7 +313,7 @@ export function TwitchWorkspace({
           </nav>
         </>
       )}
-      {view === "alerts" && synced && (
+      {view === "alerts" && canConfigure && (
         <ChatAnnouncements
           approvedScopes={liveAccount?.approvedScopes
             .split(/\s+/)
@@ -231,7 +324,7 @@ export function TwitchWorkspace({
           onReconnect={(key) => void link([key])}
         />
       )}
-      {view === "alerts" && !synced && (
+      {view === "alerts" && !refreshing && !canConfigure && (
         <p className="text-sm text-muted-foreground">
           Connect and sync your broadcaster in the{" "}
           <Link href="/twitch" className="text-primary underline">

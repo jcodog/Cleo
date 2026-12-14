@@ -2,10 +2,12 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { makeFunctionReference } from "convex/server"
 import { convexTest } from "convex-test"
+import { api, internal } from "./_generated/api"
 import schema from "./schema"
 import { getClerkLinkedProvider } from "./lib/clerkProviders"
 
 const modules = {
+  "./twitchChat.ts": () => import("./twitchChat"),
   "./_generated/server.js": () => import("./_generated/server.js"),
   "./queries/dashboard/twitch/connection.ts": () =>
     import("./queries/dashboard/twitch/connection"),
@@ -41,12 +43,39 @@ test("Twitch connection projects only public Clerk-verified metadata and bootstr
   const user = t.withIdentity({ subject: "test-user" })
   const linked = await user.query(connection, {})
   assert.equal(linked.providerAccountId, "222")
+  const { evidence } = await t.query(internal.twitchChat.context, { userId })
+  await t.mutation(internal.twitchChat.save, {
+    userId,
+    evidence,
+    authorization: "ready",
+    broadcasterId: "222",
+  })
+  const confirmed = await user.query(api.twitchChat.status, {})
+  assert.ok(confirmed.lastVerifiedAt)
+  await t.mutation(internal.twitchChat.save, {
+    userId,
+    evidence,
+    authorization: "unavailable",
+  })
+  const failed = await user.query(api.twitchChat.status, {})
+  assert.equal(failed.authorization, "unavailable")
+  assert.equal(failed.lastVerifiedAt, confirmed.checkedAt)
+  await t.mutation(internal.twitchChat.save, {
+    userId,
+    evidence,
+    authorization: "missingPermission",
+  })
+  assert.equal(
+    (await user.query(api.twitchChat.status, {})).lastVerifiedAt,
+    undefined
+  )
   assert.equal(linked.username, "test-broadcaster")
   assert.equal(linked.hasBootstrapPermission, true)
   assert.deepEqual(
     Object.keys(linked).sort(),
     [
       "avatarUrl",
+      "clerkUserId",
       "displayName",
       "hasBootstrapPermission",
       "providerAccountId",
