@@ -150,12 +150,35 @@ export function DiscordGuildWorkspacePageShell({
     })
   }, [isAuthenticated, markOpened, shownOverview])
 
-  if (expired && !pending) {
+  const resolved =
+    authenticated &&
+    discordGuildId === routeGuildId &&
+    directory &&
+    (currentDirectory || directory.clerkUserId === null) &&
+    !pending &&
+    directory.status !== "pending"
+  if (resolved && expired) {
     return (
       <WorkspaceState
         icon={IconAlertTriangle}
         title="Verification expired"
         description="Refresh this page to verify Discord access again."
+      />
+    )
+  }
+
+  if (
+    resolved &&
+    !shownOverview &&
+    overviewResult &&
+    "overview" in overviewResult &&
+    overviewResult.overview.discordGuildId === routeGuildId
+  ) {
+    return (
+      <WorkspaceState
+        icon={IconAlertTriangle}
+        title="Verification unavailable"
+        description="Cleo couldn’t confirm this server in your Discord directory. Refresh the page to verify access again."
       />
     )
   }

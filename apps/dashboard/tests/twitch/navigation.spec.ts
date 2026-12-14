@@ -52,6 +52,38 @@ test("slow sign-in and reload never paint a denial before verified access", asyn
   }
 })
 
+test("elapsed membership expiry removes protected settings without a directory change", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=ready&olderEvidence"
+  )
+  const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
+  await expect(server).toBeVisible()
+  await page.clock.fastForward(241000)
+  await expect(server).toHaveCount(0)
+  await expect(
+    page.getByText("Verification expired", { exact: true })
+  ).toBeVisible()
+})
+
+test("a ready overview without directory proof settles without protected access", async ({
+  page,
+}) => {
+  for (const state of ["emptyDirectory", "unverifiedGuild"]) {
+    await page.goto(
+      `/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=ready&${state}`
+    )
+    await expect(
+      page.getByText("Verification unavailable", { exact: true })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("heading", { name: "Cleo community", level: 1 })
+    ).toHaveCount(0)
+  }
+})
+
 test("permission gaps stay on the workspace and confirmed loss redirects with a toast", async ({
   page,
 }, info) => {

@@ -73,6 +73,11 @@ if (params.has("savedServer"))
     selectionClerkUserId: "fixture-clerk",
     selectedDiscordGuildId: params.get("savedServer") ?? undefined,
   })
+if (params.has("unverifiedGuild"))
+  directory.guilds = directoryGuilds.map((guild) => ({
+    ...guild,
+    verified: false,
+  }))
 if (params.has("emptyDirectory")) directory.guilds = []
 if (params.has("pendingDirectory")) directory.status = "pending"
 let overviewStatus = params.get("overview")
@@ -132,7 +137,11 @@ export function communityQuery(path: string, args?: unknown) {
           overview: {
             discordGuildId: guild.discordGuildId,
             name: guild.name,
-            membership: { managementVerifiedAt: verifiedAt },
+            membership: {
+              managementVerifiedAt: params.has("olderEvidence")
+                ? verifiedAt - 60000
+                : verifiedAt,
+            },
           },
         }
       : { status: overviewStatus === "notFound" ? "notFound" : "forbidden" }

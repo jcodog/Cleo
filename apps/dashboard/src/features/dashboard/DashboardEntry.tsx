@@ -1,5 +1,6 @@
 "use client"
 
+import { useExpired } from "../app-shell/useExpired"
 import { useDiscordSyncPending } from "../app-shell/discordSync"
 import { useEffect } from "react"
 import { useAuth } from "@clerk/nextjs"
@@ -41,6 +42,16 @@ export function DashboardEntry({
       ? state.selectedDiscordGuildId
       : undefined
   )
+  const selection = getDashboardGuildSelection({
+    manageableGuilds: directory?.guilds.filter((guild) => guild.verified),
+    routeDiscordGuildId: undefined,
+    storedDiscordGuildId,
+  })
+  const verifiedAt = directory?.guilds.find(
+    (guild) => guild.discordGuildId === selection.activeDiscordGuildId
+  )?.verifiedAt
+  const deadline = verifiedAt === undefined ? undefined : verifiedAt + 300000
+  const expired = useExpired(deadline)
   useEffect(() => {
     if (liveDirectory === undefined) {
       const snapshotAge = initialDirectory
@@ -49,6 +60,7 @@ export function DashboardEntry({
       if (snapshotAge < 0 || snapshotAge >= 15000) return
     }
     if (
+      (deadline !== undefined && deadline <= Date.now()) ||
       (pending && directory?.status !== "ready") ||
       !isLoaded ||
       !userId ||
@@ -58,14 +70,11 @@ export function DashboardEntry({
     )
       return
     if (directory.status === "ready" || directory.status === "missingDiscord") {
-      const selection = getDashboardGuildSelection({
-        manageableGuilds: directory.guilds.filter((guild) => guild.verified),
-        routeDiscordGuildId: undefined,
-        storedDiscordGuildId,
-      })
       router.replace(selection.safeDashboardPath)
     }
   }, [
+    deadline,
+    selection.safeDashboardPath,
     pending,
     directory,
     liveDirectory,
@@ -74,7 +83,6 @@ export function DashboardEntry({
     isLoaded,
     isLoading,
     router,
-    storedDiscordGuildId,
     userId,
   ])
   const displayGuild =
@@ -84,7 +92,9 @@ export function DashboardEntry({
         )
       : undefined
   const unavailable =
-    directory?.status === "unavailable" || directory?.status === "expired"
+    expired ||
+    directory?.status === "unavailable" ||
+    directory?.status === "expired"
   if (
     unavailable &&
     !pending &&
@@ -98,7 +108,7 @@ export function DashboardEntry({
     return (
       <div className="mx-auto w-full max-w-7xl space-y-2 px-4 py-6 md:px-6">
         <p role="alert" className="text-sm text-muted-foreground">
-          {directory.status === "expired"
+          {expired || directory?.status === "expired"
             ? "Discord verification expired."
             : "Cleo couldn’t verify Discord access right now."}
         </p>
