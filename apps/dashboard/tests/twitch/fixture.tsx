@@ -74,9 +74,10 @@ if (locked || expiry || failure === "entitlement")
     name: "Subscriber reminders",
     locked,
   })
-let refreshing = false
+let refreshing = new URLSearchParams(location.search).has("refreshing")
+const legacy = new URLSearchParams(location.search).has("legacy")
 let health = {
-  clerkUserId: "fixture-clerk",
+  ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   activated: true,
   botReady: true,
   botValidUntil: Date.now() + (staleHealth ? 5000 : 90000),
@@ -86,7 +87,7 @@ let health = {
 }
 const settings = { configs: [], subscriptions: [] }
 const connection = {
-  clerkUserId: "fixture-clerk",
+  ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   providerAccountId: "222",
   displayName: "Example broadcaster",
   username: "example",
@@ -126,6 +127,8 @@ client.watchQuery = (...[reference, args]) => ({
       case "twitchTimers:list":
         return view
       case "twitchChat:status":
+        if (legacy && Object.keys(args ?? {}).length)
+          throw new Error("Legacy status takes no arguments")
         return refreshing ? undefined : health
       case "queries/dashboard/discord/guilds/manageable:list":
         return staleGuild ? [] : guilds
@@ -135,7 +138,11 @@ client.watchQuery = (...[reference, args]) => ({
           status: "ready",
           guilds: staleGuild
             ? []
-            : guilds.map((guild) => ({ ...guild, verified: true })),
+            : guilds.map((guild) => ({
+                ...guild,
+                verified: true,
+                verifiedAt: connection.syncedAt,
+              })),
         }
       case "queries/dashboard/twitch/connection:get":
         return refreshing ? undefined : connection
@@ -296,7 +303,8 @@ window.addEventListener("timer-fixture", (event) => {
       })),
     }
   if ("refreshing" in detail) refreshing = detail.refreshing === true
-  if ("chatRevoked" in detail) health = { ...health, chat: "revoked" }
+  if ("chatRevoked" in detail && detail.chatRevoked === true)
+    health = { ...health, chat: "revoked" }
   if ("revoked" in detail && detail.revoked === true)
     health = { ...health, authorization: "stale" }
   if ("restore" in detail && detail.restore === true)

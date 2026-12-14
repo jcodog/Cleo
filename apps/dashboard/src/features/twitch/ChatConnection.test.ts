@@ -81,9 +81,9 @@ test("chat status separates authoritative subscription and bot readiness from OA
     },
   })
   const { ChatConnection } = await import("./ChatConnection")
-  const render = () => {
+  const render = (refreshing = false) => {
     index = 0
-    return ChatConnection({ status, refreshing: false })
+    return ChatConnection({ status, refreshing })
   }
   assert.match(text(render()), /Loading chatbot status/)
   status = {
@@ -139,6 +139,14 @@ test("chat status separates authoritative subscription and bot readiness from OA
   outcome = "https://id.twitch.tv/oauth2/authorize?state=server-state"
   const consent = nodes(render()).find(
     (node) => node.props.onClick && text(node).includes("Authorize chatbot")
+  )
+  const refreshing = render(true)
+  assert.match(text(refreshing), /Refreshing chatbot status/)
+  assert.deepEqual(
+    nodes(refreshing)
+      .filter((node) => node.props.onClick)
+      .map((node) => node.props.disabled),
+    [true, true]
   )
   assert.equal(consent?.props.disabled, false)
   await consent?.props.onClick?.()

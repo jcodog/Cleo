@@ -48,10 +48,39 @@ type Connection = NonNullable<
   FunctionReturnType<typeof api.queries.dashboard.twitch.connection.get>
 >
 type Chat = FunctionReturnType<typeof api.twitchChat.status>
-type Snapshot =
-  | { scope: string; connection: Connection; chat?: Chat; until: number }
-  | undefined
-const lastConfirmed = createStore<Snapshot>(() => undefined)
+type Snapshot = {
+  scope: string
+  connection: Connection
+  connectionUntil: number
+  chat?: Chat
+  chatUntil?: number
+}
+const storageKey = "cleo:twitch-display:v1"
+const displayLifetime = 90000
+const lastConfirmed = createStore<Snapshot | undefined>(() => {
+  try {
+    const stored = sessionStorage.getItem(storageKey)
+    if (!stored) return
+    const snapshot: Snapshot = JSON.parse(stored)
+    const remaining = snapshot.connectionUntil - Date.now()
+    if (
+      remaining > 0 &&
+      remaining <= displayLifetime &&
+      snapshot.connection?.hasBootstrapPermission
+    )
+      return snapshot
+  } catch {
+    // Session storage is optional.
+  }
+})
+lastConfirmed.subscribe((snapshot) => {
+  try {
+    if (snapshot) sessionStorage.setItem(storageKey, JSON.stringify(snapshot))
+    else sessionStorage.removeItem(storageKey)
+  } catch {
+    // Keep the in-memory display when storage is blocked.
+  }
+})
 
 export function TwitchWorkspace({
   view = "overview",
@@ -80,7 +109,7 @@ export function TwitchWorkspace({
   )
   const matching =
     live &&
-    live.clerkUserId === user?.id &&
+    (live.clerkUserId === undefined || live.clerkUserId === user?.id) &&
     live.providerAccountId === broadcasterId
       ? live
       : null
@@ -91,45 +120,56 @@ export function TwitchWorkspace({
   )
   const chat = useQuery(
     api.twitchChat.status,
-    view === "overview" && canConfigure && broadcasterId
-      ? { broadcasterId }
-      : "skip"
+    view === "overview" && canConfigure && broadcasterId ? {} : "skip"
   )
   const currentChat =
-    canConfigure && chat?.clerkUserId === user?.id ? chat : undefined
+    canConfigure &&
+    chat &&
+    (chat.clerkUserId === undefined || chat.clerkUserId === user?.id)
+      ? chat
+      : undefined
   const snapshot = useSyncExternalStore(
     lastConfirmed.subscribe,
     lastConfirmed.getState,
-    lastConfirmed.getInitialState
+    () => undefined
   )
-  const expired = useExpired(snapshot?.until)
+  const expired = useExpired(snapshot?.connectionUntil)
+  const chatExpired = useExpired(snapshot?.chatUntil)
   const cached =
     scope && snapshot?.scope === scope && !expired ? snapshot : undefined
   const refreshing = live === undefined || !isAuthenticated
   const matchingConnection = refreshing ? cached?.connection : matching
   const displayChat =
-    currentChat ?? (refreshing || canConfigure ? cached?.chat : undefined)
+    currentChat ??
+    (!chatExpired && cached?.chatUntil && (refreshing || canConfigure) && !chat
+      ? cached.chat
+      : undefined)
   useEffect(() => {
+    if (!isLoaded) return
     if (!scope || (!refreshing && !canConfigure)) {
       lastConfirmed.setState(undefined, true)
     } else if (matching && canConfigure) {
       lastConfirmed.setState((previous) => {
         const now = Date.now()
         const prior =
-          previous?.scope === scope && previous.until > now
+          !chat &&
+          previous?.scope === scope &&
+          previous.chatUntil &&
+          previous.chatUntil > now
             ? previous
             : undefined
         return {
           scope,
           connection: matching,
           chat: currentChat ?? prior?.chat,
-          until: currentChat || !prior ? now + 90000 : prior.until,
+          connectionUntil: now + displayLifetime,
+          chatUntil: currentChat ? now + displayLifetime : prior?.chatUntil,
         }
       }, true)
     } else if (lastConfirmed.getState()?.scope !== scope) {
       lastConfirmed.setState(undefined, true)
     }
-  }, [scope, refreshing, canConfigure, matching, currentChat])
+  }, [isLoaded, scope, refreshing, canConfigure, matching, chat, currentChat])
   const sync = useAction(api.actions.dashboard.account.syncLinkedAccounts.sync)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

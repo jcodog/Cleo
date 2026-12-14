@@ -24,14 +24,31 @@ const accountFields = {
 async function chatState(
   ctx: QueryCtx | MutationCtx,
   userId: Id<"users">,
-  broadcasterId?: string
+  dashboard?: { broadcasterId?: string }
 ) {
   const membership = await ctx.db
     .query("twitchEventConsumers")
     .withIndex("by_consumer", (q) => q.eq("consumer", `chat:${userId}`))
     .first()
   const row = membership ? await ctx.db.get(membership.subscription) : null
-  if (broadcasterId && row?.broadcasterId !== broadcasterId)
+  if (dashboard && row) {
+    // Older clients send no broadcaster ID. Verify ownership from the current link.
+    const linked = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_user_provider", (q) =>
+        q.eq("userId", userId).eq("provider", "twitch")
+      )
+      .take(2)
+    if (
+      linked.length !== 1 ||
+      linked[0]?.providerAccountId !== row.broadcasterId
+    )
+      return "notConnected" as const
+  }
+  if (
+    dashboard?.broadcasterId &&
+    row?.broadcasterId !== dashboard.broadcasterId
+  )
     return "notConnected" as const
   return row && chatRevoked(row)
     ? "revoked"
@@ -366,7 +383,7 @@ export const status = query({
       botValidUntil: runtime ? runtime.updatedAt + 90000 : 0,
       clerkUserId: user.clerkUserId,
       lastVerifiedAt: diagnostic?.lastVerifiedAt,
-      chat: await chatState(ctx, user._id, args.broadcasterId),
+      chat: await chatState(ctx, user._id, args),
       authorization: diagnostic?.authorization ?? "unverified",
       checkedAt: diagnostic?.checkedAt,
     }

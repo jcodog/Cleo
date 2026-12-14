@@ -394,6 +394,60 @@ test("Twitch retains confirmed display only across refresh and navigation", asyn
   await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 
+test("legacy Twitch results survive hard reload while controls wait for live evidence", async ({
+  page,
+}) => {
+  await page.goto("/twitch?legacy")
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.evaluate(() =>
+    history.replaceState(null, "", "/twitch?legacy&refreshing")
+  )
+  await page.reload()
+  await expect(page.getByText("Refreshing Twitch connection…")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  for (const name of [
+    "Manage account",
+    "Reconnect Twitch",
+    "Sync connection",
+    "Retry chat connection",
+  ])
+    await expect(page.getByRole("button", { name, exact: true })).toBeDisabled()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", {
+        detail: { refreshing: false, chatRevoked: false },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toBeEnabled()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+})
+
+test("alerts refreshes the connection without renewing old chat evidence", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/twitch")
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.clock.fastForward(60000)
+  await page.getByRole("link", { name: "Chat alerts", exact: true }).click()
+  await expect(
+    page.getByRole("heading", { name: "Chat alerts", level: 1 })
+  ).toBeVisible()
+  await page.clock.fastForward(31000)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: true } })
+    )
+  )
+  await page.getByRole("link", { name: "Overview", exact: true }).click()
+  await expect(page.getByText("Linked account synchronized")).toBeVisible()
+  await expect(page.getByText("Loading chatbot status...")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toHaveCount(0)
+})
+
 test("health expires without another query and live lifecycle labels preserve message-zero rotation", async ({
   page,
 }) => {

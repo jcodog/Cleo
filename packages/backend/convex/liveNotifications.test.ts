@@ -119,6 +119,19 @@ test("chat verification requires provider confirmation and transport failures re
     attempt: 0,
   })
   assert.equal((await owner.query(api.twitchChat.status, {})).chat, "ready")
+  assert.equal(
+    (
+      await owner.query(api.twitchChat.status, {
+        broadcasterId: row.broadcasterId,
+      })
+    ).chat,
+    "ready"
+  )
+  assert.equal(
+    (await owner.query(api.twitchChat.status, { broadcasterId: "different" }))
+      .chat,
+    "notConnected"
+  )
   await f.t.action(api.twitchEventSubActions.webhookState, {
     secret: "test-runtime-secret",
     subscriptionId: row.subscriptionId!,

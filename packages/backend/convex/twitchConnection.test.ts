@@ -92,6 +92,38 @@ test("Twitch connection projects only public Clerk-verified metadata and bootstr
     },
   })
   assert.equal((await user.query(connection, {})).hasBootstrapPermission, false)
+  const verify = async (broadcasterId: string) => {
+    const { evidence } = await t.query(internal.twitchChat.context, { userId })
+    await t.mutation(internal.twitchChat.save, {
+      userId,
+      evidence,
+      authorization: "ready",
+      broadcasterId,
+    })
+    assert.ok((await user.query(api.twitchChat.status, {})).lastVerifiedAt)
+  }
+  const assertCleared = async () => {
+    const row = await t.run((ctx) =>
+      ctx.db.query("twitchChatConnections").unique()
+    )
+    assert.equal(row?.authorization, "needsLink")
+    assert.equal(row?.verifiedAccountId, undefined)
+    assert.equal(row?.lastVerifiedAt, undefined)
+  }
+  await t.mutation(sync, { data })
+  await verify("222")
+  await t.mutation(sync, {
+    data: {
+      ...data,
+      external_accounts: [
+        { ...data.external_accounts[0], provider_user_id: "333" },
+      ],
+    },
+  })
+  await assertCleared()
+  await verify("333")
+  await t.mutation(sync, { data: { ...data, external_accounts: [] } })
+  await assertCleared()
   await t.run(async (ctx) => {
     await ctx.db.patch(userId, { status: "disabled" })
   })
