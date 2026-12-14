@@ -8,8 +8,7 @@ type Props = {
   children?: React.ReactNode
   label?: string
   href?: string
-  stateLabel?: string
-  enabled?: boolean
+  state?: string
 }
 function elements(node: React.ReactNode): React.ReactElement<Props>[] {
   if (!React.isValidElement<Props>(node)) return []
@@ -65,9 +64,9 @@ test("Overview renders live readiness, failure and loading with the dedicated na
     elements(OverviewSection({ overview, isBotLeft: false })).find(
       (node) => node.props.label === "Live notifications"
     )!
-  assert.equal(entry().props.stateLabel, "Loading")
+  assert.equal(entry().props.state, "Loading")
   error = true
-  assert.equal(entry().props.stateLabel, "Provider unavailable")
+  assert.equal(entry().props.state, "Provider unavailable")
   error = false
   view = {
     ownerKey: "owner",
@@ -88,8 +87,7 @@ test("Overview renders live readiness, failure and loading with the dedicated na
     discordStatus: "ready",
     subscriptionStatus: "ready",
   }
-  assert.equal(entry().props.stateLabel, "Ready")
-  assert.equal(entry().props.enabled, true)
+  assert.equal(entry().props.state, "Ready")
   assert.equal(
     entry().props.href,
     `/dashboard/${overview.discordGuildId}/live-notifications`
@@ -98,6 +96,7 @@ test("Overview renders live readiness, failure and loading with the dedicated na
     entry().type as (props: Props) => React.ReactElement<Props>
   )(entry().props)
   assert.equal(rendered.props.href, entry().props.href)
+  assert.ok(elements(rendered).some((node) => node.props.children === "Ready"))
   view = { ...view, subscriptionStatus: "providerUnavailable" }
-  assert.equal(entry().props.enabled, false)
+  assert.equal(entry().props.state, "Provider unavailable")
 })

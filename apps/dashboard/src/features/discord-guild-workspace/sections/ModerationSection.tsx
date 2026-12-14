@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
+import Link from "next/link"
 import { IconShield } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import { Badge } from "@workspace/ui/components/badge"
@@ -61,6 +62,16 @@ export function ModerationSection({
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
+  const unsaved =
+    saveState !== "success" &&
+    modLogChannelId !== (overview.guildConfig?.modLogChannelId ?? "")
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [unsaved])
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
@@ -87,7 +98,7 @@ export function ModerationSection({
   }
 
   return (
-    <div className="flex max-w-5xl flex-col gap-10">
+    <div className="flex max-w-3xl flex-col gap-10">
       <form className="max-w-2xl" onSubmit={handleSubmit}>
         <section
           className="min-w-0 space-y-5"
@@ -95,13 +106,13 @@ export function ModerationSection({
         >
           <header className="space-y-2">
             <h2
-              className="font-heading text-base font-medium"
+              className="font-heading text-xl font-medium"
               id="moderation-heading"
             >
-              Moderation
+              Log settings
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Configure stored moderation settings and log channels.
+              You can save a log destination while moderation is off.
             </p>
           </header>
           <div className="flex flex-col gap-5">
@@ -131,7 +142,7 @@ export function ModerationSection({
             </FieldGroup>
 
             <DiscordChannelSelect
-              description="Ban and kick outcomes are sent to this channel."
+              description="Choose where Cleo should record ban and kick results."
               disabled={isBotLeft || saveState === "saving"}
               label="Moderation log destination"
               onChange={(value) => {
@@ -143,6 +154,11 @@ export function ModerationSection({
               value={modLogChannelId}
             />
 
+            {unsaved && saveState === "idle" && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Save your destination before leaving this page.
+              </p>
+            )}
             <SaveStatus state={saveState} errorMessage={errorMessage} />
 
             <div>
@@ -150,14 +166,17 @@ export function ModerationSection({
                 disabled={isBotLeft || saveState === "saving"}
                 type="submit"
               >
-                {saveState === "saving" ? "Saving…" : "Save Moderation"}
+                {saveState === "saving" ? "Saving…" : "Save moderation"}
               </Button>
             </div>
           </div>
         </section>
       </form>
 
-      <RecentModerationActions result={moderationActionsResult} />
+      <RecentModerationActions
+        discordGuildId={overview.discordGuildId}
+        result={moderationActionsResult}
+      />
       {isBotLeft ? null : (
         <PolicyEditor platform="discord" scopeId={overview.discordGuildId} />
       )}
@@ -168,7 +187,9 @@ export function ModerationSection({
 /** Keep forbidden, missing, loading and empty moderation history distinct from stored actions. */
 function RecentModerationActions({
   result,
+  discordGuildId,
 }: {
+  discordGuildId: string
   result:
     | {
         status: "ready"
@@ -184,27 +205,31 @@ function RecentModerationActions({
       className="min-w-0 space-y-5"
       aria-labelledby="recent-moderation-actions-heading"
     >
-      <header className="space-y-2">
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <h2
-          className="font-heading text-base font-medium"
+          className="font-heading text-xl font-medium"
           id="recent-moderation-actions-heading"
         >
-          Recent Moderation Actions
+          Recent actions
         </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Stored ban and kick outcomes from the Discord bot runtime.
-        </p>
+        <Link
+          prefetch={false}
+          href={`/dashboard/${discordGuildId}/logs`}
+          className="text-sm text-primary hover:underline"
+        >
+          Server logs
+        </Link>
       </header>
       <div className="space-y-5">
         {result?.status === "notFound" ? (
           <ModerationActionsEmpty
             description="This Discord server has not been synced to Cleo yet."
-            title="Server Not Found"
+            title="Server not found"
           />
         ) : result?.status === "forbidden" ? (
           <ModerationActionsEmpty
             description="Your signed-in Discord identity does not have verified management access for these moderation records."
-            title="Access Not Available"
+            title="Access not available"
           />
         ) : result === undefined ? (
           <ModerationActionsSkeleton />
@@ -219,17 +244,8 @@ function RecentModerationActions({
             ))}
           </div>
         ) : (
-          <Empty className="min-h-40 rounded-none px-0">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <IconShield aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle>No Moderation Actions</EmptyTitle>
-              <EmptyDescription>
-                Ban and kick command outcomes will appear here after moderators
-                use them in Discord.
-              </EmptyDescription>
-            </EmptyHeader>
+          <Empty className="items-start rounded-none border-t px-0 py-4">
+            <EmptyDescription>No moderation actions recorded.</EmptyDescription>
           </Empty>
         )}
       </div>
@@ -269,10 +285,11 @@ function ModerationActionRow({
       <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-sm font-medium">
-            {toTitleCase(action.actionType)} {toTitleCase(action.result)}
+            {toTitleCase(action.actionType)}
           </p>
           <p className="mt-1 text-xs break-all text-muted-foreground">
-            {action.actorDiscordUserId} -&gt; {action.targetDiscordUserId}
+            Actor {action.actorDiscordUserId} · Target{" "}
+            {action.targetDiscordUserId}
           </p>
           {action.reason ? (
             <p className="mt-2 text-sm text-muted-foreground">
@@ -280,12 +297,14 @@ function ModerationActionRow({
             </p>
           ) : null}
         </div>
-        <div className="flex shrink-0 flex-wrap justify-start gap-2 sm:justify-end">
+        <div className="flex min-w-0 flex-wrap justify-start gap-2 sm:justify-end">
           <Badge variant={getResultBadgeVariant(action.result)}>
             {toTitleCase(action.result)}
           </Badge>
           {action.failureCode ? (
-            <Badge variant="outline">{toTitleCase(action.failureCode)}</Badge>
+            <Badge className="h-auto whitespace-normal" variant="outline">
+              {action.failureCode}
+            </Badge>
           ) : null}
         </div>
       </div>

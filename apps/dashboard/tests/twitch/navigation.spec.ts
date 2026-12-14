@@ -493,3 +493,74 @@ test("the server selector opens the directory from a guild", async ({
   await page.getByRole("menuitem", { name: "View all servers" }).click()
   await expect(page).toHaveURL(/\/dashboard\/servers$/)
 })
+
+test("server tools keep rollout, audit access and bot departure distinct", async ({
+  page,
+}) => {
+  const server = "/dashboard/333333333333333333"
+  const query = "?community&navigation&workspaceGate&overview="
+  await page.goto(server + query + "ready&auditDenied")
+  await expect(
+    page.getByText("Dashboard changes are unavailable.")
+  ).toBeVisible()
+  await expect(page.getByText("Locked", { exact: true })).toBeVisible()
+  await page.goto(server + "/moderation" + query + "ready")
+  await expect(
+    page.getByRole("switch", { name: "Moderation", exact: true })
+  ).toBeDisabled()
+  await expect(
+    page.getByRole("button", { name: "Save moderation" })
+  ).toBeEnabled()
+  await page.getByRole("link", { name: "Server logs" }).click()
+  await expect(
+    page.getByRole("button", { name: "Sync audit log" })
+  ).toBeEnabled()
+  await page.goto(server + "/logs" + query + "botLeft")
+  await expect(
+    page.getByRole("button", { name: "Sync audit log" })
+  ).toBeDisabled()
+  await expect(
+    page.getByRole("button", { name: "Save logging" })
+  ).toBeDisabled()
+})
+
+test("creator entry opens timers without a server choice and explains the edited rule", async ({
+  page,
+}) => {
+  await page.goto("/twitch?community&navigation")
+  await expect(
+    page.getByRole("heading", { name: "Example broadcaster" })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: "Staff", exact: true })
+  ).toHaveCount(0)
+  await page.getByRole("link", { name: /Configure chatbot timers/ }).click()
+  await expect(page).toHaveURL(/\/twitch\/timers$/)
+  await page.getByRole("button", { name: /Community links/ }).click()
+  await page.getByLabel("Interval in minutes").fill("25")
+  await page.getByLabel("Minimum chat messages").fill("1")
+  await expect(
+    page.getByText("While live, wait at least 25 minutes and 1 chat message.")
+  ).toBeVisible()
+})
+
+test("mobile menu restores focus and the directory searches Discord IDs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto("/dashboard/servers?community&navigation")
+  const trigger = page.getByRole("button", { name: "Toggle Sidebar" })
+  await trigger.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(trigger).toBeFocused()
+  const search = page.getByRole("searchbox", { name: "Find a server" })
+  await search.fill("444444444444444444")
+  await expect(page.getByRole("link", { name: /Second server/ })).toBeVisible()
+  await expect(page.getByRole("link", { name: /Cleo community/ })).toHaveCount(
+    0
+  )
+  await search.fill("missing")
+  await expect(page.getByText("No matching servers")).toBeVisible()
+})

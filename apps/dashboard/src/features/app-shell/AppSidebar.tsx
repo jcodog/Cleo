@@ -1,6 +1,8 @@
+"use client"
 import { LinkedRolesDialog } from "@/features/community/LinkedRolesDialog"
 import {
   Sidebar,
+  useSidebar,
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
@@ -29,14 +31,20 @@ export function AppSidebar({
   showPlatformSelector = true,
   showLinkedRoles = true,
 }: AppSidebarProps) {
+  const { setOpenMobile } = useSidebar()
+  const closeMenu = () => setOpenMobile(false)
   return (
-    <Sidebar collapsible="icon" variant="inset" className="select-none">
-      <SidebarHeader className="gap-3 p-3 group-data-[collapsible=icon]:p-2">
+    <Sidebar
+      variant={showPlatformSelector ? "sidebar" : "inset"}
+      collapsible="icon"
+      className="select-none"
+    >
+      <SidebarHeader className="gap-2 p-3 group-data-[collapsible=icon]:p-2">
         <div className="flex items-center gap-2 rounded-lg px-1 py-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0">
           <div className="relative size-8 overflow-hidden rounded-full bg-primary/10">
             <Image
               src="/favicon-32x32.png"
-              alt="CleoAI Logo"
+              alt=""
               fill
               sizes="32px"
               className="object-cover"
@@ -45,7 +53,7 @@ export function AppSidebar({
           </div>
 
           <div className="min-w-0 group-data-[collapsible=icon]:hidden">
-            <p className="truncate text-sm font-semibold">CleoAI</p>
+            <p className="truncate font-heading text-xl font-semibold">Cleo</p>
           </div>
         </div>
 
@@ -53,20 +61,23 @@ export function AppSidebar({
         {showDiscordGuildSelect ? <DiscordGuildSelect /> : null}
       </SidebarHeader>
 
-      <SidebarSeparator />
+      <SidebarSeparator className="mx-0" />
 
-      <SidebarContent className="pt-2">
-        <AppSidebarNav navSections={navSections} />
+      <SidebarContent className="overscroll-contain">
+        <AppSidebarNav onNavigate={closeMenu} navSections={navSections} />
       </SidebarContent>
 
       {showLinkedRoles || footerNavSections.length > 0 ? (
         <SidebarFooter>
           {showLinkedRoles ? <LinkedRolesDialog /> : null}
-          <AppSidebarNav navSections={footerNavSections} />
+          <AppSidebarNav
+            onNavigate={closeMenu}
+            navSections={footerNavSections}
+          />
         </SidebarFooter>
       ) : null}
 
-      <SidebarRail />
+      <SidebarRail className="group-data-[side=left]:right-0 ltr:translate-x-0 rtl:translate-x-0" />
     </Sidebar>
   )
 }

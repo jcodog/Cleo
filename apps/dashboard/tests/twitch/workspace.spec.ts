@@ -444,7 +444,7 @@ test("alerts refreshes the connection without renewing old chat evidence", async
   )
   await page.getByRole("link", { name: "Overview", exact: true }).click()
   await expect(page.getByText("Linked account synchronized")).toBeVisible()
-  await expect(page.getByText("Loading chatbot status...")).toBeVisible()
+  await expect(page.getByText("Loading chatbot status…")).toBeVisible()
   await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 

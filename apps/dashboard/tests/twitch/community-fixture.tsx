@@ -18,6 +18,8 @@ import { LinkedRoleTesting } from "../../src/features/staff/LinkedRoleTesting"
 import { DashboardDiscordHydrator } from "../../src/features/app-shell/DashboardDiscordHydrator"
 import { DashboardShellClient } from "../../src/features/app-shell/DashboardShellClient"
 import { DiscordGuildWorkspacePageShell } from "../../src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell"
+import { ChatTimers } from "../../src/features/twitch/ChatTimers"
+import { TwitchWorkspace } from "../../src/features/twitch/TwitchWorkspace"
 import { DashboardEntry } from "../../src/features/dashboard/DashboardEntry"
 import { SessionRecovery } from "../../src/features/auth/SessionRecovery"
 import { useAppShellStore } from "../../src/components/stores/app-shell-store"
@@ -122,6 +124,19 @@ let purchaseView = {
     : [],
 }
 export function communityQuery(path: string, args?: unknown) {
+  if (path === "queries/dashboard/discord/guilds/auditEvents:list")
+    return params.has("auditDenied")
+      ? { status: "forbidden" }
+      : { status: "ready", events: [], syncState: null }
+  if (path === "queries/dashboard/discord/guilds/systemLogs:list")
+    return { status: "ready", logs: [] }
+  if (path === "queries/dashboard/discord/guilds/support:get")
+    return { status: "ready", config: null }
+  if (path === "queries/dashboard/discord/guilds/moderationActions:list")
+    return { status: "ready", actions: [] }
+  if (path === "moderationPolicies:get")
+    return { status: "unavailable", message: "No policy configured." }
+  if (path === "liveNotifications:projection") return undefined
   if (path === "queries/dashboard/discord/guilds/overview:get") {
     const guildId =
       args && typeof args === "object" && "discordGuildId" in args
@@ -137,6 +152,8 @@ export function communityQuery(path: string, args?: unknown) {
           overview: {
             discordGuildId: guild.discordGuildId,
             name: guild.name,
+            iconUrl: "iconUrl" in guild ? guild.iconUrl : undefined,
+            botJoinedAt: verifiedAt,
             membership: {
               managementVerifiedAt: params.has("olderEvidence")
                 ? verifiedAt - 60000
@@ -325,6 +342,12 @@ export async function communityWrite(
       intervalCount: 1,
     }
   calls.push({ path, args })
+  if (path === "actions/dashboard/discord/guilds/configOptions:get")
+    return {
+      status: "ready",
+      channels: [{ id: "555555555555555555", type: "text", name: "mod-log" }],
+      roles: [],
+    }
   if (path === "billingCatalogueActions:change") {
     notify()
     if (params.has("uncertainCatalogue")) {
@@ -577,7 +600,11 @@ function NavigationFixture() {
     >
       <div className="w-full min-w-0">
         <DashboardDiscordHydrator>
-          {pathname === "/dashboard" ? (
+          {pathname === "/twitch" ? (
+            <TwitchWorkspace />
+          ) : pathname === "/twitch/timers" ? (
+            <ChatTimers />
+          ) : pathname === "/dashboard" ? (
             <DashboardEntry />
           ) : pathname === "/dashboard/servers" ? (
             <DiscordDashboardPageShell />
@@ -604,7 +631,15 @@ function NavigationFixture() {
           ) : params.has("workspaceGate") ? (
             <DiscordGuildWorkspacePageShell
               discordGuildId={guildId ?? ""}
-              section={pathname.endsWith("/settings") ? "settings" : undefined}
+              section={
+                pathname.endsWith("/settings")
+                  ? "settings"
+                  : pathname.endsWith("/moderation")
+                    ? "moderation"
+                    : pathname.endsWith("/logs")
+                      ? "logs"
+                      : undefined
+              }
             />
           ) : pathname.endsWith("/premium") ? (
             <div className="mx-auto w-full max-w-4xl">

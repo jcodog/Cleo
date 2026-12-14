@@ -260,11 +260,12 @@ function WorkspaceReadyView({
   const pageTitle = DISCORD_GUILD_SECTION_TITLES[section]
 
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
+    <main className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8">
       <WorkspaceHeader
         isBotLeft={isBotLeft}
         overview={overview}
         title={pageTitle}
+        guildFirst={section !== "moderation" && section !== "logs"}
       />
 
       {isBotLeft ? (
@@ -292,7 +293,9 @@ function WorkspaceHeader({
   isBotLeft,
   overview,
   title,
+  guildFirst,
 }: {
+  guildFirst: boolean
   isBotLeft: boolean
   overview: GuildOverview
   title: string
@@ -302,10 +305,12 @@ function WorkspaceHeader({
       <div className="flex min-w-0 items-center gap-3">
         <GuildIcon iconUrl={overview.iconUrl} name={overview.name} />
         <div className="min-w-0">
-          <h1 className="truncate font-heading text-2xl font-medium">
-            {overview.name}
+          <h1 className="font-heading text-3xl font-semibold">
+            {guildFirst ? overview.name : title}
           </h1>
-          <p className="truncate text-sm text-muted-foreground">{title}</p>
+          <p className="text-sm text-muted-foreground">
+            {guildFirst ? title : overview.name}
+          </p>
         </div>
       </div>
       <BotStatusBadge isBotLeft={isBotLeft} overview={overview} />

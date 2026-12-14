@@ -1,7 +1,7 @@
 "use client"
 
 import { useAuth, useClerk, useReverification, useUser } from "@clerk/nextjs"
-import { IconBrandTwitch } from "@tabler/icons-react"
+import { IconBrandTwitch, IconChevronRight } from "@tabler/icons-react"
 import { useAction, useConvexAuth, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { createStore } from "zustand/vanilla"
@@ -19,7 +19,6 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@workspace/ui/components/avatar"
-import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { Spinner } from "@workspace/ui/components/spinner"
@@ -214,7 +213,10 @@ export function TwitchWorkspace({
     }
   }
   return (
-    <section aria-label="Twitch connection" className="flex flex-col gap-6">
+    <section
+      aria-label="Twitch connection"
+      className="flex min-w-0 flex-col gap-6 wrap-anywhere"
+    >
       {(refreshing || busy) && (
         <p role="status" className="text-sm text-muted-foreground">
           Refreshing Twitch connection…
@@ -231,8 +233,8 @@ export function TwitchWorkspace({
       )}
       {view === "overview" && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-6">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4 border-b pb-5">
+            <div className="flex min-w-0 items-center gap-4">
               <Avatar size="lg">
                 <AvatarImage
                   src={
@@ -240,117 +242,108 @@ export function TwitchWorkspace({
                       ? matchingConnection?.avatarUrl
                       : undefined
                   }
-                  alt="Twitch avatar"
+                  alt=""
                 />
                 <AvatarFallback>
                   <IconBrandTwitch aria-hidden="true" />
                 </AvatarFallback>
               </Avatar>
               <div className="flex flex-col gap-1">
-                <h2 className="font-heading text-lg font-medium">
+                <h1 className="font-heading text-3xl font-semibold">
                   {state !== "notConnected"
                     ? (matchingConnection?.displayName ??
                       matchingConnection?.username ??
                       "Twitch account")
                     : "Connect your Twitch channel"}
-                </h2>
+                </h1>
                 <p className="text-sm text-muted-foreground">
-                  Link your broadcaster account to give Cleo permission to join
-                  your chat.
+                  {synced
+                    ? "Twitch broadcaster"
+                    : "Link your broadcaster account so Cleo can join your chat."}
                 </p>
               </div>
             </div>
-            <Badge variant={synced ? "secondary" : "outline"}>
+            <span className="text-sm text-muted-foreground">
               {state === "connected" && !synced
                 ? "Sync required"
                 : labels[state]}
-            </Badge>
+            </span>
           </div>
-          <div className="flex flex-col items-start gap-3">
-            {state === "missingPermission" && (
-              <p className="text-sm text-muted-foreground">
-                Reconnect to approve Cleo's chat bot permission.
-              </p>
+          <div className="grid items-start gap-10 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] xl:gap-14">
+            {synced && (
+              <ChatConnection
+                key={scope}
+                status={displayChat}
+                refreshing={!currentChat || busy}
+              />
             )}
-            <div className="flex flex-wrap gap-3">
-              <Button
-                variant="outline"
-                onClick={() => clerk.openUserProfile()}
-                disabled={busy || refreshing}
-              >
-                Manage account
-              </Button>
-              <Button onClick={() => link()} disabled={busy || refreshing}>
-                {busy ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <IconBrandTwitch data-icon="inline-start" />
+            {synced && <ChatTools />}
+            <section className="flex min-w-0 flex-col gap-4 xl:col-start-1">
+              <h2 className="font-heading text-xl font-medium">
+                Account details
+              </h2>
+              <div className="flex flex-col items-start gap-3">
+                {state === "missingPermission" && (
+                  <p className="text-sm text-muted-foreground">
+                    Reconnect to approve Cleo's chat bot permission.
+                  </p>
                 )}
-                {state === "notConnected"
-                  ? "Connect Twitch"
-                  : "Reconnect Twitch"}
-              </Button>
-              {state !== "notConnected" && (
-                <Button
-                  variant="outline"
-                  onClick={synchronize}
-                  disabled={busy || refreshing}
-                >
-                  Sync connection
-                </Button>
-              )}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Manage account opens your Clerk profile. Use Connect or Reconnect
-              here to grant Cleo's Twitch permission, then sync the connection.
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Your Discord sign-in stays the same. Cleo's dedicated bot account
-              handles chat messages.
-            </p>
+                <div className="flex flex-wrap gap-3">
+                  <Button
+                    variant="outline"
+                    onClick={() => clerk.openUserProfile()}
+                    disabled={busy || refreshing}
+                  >
+                    Manage account
+                  </Button>
+                  <Button onClick={() => link()} disabled={busy || refreshing}>
+                    {busy ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <IconBrandTwitch data-icon="inline-start" />
+                    )}
+                    {state === "notConnected"
+                      ? "Connect Twitch"
+                      : "Reconnect Twitch"}
+                  </Button>
+                  {state !== "notConnected" && (
+                    <Button
+                      variant="outline"
+                      onClick={synchronize}
+                      disabled={busy || refreshing}
+                    >
+                      Sync connection
+                    </Button>
+                  )}
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Your Discord sign-in stays the same. Sync after granting
+                  Twitch permissions.
+                </p>
+              </div>
+              <dl className="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">
+                <dt className="text-muted-foreground">Account sync</dt>
+                <dd>
+                  {synced
+                    ? "Linked account synchronized"
+                    : "Account not synced"}
+                </dd>
+                <dt className="text-muted-foreground">
+                  Broadcaster permissions
+                </dt>
+                <dd className="break-words">
+                  {liveAccount?.approvedScopes || "No permissions granted"}
+                </dd>
+                <dt className="text-muted-foreground">Last synchronized</dt>
+                <dd>
+                  {matchingConnection?.syncedAt
+                    ? new Date(matchingConnection.syncedAt).toLocaleString()
+                    : "Not yet synchronized"}
+                </dd>
+              </dl>
+            </section>
+            {!synced && <ChatTools />}
           </div>
-          <dl className="grid gap-3 text-sm sm:grid-cols-[12rem_1fr]">
-            <dt className="text-muted-foreground">Clerk synchronization</dt>
-            <dd>
-              {synced
-                ? "Linked account synchronized"
-                : "Connection needs synchronization"}
-            </dd>
-            <dt className="text-muted-foreground">Broadcaster permissions</dt>
-            <dd className="break-words">
-              {liveAccount?.approvedScopes || "No permissions granted"}
-            </dd>
-            <dt className="text-muted-foreground">Last synchronized</dt>
-            <dd>
-              {matchingConnection?.syncedAt
-                ? new Date(matchingConnection.syncedAt).toLocaleString()
-                : "Not yet synchronized"}
-            </dd>
-          </dl>
-          {synced && (
-            <ChatConnection
-              key={scope}
-              status={displayChat}
-              refreshing={!currentChat || busy}
-            />
-          )}
-          <nav
-            aria-label="Twitch workspace"
-            className="flex flex-wrap gap-6 border-t pt-5 text-sm"
-          >
-            <Link
-              href="/twitch/alerts"
-              className="text-primary underline-offset-4 hover:underline"
-            >
-              Configure chat alerts
-            </Link>
-            <Link
-              href="/twitch/timers"
-              className="text-primary underline-offset-4 hover:underline"
-            >
-              Configure chatbot timers
-            </Link>
-          </nav>
         </>
       )}
       {view === "alerts" && canConfigure && (
@@ -374,5 +367,42 @@ export function TwitchWorkspace({
         </p>
       )}
     </section>
+  )
+}
+
+function ChatTools() {
+  return (
+    <nav
+      aria-label="Twitch workspace"
+      className="min-w-0 text-sm xl:col-start-2 xl:row-start-1"
+    >
+      <h2 className="mb-2 font-heading text-xl font-medium">Chat tools</h2>
+      <Link
+        prefetch={false}
+        href="/twitch/timers"
+        className="flex items-center justify-between gap-3 border-b py-4 hover:text-primary"
+      >
+        <span>
+          <span className="font-medium">Configure chatbot timers</span>
+          <span className="mt-1 block text-muted-foreground">
+            Rotate messages while you’re live.
+          </span>
+        </span>
+        <IconChevronRight aria-hidden className="size-4 shrink-0" />
+      </Link>
+      <Link
+        prefetch={false}
+        href="/twitch/alerts"
+        className="flex items-center justify-between gap-3 border-b py-4 hover:text-primary"
+      >
+        <span>
+          <span className="font-medium">Configure chat alerts</span>
+          <span className="mt-1 block text-muted-foreground">
+            Choose which events Cleo announces.
+          </span>
+        </span>
+        <IconChevronRight aria-hidden className="size-4 shrink-0" />
+      </Link>
+    </nav>
   )
 }

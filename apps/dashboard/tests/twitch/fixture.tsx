@@ -121,7 +121,11 @@ const useFixtureAuth = () => ({
 })
 client.watchQuery = (...[reference, args]) => ({
   localQueryResult: () => {
-    if (communityFixtureMode)
+    if (
+      communityFixtureMode &&
+      !getFunctionName(reference).startsWith("twitch") &&
+      !getFunctionName(reference).startsWith("queries/dashboard/twitch/")
+    )
       return communityQuery(getFunctionName(reference), args)
     switch (getFunctionName(reference)) {
       case "twitchTimers:list":
@@ -162,7 +166,10 @@ client.watchQuery = (...[reference, args]) => ({
   journal: () => undefined,
 })
 client.mutation = async (reference, args) => {
-  if (communityFixtureMode)
+  if (
+    communityFixtureMode &&
+    !getFunctionName(reference).startsWith("twitchTimers:")
+  )
     return communityWrite(getFunctionName(reference), args, () =>
       listeners.forEach((callback) => callback())
     )

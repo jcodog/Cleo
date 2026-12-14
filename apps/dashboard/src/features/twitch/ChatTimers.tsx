@@ -119,7 +119,7 @@ export function ChatTimers() {
     )
   )
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5 wrap-anywhere">
       {!!availableDrafts.length && !editing && (
         <div
           className="flex flex-wrap items-center gap-2 text-sm"
@@ -165,12 +165,12 @@ export function ChatTimers() {
           to create timers.
         </p>
       )}
-      <div className="grid min-w-0 gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
         <nav
           aria-label="Timer groups"
           className={cn(
-            "min-w-0 md:border-r md:pr-5",
-            editing && "hidden md:block"
+            "min-w-0 lg:border-r lg:pr-5",
+            editing && "hidden lg:block"
           )}
         >
           {view.groups.length ? (
@@ -183,7 +183,7 @@ export function ChatTimers() {
                     onClick={() => select(group.id)}
                     className="flex w-full flex-col gap-1 py-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring aria-current:text-primary"
                   >
-                    <span className="font-medium break-words">
+                    <span className="max-w-full font-medium wrap-anywhere">
                       {group.name}
                     </span>
                     <span className="text-muted-foreground">
@@ -212,7 +212,7 @@ export function ChatTimers() {
           <div className="min-w-0">
             <Button
               variant="ghost"
-              className="mb-4 md:hidden"
+              className="mb-4 lg:hidden"
               onClick={() => select(undefined)}
             >
               Back to groups
@@ -237,7 +237,7 @@ export function ChatTimers() {
             />
           </div>
         ) : (
-          <p className="hidden py-4 text-sm text-muted-foreground md:block">
+          <p className="hidden py-4 text-sm text-muted-foreground lg:block">
             Select a group to configure its schedule and messages.
           </p>
         )}
@@ -280,6 +280,13 @@ export function TimerEditor({
   const dirty = JSON.stringify(draft) !== baseline
   const validation = timerConfiguration.safeParse(draft)
   const errors = validation.success ? [] : validation.error.issues
+  const nameInvalid = errors.some((error) => error.path[0] === "name")
+  const intervalInvalid = errors.some(
+    (error) => error.path[0] === "intervalMinutes"
+  )
+  const minimumInvalid = errors.some(
+    (error) => error.path[0] === "minimumMessages"
+  )
   const locked = group?.locked ?? false
   const changed = group && group.revision !== revision
   useEffect(() => {
@@ -365,7 +372,7 @@ export function TimerEditor({
   const runtime = !group?.enabled
     ? "Disabled"
     : locked
-      ? "Premium required"
+      ? "Group locked"
       : !health || !health.botReady || health.botValidUntil <= now
         ? "Worker unavailable"
         : health.authorization !== "ready"
@@ -382,7 +389,7 @@ export function TimerEditor({
                   : "Live, waiting for worker verification"
   return (
     <form
-      className="flex min-w-0 flex-col gap-6"
+      className="@container flex min-w-0 flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault()
         void persist()
@@ -440,171 +447,201 @@ export function TimerEditor({
         </p>
       )}
       <fieldset disabled={!!recoverable} className="contents">
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor={`${prefix}-name`}>Group name</FieldLabel>
-            <Input
-              id={`${prefix}-name`}
-              maxLength={80}
-              value={draft.name}
-              disabled={busy || !!group?.broadcasterChanged}
-              onChange={(event) => patch({ name: event.target.value })}
-              aria-invalid={errors.some((error) => error.path[0] === "name")}
-            />
-          </Field>
-          <Field orientation="horizontal">
-            <FieldLabel htmlFor={`${prefix}-enabled`}>Enable group</FieldLabel>
-            <Switch
-              id={`${prefix}-enabled`}
-              checked={draft.enabled}
-              disabled={busy || (locked && !group?.enabled)}
-              onCheckedChange={(enabled) => patch({ enabled })}
-            />
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor={`${prefix}-interval`}>
-                Interval in minutes
-              </FieldLabel>
+        <div className="grid min-w-0 items-start gap-8 @3xl:grid-cols-2">
+          <FieldGroup className="min-w-0 gap-5">
+            <h3 className="font-heading text-lg font-medium">Schedule</h3>
+            <Field data-invalid={nameInvalid}>
+              <FieldLabel htmlFor={`${prefix}-name`}>Group name</FieldLabel>
               <Input
-                id={`${prefix}-interval`}
-                type="number"
-                min={5}
-                max={120}
-                value={draft.intervalMinutes}
-                disabled={busy}
-                onChange={(event) =>
-                  patch({ intervalMinutes: Number(event.target.value) })
-                }
-                aria-invalid={errors.some(
-                  (error) => error.path[0] === "intervalMinutes"
-                )}
+                name="name"
+                autoComplete="off"
+                id={`${prefix}-name`}
+                maxLength={80}
+                value={draft.name}
+                disabled={busy || !!group?.broadcasterChanged}
+                onChange={(event) => patch({ name: event.target.value })}
+                aria-invalid={nameInvalid}
               />
-              <FieldDescription>
-                5 to 120 minutes, shared by all messages.
-              </FieldDescription>
             </Field>
-            <Field>
-              <FieldLabel htmlFor={`${prefix}-minimum`}>
-                Minimum chat messages
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor={`${prefix}-enabled`}>
+                Enable group
               </FieldLabel>
-              <Input
-                id={`${prefix}-minimum`}
-                type="number"
-                min={1}
-                max={100}
-                value={draft.minimumMessages}
-                disabled={busy}
-                onChange={(event) =>
-                  patch({ minimumMessages: Number(event.target.value) })
-                }
-                aria-invalid={errors.some(
-                  (error) => error.path[0] === "minimumMessages"
-                )}
+              <Switch
+                className="mr-4"
+                id={`${prefix}-enabled`}
+                checked={draft.enabled}
+                disabled={busy || (locked && !group?.enabled)}
+                onCheckedChange={(enabled) => patch({ enabled })}
               />
-              <FieldDescription>
+            </Field>
+            <div className="grid gap-4 @sm:grid-cols-2">
+              <Field data-invalid={intervalInvalid}>
+                <FieldLabel htmlFor={`${prefix}-interval`}>
+                  Interval in minutes
+                </FieldLabel>
+                <Input
+                  name="intervalMinutes"
+                  autoComplete="off"
+                  id={`${prefix}-interval`}
+                  type="number"
+                  min={5}
+                  max={120}
+                  value={draft.intervalMinutes}
+                  disabled={busy}
+                  onChange={(event) =>
+                    patch({ intervalMinutes: Number(event.target.value) })
+                  }
+                  aria-invalid={intervalInvalid}
+                />
+                <FieldDescription>
+                  5 to 120 minutes, shared by all messages.
+                </FieldDescription>
+              </Field>
+              <Field data-invalid={minimumInvalid}>
+                <FieldLabel htmlFor={`${prefix}-minimum`}>
+                  Minimum chat messages
+                </FieldLabel>
+                <Input
+                  name="minimumMessages"
+                  autoComplete="off"
+                  id={`${prefix}-minimum`}
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={draft.minimumMessages}
+                  disabled={busy}
+                  onChange={(event) =>
+                    patch({ minimumMessages: Number(event.target.value) })
+                  }
+                  aria-invalid={minimumInvalid}
+                />
+                <FieldDescription>1 to 100 messages.</FieldDescription>
+              </Field>
+            </div>
+            <div className="flex flex-col gap-2 text-sm">
+              <p aria-live="polite" className="font-medium">
+                {!minimumInvalid && !intervalInvalid && (
+                  <>
+                    While live, wait at least {draft.intervalMinutes} minutes
+                    and {draft.minimumMessages} chat{" "}
+                    {draft.minimumMessages === 1 ? "message" : "messages"}.
+                  </>
+                )}
+              </p>
+              <p className="text-muted-foreground">
                 Messages are counted since this group's last send or stream
                 start. Chat must have been active within the last five minutes.
-              </FieldDescription>
-            </Field>
-          </div>
-        </FieldGroup>
-        <section
-          aria-label="Rotating messages"
-          className="flex flex-col gap-4 border-t pt-5"
-        >
-          <h3 className="font-medium">Messages</h3>
-          <ol className="flex flex-col gap-5">
-            {draft.messages.map((message, index) => (
-              <li key={index} className="flex min-w-0 flex-col gap-2">
-                <Field
-                  data-invalid={errors.some(
-                    (error) =>
-                      error.path[0] === "messages" && error.path[1] === index
-                  )}
-                >
-                  <FieldLabel htmlFor={`${prefix}-message-${index}`}>
-                    Message {index + 1}
-                    {group &&
-                    !dirty &&
-                    index === group.cursor % draft.messages.length
-                      ? " · Next in rotation"
-                      : ""}
-                  </FieldLabel>
-                  <Textarea
-                    id={`${prefix}-message-${index}`}
-                    className="min-h-28"
-                    value={message}
-                    disabled={busy}
-                    aria-invalid={errors.some(
+              </p>
+              <p className="text-muted-foreground">
+                Cleo skips missed intervals.
+              </p>
+            </div>
+          </FieldGroup>
+          <section
+            aria-label="Rotating messages"
+            className="flex min-w-0 flex-col gap-5"
+          >
+            <h3 className="font-heading text-lg font-medium">
+              Message rotation
+            </h3>
+            <ol className="flex flex-col gap-5">
+              {draft.messages.map((message, index) => (
+                <li key={index} className="flex min-w-0 flex-col gap-2">
+                  <Field
+                    data-invalid={errors.some(
                       (error) =>
                         error.path[0] === "messages" && error.path[1] === index
                     )}
-                    onChange={(event) =>
-                      patch({
-                        messages: draft.messages.map((value, i) =>
-                          i === index ? event.target.value : value
-                        ),
-                      })
-                    }
-                  />
-                  <FieldDescription>
-                    {[...message].length} / 500 characters
-                  </FieldDescription>
-                </Field>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Move message ${index + 1} up`}
-                    disabled={busy || index === 0}
-                    onClick={() => move(index, -1)}
                   >
-                    <IconArrowUp data-icon="inline-start" />
-                    Move up
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label={`Move message ${index + 1} down`}
-                    disabled={busy || index === draft.messages.length - 1}
-                    onClick={() => move(index, 1)}
-                  >
-                    <IconArrowDown data-icon="inline-start" />
-                    Move down
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Remove message ${index + 1}`}
-                    disabled={busy || draft.messages.length === 1}
-                    onClick={() =>
-                      patch({
-                        messages: draft.messages.filter((_, i) => i !== index),
-                      })
-                    }
-                  >
-                    <IconTrash data-icon="inline-start" />
-                    Remove
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ol>
-          <Button
-            type="button"
-            variant="outline"
-            className="self-start"
-            disabled={busy || draft.messages.length >= 20}
-            onClick={() => patch({ messages: [...draft.messages, ""] })}
-          >
-            <IconPlus data-icon="inline-start" />
-            Add message
-          </Button>
-        </section>
+                    <FieldLabel htmlFor={`${prefix}-message-${index}`}>
+                      Message {index + 1}
+                      {group &&
+                      !dirty &&
+                      index === group.cursor % draft.messages.length
+                        ? " · Next in rotation"
+                        : ""}
+                    </FieldLabel>
+                    <Textarea
+                      name={`message-${index}`}
+                      autoComplete="off"
+                      id={`${prefix}-message-${index}`}
+                      className="min-h-24"
+                      value={message}
+                      disabled={busy}
+                      aria-invalid={errors.some(
+                        (error) =>
+                          error.path[0] === "messages" &&
+                          error.path[1] === index
+                      )}
+                      onChange={(event) =>
+                        patch({
+                          messages: draft.messages.map((value, i) =>
+                            i === index ? event.target.value : value
+                          ),
+                        })
+                      }
+                    />
+                    <FieldDescription>
+                      {[...message].length} / 500 characters
+                    </FieldDescription>
+                  </Field>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Move message ${index + 1} up`}
+                      disabled={busy || index === 0}
+                      onClick={() => move(index, -1)}
+                    >
+                      <IconArrowUp data-icon="inline-start" />
+                      Move up
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Move message ${index + 1} down`}
+                      disabled={busy || index === draft.messages.length - 1}
+                      onClick={() => move(index, 1)}
+                    >
+                      <IconArrowDown data-icon="inline-start" />
+                      Move down
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Remove message ${index + 1}`}
+                      disabled={busy || draft.messages.length === 1}
+                      onClick={() =>
+                        patch({
+                          messages: draft.messages.filter(
+                            (_, i) => i !== index
+                          ),
+                        })
+                      }
+                    >
+                      <IconTrash data-icon="inline-start" />
+                      Remove
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              disabled={busy || draft.messages.length >= 20}
+              onClick={() => patch({ messages: [...draft.messages, ""] })}
+            >
+              <IconPlus data-icon="inline-start" />
+              Add message
+            </Button>
+          </section>
+        </div>
         {errors.length > 0 && dirty && (
           <p role="alert" className="text-sm text-destructive">
             Use a group name, an interval of 5-120 minutes, a chat threshold of
@@ -625,7 +662,7 @@ export function TimerEditor({
               !!group?.broadcasterChanged
             }
           >
-            {busy ? "Saving..." : "Save group"}
+            {busy ? "Saving…" : "Save group"}
           </Button>
           <Button
             type="button"
