@@ -1,7 +1,5 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { api } from "@workspace/backend/convex/_generated/api.js"
-import { preloadQuery } from "convex/nextjs"
 
 import {
   DiscordGuildWorkspacePageShell,
@@ -41,16 +39,11 @@ export default async function DiscordGuildSectionPage({
     notFound()
   }
 
-  const token = await getConvexAuthToken()
-  const preloadedOverview = await preloadQuery(
-    api.queries.dashboard.discord.guilds.overview.get,
-    { discordGuildId },
-    { token }
-  )
+  await getConvexAuthToken()
 
   return (
     <DiscordGuildWorkspacePageShell
-      preloadedOverview={preloadedOverview}
+      discordGuildId={discordGuildId}
       section={section as DiscordGuildSection}
     />
   )

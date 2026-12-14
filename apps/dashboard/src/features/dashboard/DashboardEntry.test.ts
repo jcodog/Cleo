@@ -16,6 +16,7 @@ test("dashboard entry scopes saved selection and waits for authoritative verific
   )
   let userId = "alice"
   let authenticated = true
+  let pending = false
   const initialValue = {
     clerkUserId: "alice",
     status: "ready",
@@ -46,6 +47,7 @@ test("dashboard entry scopes saved selection and waits for authoritative verific
   t.mock.module("react", {
     exports: {
       ...React,
+      useContext: () => (pending ? "syncing" : "ready"),
       useEffect: (effect: () => void) => effects.push(effect),
     },
   })
@@ -88,6 +90,19 @@ test("dashboard entry scopes saved selection and waits for authoritative verific
     assert.equal(state.selectedDiscordGuildId, "999999999999999999")
   }
   directory = { status: "unavailable", guilds: [], clerkUserId: null }
+  pending = true
+  for (const status of [
+    "unavailable",
+    "expired",
+    "pending",
+    "missingDiscord",
+  ]) {
+    directory.status = status
+    assert.doesNotMatch(renderToStaticMarkup(DashboardEntry()), /role="alert"/)
+    assert.deepEqual(settle(), [])
+  }
+  pending = false
+  directory.status = "unavailable"
   const unavailable = renderToStaticMarkup(DashboardEntry())
   assert.match(unavailable, /couldn’t verify Discord access right now/)
   assert.match(unavailable, /href="\/dashboard\/servers"/)

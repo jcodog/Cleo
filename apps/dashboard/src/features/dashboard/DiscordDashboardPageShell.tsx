@@ -1,4 +1,5 @@
 "use client"
+import { useDiscordSyncPending } from "../app-shell/discordSync"
 
 import { useAuth } from "@clerk/nextjs"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
@@ -57,6 +58,7 @@ export function DiscordDashboardPageShell() {
       `${url.pathname}${url.search}${url.hash}`
     )
   }, [])
+  const pending = useDiscordSyncPending()
   const [search, setSearch] = useState("")
   const { isLoading: isConvexAuthLoading } = useConvexAuth()
   const currentUser = useQuery(api.queries.dashboard.account.currentUser.get)
@@ -86,11 +88,13 @@ export function DiscordDashboardPageShell() {
   )
 
   const isLoading =
+    ((pending || directory?.status === "pending") &&
+      !manageableGuilds?.length) ||
     isConvexAuthLoading ||
     currentUser === undefined ||
     manageableGuilds === undefined
 
-  if (!isConvexAuthLoading && directory?.clerkUserId === null)
+  if (!pending && !isConvexAuthLoading && directory?.clerkUserId === null)
     return (
       <DashboardFrame>
         <p role="alert" className="text-sm text-muted-foreground">
@@ -102,7 +106,9 @@ export function DiscordDashboardPageShell() {
 
   return (
     <DashboardFrame>
-      {directory &&
+      {!pending &&
+      !isLoading &&
+      directory &&
       directory.status !== "ready" &&
       directory.status !== "pending" ? (
         <p role="status" className="text-sm text-muted-foreground">

@@ -77,7 +77,15 @@ test("directory retains only same-account metadata during verification gaps whil
       .clerkUserId,
     null
   )
-  await db.run((ctx) => ctx.db.patch(ids.refreshId, { state: "pending" }))
+  await db.run((ctx) => ctx.db.patch(ids.refreshId, { discordUserId: "other" }))
+  assert.equal((await directory()).status, "ready")
+  assert.equal((await manageable()).length, 1)
+  await db.run((ctx) =>
+    ctx.db.patch(ids.refreshId, {
+      discordUserId: "111111111111111111",
+      state: "pending",
+    })
+  )
   assert.equal((await directory()).status, "pending")
   assert.equal((await directory()).guilds[0]?.name, "My server")
   assert.deepEqual(await manageable(), [])

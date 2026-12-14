@@ -1,5 +1,6 @@
 "use client"
 
+import { useDiscordSyncPending } from "../app-shell/discordSync"
 import { useEffect } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { useConvexAuth, useQuery } from "convex/react"
@@ -24,6 +25,7 @@ export function DashboardEntry({
 }: { initialDirectory?: DirectorySnapshot } = {}) {
   const { userId, isLoaded } = useAuth()
   const { isAuthenticated, isLoading } = useConvexAuth()
+  const pending = useDiscordSyncPending()
   const router = useRouter()
   const liveDirectory = useQuery(
     api.queries.dashboard.discord.guilds.directory.list,
@@ -47,6 +49,7 @@ export function DashboardEntry({
       if (snapshotAge < 0 || snapshotAge >= 15000) return
     }
     if (
+      (pending && directory?.status !== "ready") ||
       !isLoaded ||
       !userId ||
       isLoading ||
@@ -63,6 +66,7 @@ export function DashboardEntry({
       router.replace(selection.safeDashboardPath)
     }
   }, [
+    pending,
     directory,
     liveDirectory,
     initialDirectory,
@@ -81,11 +85,22 @@ export function DashboardEntry({
       : undefined
   const unavailable =
     directory?.status === "unavailable" || directory?.status === "expired"
-  if (unavailable)
+  if (
+    unavailable &&
+    !pending &&
+    isLoaded &&
+    userId &&
+    isAuthenticated &&
+    !isLoading &&
+    liveDirectory &&
+    (liveDirectory.clerkUserId === null || liveDirectory.clerkUserId === userId)
+  )
     return (
       <div className="mx-auto w-full max-w-7xl space-y-2 px-4 py-6 md:px-6">
         <p role="alert" className="text-sm text-muted-foreground">
-          Cleo couldn’t verify Discord access right now.
+          {directory.status === "expired"
+            ? "Discord verification expired."
+            : "Cleo couldn’t verify Discord access right now."}
         </p>
         <Link
           href="/dashboard/servers"
