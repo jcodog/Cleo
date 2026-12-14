@@ -3472,6 +3472,7 @@ export declare const api: {
             {},
             null | {
               avatarUrl?: string;
+              clerkUserId: string;
               displayName?: string;
               hasBootstrapPermission: boolean;
               providerAccountId: string;
@@ -3495,7 +3496,7 @@ export declare const api: {
     status: FunctionReference<
       "query",
       "public",
-      {},
+      { broadcasterId?: string },
       {
         activated: boolean;
         authorization: string;
@@ -3510,6 +3511,8 @@ export declare const api: {
           | "revoked"
           | "notConnected";
         checkedAt?: number;
+        clerkUserId: string;
+        lastVerifiedAt?: number;
       }
     >;
   };

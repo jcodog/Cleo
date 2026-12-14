@@ -16,6 +16,8 @@ export const twitchBotRuntime = defineTable({
 export const twitchChatConnections = defineTable({
   userId: v.id("users"),
   authorization: v.string(),
+  verifiedAccountId: v.optional(v.id("linkedAccounts")),
+  lastVerifiedAt: v.optional(v.number()),
   checkedAt: v.number(),
 }).index("by_user", ["userId"])
 

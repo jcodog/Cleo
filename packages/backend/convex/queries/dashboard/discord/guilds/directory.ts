@@ -103,10 +103,14 @@ export const list = query({
         verified: isFreshDiscordMembership(membership, account, refresh, now),
       })
     }
+    const directlyVerified = !refresh && guilds.some((guild) => guild.verified)
     return {
       clerkUserId: user.clerkUserId,
-      status,
-      guilds: guilds.sort((a, b) => a.name.localeCompare(b.name)),
+      status: directlyVerified ? ("ready" as const) : status,
+      guilds: (directlyVerified
+        ? guilds.filter((guild) => guild.verified)
+        : guilds
+      ).sort((a, b) => a.name.localeCompare(b.name)),
     }
   },
 })

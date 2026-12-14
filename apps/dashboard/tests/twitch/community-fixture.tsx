@@ -73,6 +73,11 @@ if (params.has("savedServer"))
     selectionClerkUserId: "fixture-clerk",
     selectedDiscordGuildId: params.get("savedServer") ?? undefined,
   })
+if (params.has("unverifiedGuild"))
+  directory.guilds = directoryGuilds.map((guild) => ({
+    ...guild,
+    verified: false,
+  }))
 if (params.has("emptyDirectory")) directory.guilds = []
 if (params.has("pendingDirectory")) directory.status = "pending"
 let overviewStatus = params.get("overview")
@@ -129,7 +134,15 @@ export function communityQuery(path: string, args?: unknown) {
     return (overviewStatus === "ready" || overviewStatus === "botLeft") && guild
       ? {
           status: overviewStatus,
-          overview: { discordGuildId: guild.discordGuildId, name: guild.name },
+          overview: {
+            discordGuildId: guild.discordGuildId,
+            name: guild.name,
+            membership: {
+              managementVerifiedAt: params.has("olderEvidence")
+                ? verifiedAt - 60000
+                : verifiedAt,
+            },
+          },
         }
       : { status: overviewStatus === "notFound" ? "notFound" : "forbidden" }
   }
@@ -538,9 +551,6 @@ function NavigationFixture() {
       typeof api.queries.dashboard.discord.guilds.manageable.list
     >
     staff: Preloaded<typeof api.queries.dashboard.staff.access.get>
-    overview: Preloaded<
-      typeof api.queries.dashboard.discord.guilds.overview.get
-    >
   }>()
   useEffect(() => {
     let active = true
@@ -552,13 +562,8 @@ function NavigationFixture() {
         options
       ),
       preloadQuery(api.queries.dashboard.staff.access.get, {}, options),
-      preloadQuery(
-        api.queries.dashboard.discord.guilds.overview.get,
-        { discordGuildId: guildId ?? cleoCommunity.discordGuildId },
-        options
-      ),
-    ]).then(([guilds, staff, overview]) => {
-      if (active) setPreloads({ guilds, staff, overview })
+    ]).then(([guilds, staff]) => {
+      if (active) setPreloads({ guilds, staff })
     })
     return () => {
       active = false
@@ -571,45 +576,46 @@ function NavigationFixture() {
       preloadedStaffAccess={preloads.staff}
     >
       <div className="w-full min-w-0">
-        <DashboardDiscordHydrator />
-        {pathname === "/dashboard" ? (
-          <DashboardEntry />
-        ) : pathname === "/dashboard/servers" ? (
-          <DiscordDashboardPageShell />
-        ) : pathname.startsWith("/billing") ||
-          pathname === "/account/billing" ? (
-          params.has("accountUI") ? (
-            <PersonalBilling
-              view={
-                pathname.endsWith("/invoices")
-                  ? "invoices"
-                  : pathname === "/account/billing" ||
-                      pathname.endsWith("/subscriptions")
-                    ? "subscriptions"
-                    : "payment-details"
-              }
+        <DashboardDiscordHydrator>
+          {pathname === "/dashboard" ? (
+            <DashboardEntry />
+          ) : pathname === "/dashboard/servers" ? (
+            <DiscordDashboardPageShell />
+          ) : pathname.startsWith("/billing") ||
+            pathname === "/account/billing" ? (
+            params.has("accountUI") ? (
+              <PersonalBilling
+                view={
+                  pathname.endsWith("/invoices")
+                    ? "invoices"
+                    : pathname === "/account/billing" ||
+                        pathname.endsWith("/subscriptions")
+                      ? "subscriptions"
+                      : "payment-details"
+                }
+              />
+            ) : (
+              <PremiumPurchases />
+            )
+          ) : pathname === "/account/connections" ? (
+            <AccountConnections />
+          ) : pathname.startsWith("/staff/billing/products") ? (
+            <BillingProducts productId={pathname.split("/")[4]} />
+          ) : params.has("workspaceGate") ? (
+            <DiscordGuildWorkspacePageShell
+              discordGuildId={guildId ?? ""}
+              section={pathname.endsWith("/settings") ? "settings" : undefined}
             />
+          ) : pathname.endsWith("/premium") ? (
+            <div className="mx-auto w-full max-w-4xl">
+              <PremiumPurchases key={guildId} discordGuildId={guildId} />
+            </div>
+          ) : pathname.endsWith("/settings") ? (
+            <SettingsSection discordGuildId={guildId ?? ""} />
           ) : (
-            <PremiumPurchases />
-          )
-        ) : pathname === "/account/connections" ? (
-          <AccountConnections />
-        ) : pathname.startsWith("/staff/billing/products") ? (
-          <BillingProducts productId={pathname.split("/")[4]} />
-        ) : params.has("workspaceGate") ? (
-          <DiscordGuildWorkspacePageShell
-            preloadedOverview={preloads.overview}
-            section={pathname.endsWith("/settings") ? "settings" : undefined}
-          />
-        ) : pathname.endsWith("/premium") ? (
-          <div className="mx-auto w-full max-w-4xl">
-            <PremiumPurchases key={guildId} discordGuildId={guildId} />
-          </div>
-        ) : pathname.endsWith("/settings") ? (
-          <SettingsSection discordGuildId={guildId ?? ""} />
-        ) : (
-          <h1>Server overview</h1>
-        )}
+            <h1>Server overview</h1>
+          )}
+        </DashboardDiscordHydrator>
       </div>
     </DashboardShellClient>
   )

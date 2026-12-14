@@ -77,8 +77,9 @@ export function OnboardingGuard({
 
   return (
     <>
-      <DashboardDiscordHydrator />
-      {view === "allow-dashboard" ? children : null}
+      <DashboardDiscordHydrator>
+        {view === "allow-dashboard" ? children : null}
+      </DashboardDiscordHydrator>
       {view === "retry-provenance" ? (
         <main className="flex min-h-svh items-center justify-center px-6">
           <div className="max-w-md text-center" role="alert">

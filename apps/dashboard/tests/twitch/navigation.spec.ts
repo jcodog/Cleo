@@ -1,5 +1,89 @@
 import { test, expect } from "@playwright/test"
 
+test("slow sign-in and reload never paint a denial before verified access", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const sample = () => {
+      if (
+        document.body &&
+        /Access not available|Verification unavailable|Verification expired|couldn’t verify Discord|Connect Discord in your account/.test(
+          document.body.innerText
+        )
+      )
+        document.body.dataset.denial = "true"
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&workspacePending"
+  )
+  for (const reload of [false, true]) {
+    if (reload) await page.reload()
+    await expect(
+      page.getByRole("region", { name: "Server overview" })
+    ).toBeVisible()
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("resolve-workspace-auth"))
+    )
+    for (const status of ["unavailable", "expired", "pending", "ready"]) {
+      await page.evaluate(async (status) => {
+        window.dispatchEvent(
+          new CustomEvent("directory-fixture", {
+            detail: {
+              status,
+              overview: status === "ready" ? "ready" : "forbidden",
+            },
+          })
+        )
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+      }, status)
+    }
+    await expect(
+      page.getByRole("heading", { name: "Cleo community", level: 1 })
+    ).toBeVisible()
+    await expect(page.locator("body")).not.toHaveAttribute(
+      "data-denial",
+      "true"
+    )
+  }
+})
+
+test("elapsed membership expiry removes protected settings without a directory change", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=ready&olderEvidence"
+  )
+  const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
+  await expect(server).toBeVisible()
+  await page.clock.fastForward(241000)
+  await expect(server).toHaveCount(0)
+  await expect(
+    page.getByText("Verification expired", { exact: true })
+  ).toBeVisible()
+})
+
+test("a ready overview without directory proof settles without protected access", async ({
+  page,
+}) => {
+  for (const state of ["emptyDirectory", "unverifiedGuild"]) {
+    await page.goto(
+      `/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=ready&${state}`
+    )
+    await expect(
+      page.getByText("Verification unavailable", { exact: true })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("heading", { name: "Cleo community", level: 1 })
+    ).toHaveCount(0)
+  }
+})
+
 test("permission gaps stay on the workspace and confirmed loss redirects with a toast", async ({
   page,
 }, info) => {
@@ -51,21 +135,11 @@ test("permission gaps stay on the workspace and confirmed loss redirects with a 
   })
 })
 
-test("a preloaded forbidden workspace stays loading until authentication resolves", async ({
+test("a forbidden workspace stays loading until authentication resolves", async ({
   page,
 }) => {
-  const overviewRequest = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" &&
-      request.url().endsWith("/api/query") &&
-      request.postDataJSON()?.path ===
-        "queries/dashboard/discord/guilds/overview:get"
-  )
   await page.goto(
     "/dashboard/444444444444444444/settings?community&navigation&workspaceGate&workspacePending"
-  )
-  expect((await overviewRequest).postData()).toContain(
-    '"discordGuildId":"444444444444444444"'
   )
   await expect(
     page.getByRole("heading", { name: "Cleo status", exact: true })

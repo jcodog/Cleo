@@ -1,7 +1,5 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { api } from "@workspace/backend/convex/_generated/api.js"
-import { preloadQuery } from "convex/nextjs"
 
 import {
   DiscordGuildWorkspacePageShell,
@@ -9,7 +7,7 @@ import {
 } from "@/features/discord-guild-workspace"
 import { DISCORD_GUILD_SECTIONS } from "@/features/discord-guild-workspace/sections"
 import { DISCORD_GUILD_SECTION_TITLES } from "@/features/discord-guild-workspace/sections"
-import { getConvexAuthToken } from "@/lib/convex-auth"
+import { auth } from "@clerk/nextjs/server"
 
 const DISCORD_SECTIONS = new Set<string>(DISCORD_GUILD_SECTIONS)
 
@@ -41,16 +39,11 @@ export default async function DiscordGuildSectionPage({
     notFound()
   }
 
-  const token = await getConvexAuthToken()
-  const preloadedOverview = await preloadQuery(
-    api.queries.dashboard.discord.guilds.overview.get,
-    { discordGuildId },
-    { token }
-  )
+  await auth.protect()
 
   return (
     <DiscordGuildWorkspacePageShell
-      preloadedOverview={preloadedOverview}
+      discordGuildId={discordGuildId}
       section={section as DiscordGuildSection}
     />
   )

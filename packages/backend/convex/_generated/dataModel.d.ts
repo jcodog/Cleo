@@ -3091,12 +3091,20 @@ export type DataModel = {
     document: {
       authorization: string;
       checkedAt: number;
+      lastVerifiedAt?: number;
       userId: Id<"users">;
+      verifiedAccountId?: Id<"linkedAccounts">;
       _id: Id<"twitchChatConnections">;
       _creationTime: number;
     };
     fieldPaths:
-      "_creationTime" | "_id" | "authorization" | "checkedAt" | "userId";
+      | "_creationTime"
+      | "_id"
+      | "authorization"
+      | "checkedAt"
+      | "lastVerifiedAt"
+      | "userId"
+      | "verifiedAccountId";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
