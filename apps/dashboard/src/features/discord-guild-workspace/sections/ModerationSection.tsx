@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type FormEvent } from "react"
+import { useContext, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { IconShield } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
@@ -27,6 +27,7 @@ import { useMutation, useQuery } from "convex/react"
 import { PolicyEditor } from "@/features/moderation/PolicyEditor"
 import { MODERATION_ROLLOUT_LOCKED } from "@workspace/shared/moderation"
 
+import { ModerationDrafts } from "../ModerationDrafts"
 import { toOptionalChannelValue } from "../lib/config"
 import { formatDateTime, getErrorMessage, toTitleCase } from "../lib/format"
 import {
@@ -56,21 +57,15 @@ export function ModerationSection({
     !MODERATION_ROLLOUT_LOCKED &&
       (overview.guildConfig?.moderationEnabled ?? false)
   )
-  const [modLogChannelId, setModLogChannelId] = useState(
-    overview.guildConfig?.modLogChannelId ?? ""
-  )
+  const drafts = useContext(ModerationDrafts)
+  if (!drafts) throw new Error("Missing moderation draft provider")
+  const [channels, setChannels] = drafts
+  const id = overview.discordGuildId
+  const savedChannel = overview.guildConfig?.modLogChannelId ?? ""
+  const modLogChannelId = channels[id] ?? savedChannel
+  const unsaved = channels[id] !== undefined
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-
-  const unsaved =
-    saveState !== "success" &&
-    modLogChannelId !== (overview.guildConfig?.modLogChannelId ?? "")
-  useEffect(() => {
-    if (!unsaved) return
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [unsaved])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -90,6 +85,11 @@ export function ModerationSection({
           modLogChannelId: toOptionalChannelValue(modLogChannelId),
         },
       })
+      setChannels((current) =>
+        current[id] === modLogChannelId
+          ? { ...current, [id]: undefined }
+          : current
+      )
       setSaveState("success")
     } catch (error) {
       setSaveState("error")
@@ -146,7 +146,10 @@ export function ModerationSection({
               disabled={isBotLeft || saveState === "saving"}
               label="Moderation log destination"
               onChange={(value) => {
-                setModLogChannelId(value)
+                setChannels((current) => ({
+                  ...current,
+                  [id]: value === savedChannel ? undefined : value,
+                }))
                 setSaveState("idle")
                 setErrorMessage(null)
               }}
@@ -156,12 +159,27 @@ export function ModerationSection({
 
             {unsaved && saveState === "idle" && (
               <p role="status" className="text-sm text-muted-foreground">
-                Save your destination before leaving this page.
+                Unsaved destination. Your edit stays in this tab until you save
+                or discard it.
               </p>
             )}
             <SaveStatus state={saveState} errorMessage={errorMessage} />
 
-            <div>
+            <div className="flex flex-wrap gap-2">
+              {unsaved && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saveState === "saving"}
+                  onClick={() => {
+                    setChannels((current) => ({ ...current, [id]: undefined }))
+                    setSaveState("idle")
+                    setErrorMessage(null)
+                  }}
+                >
+                  Discard changes
+                </Button>
+              )}
               <Button
                 disabled={isBotLeft || saveState === "saving"}
                 type="submit"

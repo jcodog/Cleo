@@ -26,6 +26,7 @@ import {
 } from "convex/react"
 
 import { useAppShellStore } from "@/components/stores/app-shell-store"
+import { ModerationDraftProvider } from "@/features/discord-guild-workspace/ModerationDrafts"
 import { AppShell } from "@/features/app-shell/AppShell"
 import { getConvexAuthHydrationResult } from "@/features/app-shell/convexAuthHydration"
 import { getDashboardGuildSelection } from "@/features/app-shell/dashboardGuildSelection"
@@ -373,7 +374,9 @@ export function DashboardShellClient({
       }
       staffEntry={staffEntry}
     >
-      {children}
+      <ModerationDraftProvider key={sessionId}>
+        {children}
+      </ModerationDraftProvider>
     </AppShell>
   )
 }

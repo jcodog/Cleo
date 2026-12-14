@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import Link from "next/link"
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
@@ -81,6 +81,22 @@ export function ChatTimers() {
     )
     return () => clearTimeout(timer)
   }, [view?.entitlement.expiresAt, capacityTime])
+  const groupsNav = useRef<HTMLElement>(null)
+  const editorHeading = useRef<HTMLHeadingElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!opener.current) return
+    if (selection) {
+      if (!groupsNav.current?.getClientRects().length)
+        editorHeading.current?.focus()
+    } else {
+      const target = opener.current
+      opener.current = null
+      target.focus()
+      if (document.activeElement !== target) groupsNav.current?.focus()
+    }
+  }, [selection])
+
   function select(id?: string) {
     if (
       dirty &&
@@ -91,6 +107,8 @@ export function ChatTimers() {
       )
     )
       return
+    if (id && document.activeElement instanceof HTMLElement)
+      opener.current = document.activeElement
     setDirty(false)
     setDraftPreserved(true)
     setSavedNotice(undefined)
@@ -167,6 +185,8 @@ export function ChatTimers() {
       )}
       <div className="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
         <nav
+          ref={groupsNav}
+          tabIndex={-1}
           aria-label="Timer groups"
           className={cn(
             "min-w-0 lg:border-r lg:pr-5",
@@ -219,6 +239,7 @@ export function ChatTimers() {
             </Button>
             <TimerEditor
               key={`${view.draftScope?.userId}:${view.draftScope?.broadcasterId}:${selection}`}
+              headingRef={editorHeading}
               draftScope={view.draftScope}
               group={selected}
               health={health}
@@ -247,6 +268,7 @@ export function ChatTimers() {
 }
 
 export function TimerEditor({
+  headingRef,
   group,
   health,
   onDirty,
@@ -256,6 +278,7 @@ export function TimerEditor({
   initialFeedback,
   draftScope = null,
 }: {
+  headingRef?: React.Ref<HTMLHeadingElement>
   group?: Group
   health?: FunctionReturnType<typeof api.twitchChat.status>
   onDirty: (dirty: boolean) => void
@@ -396,7 +419,11 @@ export function TimerEditor({
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-heading text-lg font-medium">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-heading text-lg font-medium"
+        >
           {group ? group.name : "New timer group"}
         </h2>
         <div role="status" className="text-sm text-muted-foreground">

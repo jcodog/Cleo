@@ -82,6 +82,7 @@ if (params.has("unverifiedGuild"))
   }))
 if (params.has("emptyDirectory")) directory.guilds = []
 if (params.has("pendingDirectory")) directory.status = "pending"
+const logChannels = new Map<string, string>()
 let overviewStatus = params.get("overview")
 window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
@@ -150,6 +151,9 @@ export function communityQuery(path: string, args?: unknown) {
       ? {
           status: overviewStatus,
           overview: {
+            guildConfig: {
+              modLogChannelId: logChannels.get(guild.discordGuildId),
+            },
             discordGuildId: guild.discordGuildId,
             name: guild.name,
             iconUrl: "iconUrl" in guild ? guild.iconUrl : undefined,
@@ -342,6 +346,18 @@ export async function communityWrite(
       intervalCount: 1,
     }
   calls.push({ path, args })
+  if (
+    path ===
+    "mutations/dashboard/discord/guildConfigs/updateWorkspaceSection:update"
+  ) {
+    const input = args as {
+      discordGuildId: string
+      channels: { modLogChannelId: string }
+    }
+    logChannels.set(input.discordGuildId, input.channels.modLogChannelId)
+    notify()
+    return null
+  }
   if (path === "actions/dashboard/discord/guilds/configOptions:get")
     return {
       status: "ready",

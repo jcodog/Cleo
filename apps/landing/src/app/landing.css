@@ -10,13 +10,33 @@
   --muted-foreground: oklch(0.78 0 0);
 }
 
-.landing-theme :focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 3px;
+.landing-theme a.bg-primary:hover {
+  background-color: color-mix(in srgb, var(--primary) 92%, black);
+}
+
+.landing-theme a[class~="group/button"] {
+  height: auto;
+  min-height: 1.75rem;
+  max-width: 100%;
+  padding-block: 0.25rem;
+  white-space: normal;
+  text-align: center;
+}
+
+.landing-theme main a[class~="group/button"] {
+  min-height: 2.75rem;
+}
+
+@layer base {
+  .landing-theme a:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
 }
 
 .story {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 2rem;
   padding-block: clamp(2.5rem, 4vw, 4rem);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import * as React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { getFunctionName } from "convex/server"
 
 test("actual onboarding completion preserves the protected destination and waits for a successful save", async (t) => {
@@ -90,7 +91,19 @@ test("actual onboarding completion preserves the protected destination and waits
     effects = []
     return OnboardingExperience({ returnTo })
   }
+  for (const [path, label] of [
+    ["/twitch?tab=chat", "Continue to Twitch"],
+    ["/dashboard/servers", "Manage servers"],
+  ] as const) {
+    const html = renderToStaticMarkup(readyPanel(render(path)))
+    assert.match(html, new RegExp(label))
+    assert.doesNotMatch(
+      html,
+      /Choose a server|Add a Discord server|Open dashboard/
+    )
+  }
   const cases: [string | null, string][] = [
+    ["/dashboard/servers", "/dashboard/servers"],
     ["/twitch?tab=chat", "/twitch?tab=chat"],
     [null, "/dashboard/123"],
     ["//evil.example", "/dashboard/123"],

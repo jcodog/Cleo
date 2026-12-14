@@ -77,7 +77,7 @@ export function AppSidebar({
         </SidebarFooter>
       ) : null}
 
-      <SidebarRail className="group-data-[side=left]:right-0 ltr:translate-x-0 rtl:translate-x-0" />
+      <SidebarRail />
     </Sidebar>
   )
 }

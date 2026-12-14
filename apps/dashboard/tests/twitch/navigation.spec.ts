@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises"
 import { test, expect } from "@playwright/test"
 
 test("slow sign-in and reload never paint a denial before verified access", async ({
@@ -485,14 +486,23 @@ test("already-consented Linked Roles does not start OAuth again", async ({
   ).toHaveLength(0)
 })
 
-test("the server selector opens the directory from a guild", async ({
-  page,
-}) => {
-  await page.goto("/dashboard/333333333333333333?community&navigation")
-  await page.getByRole("button", { name: "Select Discord guild" }).click()
-  await page.getByRole("menuitem", { name: "View all servers" }).click()
-  await expect(page).toHaveURL(/\/dashboard\/servers$/)
-})
+for (const width of [390, 1440]) {
+  test(`the server selector opens the directory from a guild at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto("/dashboard/333333333333333333?community&navigation")
+    if (width < 768)
+      await page.getByRole("button", { name: "Toggle Sidebar" }).click()
+    const selector = page.getByRole("button", { name: "Select Discord guild" })
+    const box = await selector.boundingBox()
+    if (!box) throw new Error("Missing guild selector")
+    await selector.click({ position: { x: box.width - 2, y: box.height / 2 } })
+    await page.getByRole("menuitem", { name: "View all servers" }).click()
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page).toHaveURL(/\/dashboard\/servers$/)
+  })
+}
 
 test("server tools keep rollout, audit access and bot departure distinct", async ({
   page,
@@ -563,4 +573,107 @@ test("mobile menu restores focus and the directory searches Discord IDs", async 
   )
   await search.fill("missing")
   await expect(page.getByText("No matching servers")).toBeVisible()
+  await trigger.click()
+  const menu = page.getByRole("dialog")
+  await expect(
+    menu.getByRole("link", { name: "Servers", exact: true })
+  ).toHaveAttribute("aria-current", "page")
+  await menu.getByRole("link", { name: "Billing", exact: true }).click()
+  await expect(menu).toBeHidden()
+  await expect(page).toHaveURL(/\/billing$/)
+})
+
+test("moderation keeps unsaved destinations across routes and clears the unload warning on save", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"))
+  const path = "/dashboard/333333333333333333/moderation"
+  await page.goto(path + "?community&navigation&workspaceGate&overview=ready")
+  const warns = () =>
+    page.evaluate(
+      () =>
+        !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    )
+  const destination = page.getByRole("combobox", {
+    name: /Moderation log destination/,
+  })
+  await destination.click()
+  const option = page.getByRole("option", { name: /mod-log/ })
+  await expect(option).toBeVisible()
+  const primary = (el: Element) =>
+    getComputedStyle(el).getPropertyValue("--primary")
+  expect(await destination.evaluate(primary)).toBe(
+    await destination.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue("--cleo-cyan")
+    )
+  )
+  expect(await option.evaluate(primary)).toBe(
+    await destination.evaluate(primary)
+  )
+  await option.click()
+  const warning = page.getByText(/Unsaved destination/)
+  await expect(warning).toBeVisible()
+  expect(await warns()).toBe(true)
+  await page.getByRole("link", { name: "Server logs" }).click()
+  await expect(
+    page.getByText("Sync to import entries from Discord’s audit log.")
+  ).toBeVisible()
+  await page.goBack()
+  await expect(destination).toContainText("mod-log")
+  await expect(warning).toBeVisible()
+  await page.getByRole("button", { name: "Save moderation" }).click()
+  await expect(warning).toBeHidden()
+  await expect(destination).toBeEnabled()
+  await expect(destination).toContainText("mod-log")
+  expect(await warns()).toBe(false)
+  await page.reload()
+  await destination.click()
+  await option.click()
+  await expect(warning).toBeVisible()
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", removed: true, overview: "forbidden" },
+      })
+    )
+  )
+  await expect(page).toHaveURL(/\/dashboard\/servers$/)
+  await expect(
+    page.getByText("You no longer have access to this server.", { exact: true })
+  ).toBeVisible()
+  expect(await warns()).toBe(false)
+})
+
+test("landing skip link focuses main and platform links open the intended tasks", async ({
+  page,
+}) => {
+  const html = await readFile(
+    new URL("../../../landing/.next/server/app/index.html", import.meta.url),
+    "utf8"
+  )
+  await page.route("**/*", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body:
+        route.request().isNavigationRequest() &&
+        route.request().url().endsWith("/landing")
+          ? html
+          : "",
+    })
+  )
+  await page.goto("/landing")
+  await page.keyboard.press("Tab")
+  await expect(
+    page.getByRole("link", { name: "Skip to content" })
+  ).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("main")).toBeFocused()
+  for (const [name, path] of [
+    ["Manage servers", "/dashboard/servers"],
+    ["Open Twitch", "/twitch"],
+  ] as const) {
+    await page.getByRole("link", { name, exact: true }).click()
+    expect(new URL(page.url()).pathname).toBe(path)
+    await page.goBack()
+  }
 })

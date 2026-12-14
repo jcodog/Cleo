@@ -1,7 +1,7 @@
 "use client"
 
 import { useExpired } from "../app-shell/useExpired"
-import { useEffect, useRef } from "react"
+import { useContext, useEffect, useRef } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { usePathname, useRouter } from "next/navigation"
 import { api } from "@workspace/backend/convex/_generated/api.js"
@@ -25,6 +25,7 @@ import {
   WorkspaceState,
 } from "./components/workspace-ui"
 import { LogsSection } from "./sections/LogsSection"
+import { ModerationDrafts } from "./ModerationDrafts"
 import { ModerationSection } from "./sections/ModerationSection"
 import { OverviewSection } from "./sections/OverviewSection"
 import { SettingsSection } from "./sections/SettingsSection"
@@ -48,6 +49,7 @@ export function DiscordGuildWorkspacePageShell({
   discordGuildId,
   section = "overview",
 }: DiscordGuildWorkspacePageShellProps) {
+  const setDrafts = useContext(ModerationDrafts)?.[1]
   const pending = useDiscordSyncPending()
   const { isLoaded, sessionId, userId } = useAuth()
   const pathname = usePathname()
@@ -119,10 +121,17 @@ export function DiscordGuildWorkspacePageShell({
         shownOverview?.status === "notFound")
     ) {
       verifiedAccess.current = null
+      setDrafts?.((drafts) =>
+        drafts[discordGuildId] === undefined
+          ? drafts
+          : { ...drafts, [discordGuildId]: undefined }
+      )
       router.replace("/dashboard/servers?notice=access-changed")
     }
   }, [
     pending,
+    setDrafts,
+    discordGuildId,
     accessKey,
     currentDirectory?.status,
     displayGuild?.verified,

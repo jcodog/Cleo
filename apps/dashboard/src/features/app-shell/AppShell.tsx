@@ -15,13 +15,7 @@ export function AppShell({
   showLinkedRoles = true,
 }: AppShellProps) {
   return (
-    <SidebarProvider
-      className={
-        showPlatformSelector
-          ? "[--ring:var(--primary)] dark:[--primary-foreground:var(--background)] dark:[--primary:var(--cleo-cyan)]"
-          : undefined
-      }
-    >
+    <SidebarProvider data-platform-shell={showPlatformSelector || undefined}>
       <a
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-background focus:p-3"
         href="#dashboard-page"

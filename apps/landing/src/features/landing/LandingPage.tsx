@@ -17,7 +17,7 @@ export function LandingPage() {
   const servers = origin + "/dashboard/servers"
   const twitch = origin + "/twitch"
   return (
-    <div className="mx-auto w-full max-w-[76rem] px-3 min-[360px]:px-5 sm:px-8">
+    <div className="mx-auto w-full max-w-[76rem] px-3 wrap-anywhere min-[360px]:px-5 sm:px-8">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-background focus:p-3"
@@ -38,29 +38,17 @@ export function LandingPage() {
           />
           Cleo
         </Link>
-        <nav
-          aria-label="Main navigation"
-          className="order-last flex w-full flex-wrap justify-between gap-2 text-sm md:order-none md:w-auto md:gap-6"
-        >
-          {anchors.map((label) => (
-            <a
-              key={label}
-              href={`#${label.toLowerCase()}`}
-              className="py-1 hover:text-primary"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
+        <SectionLinks mobile={false} />
         <div className="flex w-[12.5rem] max-w-full items-center gap-1 sm:w-56 sm:gap-3">
           <ThemeToggle />
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:gap-3">
             <LandingAuthActions origin={origin} placement="navigation" />
           </div>
         </div>
+        <SectionLinks mobile />
       </header>
       <main id="main" tabIndex={-1}>
-        <section className="grid items-center gap-6 py-8 md:grid-cols-[1.4fr_1fr] md:py-14">
+        <section className="grid grid-cols-1 items-center gap-6 py-8 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] md:py-14">
           <div>
             <h1 className="font-heading text-[clamp(2.4rem,5.2vw,4.5rem)] leading-[1.04] font-semibold tracking-[-0.045em] text-balance">
               Manage Discord and Twitch with{" "}
@@ -91,7 +79,8 @@ export function LandingPage() {
               </a>
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
-              Both use Discord sign-in. Twitch setup skips server selection.
+              Sign in with Discord. To use Cleo on Twitch, link your broadcaster
+              account.
             </p>
           </div>
           <Image
@@ -101,7 +90,7 @@ export function LandingPage() {
             height={512}
             preload
             sizes="(min-width: 1152px) 400px, (min-width: 768px) 35vw, 192px"
-            className="w-48 justify-self-center rounded-full md:w-full md:max-w-[25rem]"
+            className="w-full max-w-48 justify-self-center rounded-full md:max-w-[25rem]"
           />
         </section>
         <section className="story" id="product">
@@ -225,6 +214,29 @@ export function LandingPage() {
       </main>
       <LandingFooter />
     </div>
+  )
+}
+
+function SectionLinks({ mobile }: { mobile: boolean }) {
+  return (
+    <nav
+      aria-label="Main navigation"
+      className={
+        mobile
+          ? "flex w-full flex-wrap justify-between gap-2 text-sm md:hidden"
+          : "hidden gap-6 text-sm md:flex"
+      }
+    >
+      {anchors.map((label) => (
+        <a
+          key={label}
+          href={`#${label.toLowerCase()}`}
+          className="py-1 hover:text-primary"
+        >
+          {label}
+        </a>
+      ))}
+    </nav>
   )
 }
 

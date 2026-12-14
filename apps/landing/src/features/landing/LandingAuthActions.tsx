@@ -77,7 +77,7 @@ export function LandingAuthActions({
         <Link
           className={cn(
             buttonVariants({ size: "lg" }),
-            "h-11 min-w-0 flex-1 justify-center px-3 sm:min-w-44 sm:flex-none sm:px-4"
+            "min-h-11 flex-auto px-3 sm:flex-none sm:px-4"
           )}
           href={`${origin}/dashboard`}
         >
@@ -87,7 +87,7 @@ export function LandingAuthActions({
         <a
           className={cn(
             buttonVariants({ variant: "ghost", size: "lg" }),
-            "h-11 shrink-0 justify-center px-3 sm:min-w-32 sm:px-4"
+            "min-h-11 px-3 sm:px-4"
           )}
           href="#product"
         >
@@ -102,7 +102,7 @@ export function LandingAuthActions({
       <Link
         className={cn(
           buttonVariants({ size: "lg" }),
-          "h-11 min-w-0 flex-1 justify-center px-3 sm:min-w-44 sm:flex-none sm:px-4"
+          "min-h-11 flex-auto px-3 sm:flex-none sm:px-4"
         )}
         href={`${origin}/sign-up`}
       >
@@ -112,7 +112,7 @@ export function LandingAuthActions({
       <Link
         className={cn(
           buttonVariants({ variant: "ghost", size: "lg" }),
-          "h-11 shrink-0 justify-center px-3 sm:min-w-28 sm:px-4"
+          "min-h-11 px-3 sm:px-4"
         )}
         href={`${origin}/sign-in`}
       >

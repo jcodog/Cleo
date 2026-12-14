@@ -211,7 +211,7 @@ export function LogsSection({
           <AuditSyncSummary syncState={serverAuditResult.syncState} />
 
           <AuditEventList
-            emptyDescription="Cleo needs permission to view the Discord audit log."
+            emptyDescription="Sync to import entries from Discord’s audit log."
             emptyTitle="No Discord audit entries"
             events={serverAuditResult.events}
           />
@@ -566,7 +566,7 @@ function SyncStatus({
         <IconAlertTriangle aria-hidden />
         <AlertTitle>Audit sync unavailable</AlertTitle>
         <AlertDescription>
-          {message ?? "Check Cleo’s Discord permissions and try again."}
+          {message ?? "Try syncing again later."}
         </AlertDescription>
       </Alert>
     )
@@ -581,7 +581,7 @@ function toSyncMessage(status: string): string {
   }
 
   if (status === "auditLogSyncUnavailable") {
-    return "Cleo couldn’t read the audit log. Check its Discord permissions."
+    return "Cleo couldn’t read the audit log. Try again later."
   }
 
   return "Audit logs could not be synced for this server."
