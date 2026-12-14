@@ -1,0 +1,64 @@
+apps/dashboard/src/features/onboarding/OnboardingExperience.test.ts
+  s_bd21dd3079d7fc::t_e4c9f5a56bb8b3 4,94-104,106
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_bd21dd3079d7fc::t_8d4fc54e84d462 1,489-505,576-605,607-678
+  s_bd21dd3079d7fc::t_2d0eff585c5f12 606
+apps/dashboard/src/app/workspace.css
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 1-9
+apps/dashboard/tests/twitch/workspace.spec.ts
+  s_bd21dd3079d7fc::t_e4c9f5a56bb8b3 637-638,640-652,654-656,658-666
+  s_bd21dd3079d7fc::t_facf0e38270223 636
+  s_bd21dd3079d7fc::t_29be6d4dde18ae 639
+  s_bd21dd3079d7fc::t_3acd1b323c0287 653
+  s_bd21dd3079d7fc::t_506aa648973b11 657
+apps/landing/src/features/landing/LandingAuthActions.tsx
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 80,90,105,115
+apps/dashboard/src/features/discord-guild-workspace/sections/ModerationSection.tsx
+  s_bd21dd3079d7fc::t_0adef97578661b 3,30,60-66,88-92,149-152,162-163,168-182
+apps/dashboard/src/features/onboarding/OnboardingExperience.tsx
+  s_bd21dd3079d7fc::t_8d4fc54e84d462 54-55,137,197,214,225,247-253,258-259,261-264,269-270,272-277,338-346,406
+  s_bd21dd3079d7fc::t_b7e7070afcda4d 254-257,260,268,271,323
+apps/dashboard/src/app/layout.tsx
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 6
+apps/dashboard/src/features/twitch/ChatTimers.tsx
+  s_bd21dd3079d7fc::t_01b39a74dac59c 3,84-99,110-111,188-189,242,271,281,422-426
+apps/dashboard/src/features/app-shell/AppShell.tsx
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 18
+apps/dashboard/src/features/discord-guild-workspace/sections/LogsSection.tsx
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 214,569,584
+apps/dashboard/tests/twitch/community-fixture.tsx
+  s_bd21dd3079d7fc::t_e4c9f5a56bb8b3 85,154,156,349-353,355-360
+  s_bd21dd3079d7fc::t_79191d5377148e 155
+  s_bd21dd3079d7fc::t_7f5da4876fba0f 354
+apps/dashboard/src/app/(app)/twitch/page.tsx
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 13
+apps/dashboard/src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell.tsx
+  s_bd21dd3079d7fc::t_0adef97578661b 4,28,52,124-128,133-134
+apps/dashboard/src/features/app-shell/DashboardShellClient.tsx
+  s_bd21dd3079d7fc::t_01b39a74dac59c 29,377-379
+apps/dashboard/src/features/app-shell/AppSidebar.tsx
+  s_bd21dd3079d7fc::t_2a0eac2bb438b1 80
+apps/landing/src/app/landing.css
+  s_bd21dd3079d7fc::t_0adef97578661b 13-34,39
+apps/landing/src/features/landing/LandingPage.tsx
+  s_bd21dd3079d7fc::t_f1f080b37cdf1c 20,41,48,51,82-83,93,220-242
+apps/dashboard/src/features/discord-guild-workspace/ModerationDrafts.tsx
+  s_bd21dd3079d7fc::t_01b39a74dac59c 1-8,10-20,22-30
+  s_bd21dd3079d7fc::t_c23dda6e06ce98 9,21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8b8be63de7ca4a30af01379501eb1474ff142a76",
+  "prompts": {},
+  "sessions": {
+    "s_bd21dd3079d7fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a275d5-3fcb-7782-9b77-24992c368b25",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
