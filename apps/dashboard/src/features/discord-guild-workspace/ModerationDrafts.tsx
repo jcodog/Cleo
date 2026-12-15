@@ -16,9 +16,32 @@ export const ModerationDrafts = createContext<
 >(null)
 
 // Keep edits through client navigation without intercepting access redirects.
-export function ModerationDraftProvider({ children }: { children: ReactNode }) {
+export function ModerationDraftProvider({
+  children,
+  activeGuildId,
+  readyGuilds,
+}: {
+  children: ReactNode
+  activeGuildId: string | null | undefined
+  readyGuilds?: readonly { discordGuildId: string }[]
+}) {
   const state = useState<Drafts>({})
-  const unsaved = Object.values(state[0]).some((value) => value !== undefined)
+  const [drafts, setDrafts] = state
+  // The open workspace reconciles its directory and overview before clearing.
+  if (readyGuilds) {
+    const removed = Object.keys(drafts).filter(
+      (id) =>
+        drafts[id] !== undefined &&
+        id !== activeGuildId &&
+        !readyGuilds.some((guild) => guild.discordGuildId === id)
+    )
+    if (removed.length) {
+      const next = { ...drafts }
+      for (const id of removed) delete next[id]
+      setDrafts(next)
+    }
+  }
+  const unsaved = Object.values(drafts).some((value) => value !== undefined)
   useEffect(() => {
     if (!unsaved) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()

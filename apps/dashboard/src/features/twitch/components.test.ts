@@ -307,6 +307,15 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
           )
         )
       }
+      function assertLoading(reason?: string) {
+        const view = render(TwitchWorkspace)
+        assert.deepEqual(
+          elements(view).map((element) => element.type),
+          [React.Fragment, "h1", "Skeleton"],
+          reason
+        )
+        assert.equal(text(view).trim(), "Twitch overview", reason)
+      }
       const confirmed = connection
       const linked = accounts
       for (const change of ["user", "session", "unlink", "permission"]) {
@@ -326,25 +335,21 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
             ...account,
             approvedScopes: "",
           }))
-        assert.equal(
-          elements(render(TwitchWorkspace))[0]?.type,
-          "Skeleton",
-          change
-        )
+        assertLoading(change)
         effects.forEach((effect) => effect())
         user.id = "test"
         sessionId = "session"
         accounts = linked
-        assert.equal(elements(render(TwitchWorkspace))[0]?.type, "Skeleton")
+        assertLoading()
       }
       connection = confirmed
       connection.providerAccountId = "333"
       assert.match(text(render(TwitchWorkspace)), /Sync required/)
       connection = undefined
-      assert.equal(elements(render(TwitchWorkspace))[0]?.type, "Skeleton")
+      assertLoading()
       connection = null
       hasUser = false
-      assert.match(text(render(TwitchWorkspace)), /Sign in/)
+      assert.match(text(render(TwitchWorkspace)), /Twitch overview Sign in/)
     }
   )
   await t.test(

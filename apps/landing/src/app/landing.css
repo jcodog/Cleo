@@ -27,6 +27,10 @@
   min-height: 2.75rem;
 }
 
+.landing-theme :focus-visible {
+  --tw-ring-color: var(--primary);
+}
+
 @layer base {
   .landing-theme a:focus-visible {
     outline: 2px solid var(--primary);

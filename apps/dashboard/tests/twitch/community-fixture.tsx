@@ -1,3 +1,4 @@
+import type { FunctionArgs } from "convex/server"
 import React, {
   StrictMode,
   useEffect,
@@ -82,7 +83,7 @@ if (params.has("unverifiedGuild"))
   }))
 if (params.has("emptyDirectory")) directory.guilds = []
 if (params.has("pendingDirectory")) directory.status = "pending"
-const logChannels = new Map<string, string>()
+const guildConfigs = new Map<string, Record<string, unknown>>()
 let overviewStatus = params.get("overview")
 window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
@@ -90,7 +91,11 @@ window.addEventListener("directory-fixture", (event) => {
   directory = {
     clerkUserId: event.detail.unavailableAccount ? null : "fixture-clerk",
     status: event.detail.status,
-    guilds: event.detail.removed ? directoryGuilds.slice(1) : directoryGuilds,
+    guilds: event.detail.empty
+      ? []
+      : event.detail.removed
+        ? directoryGuilds.slice(1)
+        : directoryGuilds,
   }
   window.dispatchEvent(new Event("fixture-update"))
 })
@@ -151,9 +156,7 @@ export function communityQuery(path: string, args?: unknown) {
       ? {
           status: overviewStatus,
           overview: {
-            guildConfig: {
-              modLogChannelId: logChannels.get(guild.discordGuildId),
-            },
+            guildConfig: guildConfigs.get(guild.discordGuildId),
             discordGuildId: guild.discordGuildId,
             name: guild.name,
             iconUrl: "iconUrl" in guild ? guild.iconUrl : undefined,
@@ -350,11 +353,23 @@ export async function communityWrite(
     path ===
     "mutations/dashboard/discord/guildConfigs/updateWorkspaceSection:update"
   ) {
-    const input = args as {
-      discordGuildId: string
-      channels: { modLogChannelId: string }
+    const { discordGuildId, channels, modules, logging, welcome } =
+      args as FunctionArgs<
+        typeof api.mutations.dashboard.discord.guildConfigs.updateWorkspaceSection.update
+      >
+    const config = { ...guildConfigs.get(discordGuildId) }
+    const patch = {
+      ...channels,
+      ...modules,
+      logLevel: logging?.level,
+      welcomeStyle: welcome?.style,
+      welcomeSubtext: welcome?.subtext,
     }
-    logChannels.set(input.discordGuildId, input.channels.modLogChannelId)
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null) delete config[key]
+      else if (value !== undefined) config[key] = value
+    }
+    guildConfigs.set(discordGuildId, config)
     notify()
     return null
   }

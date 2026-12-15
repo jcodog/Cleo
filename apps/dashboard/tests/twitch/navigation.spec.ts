@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { test, expect } from "@playwright/test"
 
@@ -537,7 +539,15 @@ test("server tools keep rollout, audit access and bot departure distinct", async
 test("creator entry opens timers without a server choice and explains the edited rule", async ({
   page,
 }) => {
-  await page.goto("/twitch?community&navigation")
+  await page.goto("/twitch?community&navigation&refreshing")
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Twitch overview" })
+  ).toHaveCount(1)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: false } })
+    )
+  )
   await expect(
     page.getByRole("heading", { name: "Example broadcaster" })
   ).toBeVisible()
@@ -626,6 +636,17 @@ test("moderation keeps unsaved destinations across routes and clears the unload 
   await expect(destination).toBeEnabled()
   await expect(destination).toContainText("mod-log")
   expect(await warns()).toBe(false)
+  await page.getByRole("link", { name: "Server logs" }).click()
+  const logging = page.getByRole("switch", { name: "Discord logging" })
+  await logging.click()
+  await page.getByRole("button", { name: "Save logging" }).click()
+  await expect(logging).toBeEnabled()
+  await page.goBack()
+  await expect(destination).toContainText("mod-log")
+  await page.goForward()
+  await expect(logging).toBeChecked()
+  await page.goBack()
+  await expect(destination).toBeVisible()
   await page.reload()
   await destination.click()
   await option.click()
@@ -647,10 +668,13 @@ test("moderation keeps unsaved destinations across routes and clears the unload 
 test("landing skip link focuses main and platform links open the intended tasks", async ({
   page,
 }) => {
-  const html = await readFile(
-    new URL("../../../landing/.next/server/app/index.html", import.meta.url),
-    "utf8"
-  )
+  const landing = new URL("../../../landing/", import.meta.url)
+  const artifact = new URL(".next/server/app/index.html", landing)
+  if (!existsSync(artifact)) {
+    test.slow()
+    execFileSync("bun", ["run", "build"], { cwd: landing, stdio: "inherit" })
+  }
+  const html = await readFile(artifact, "utf8")
   await page.route("**/*", (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -677,3 +701,80 @@ test("landing skip link focuses main and platform links open the intended tasks"
     await page.goBack()
   }
 })
+
+test("directory keeps only available rows during verification and identity gaps", async ({
+  page,
+}) => {
+  await page.goto("/dashboard/servers?community&navigation")
+  const row = page.getByRole("link", { name: /Cleo community/ })
+  await expect(row).toBeVisible()
+  for (const empty of [true, false]) {
+    for (const [status, message] of [
+      ["pending", "Checking Discord access"],
+      ["unavailable", "Refresh the page to verify Discord access"],
+      ["missingDiscord", "Connect Discord in your account"],
+    ] as const) {
+      await page.evaluate(
+        (detail) =>
+          dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+        { status, empty }
+      )
+      if (empty && status === "pending")
+        await expect(
+          page.locator('main [data-slot="skeleton"]').first()
+        ).toBeVisible()
+      else await expect(page.getByText(message)).toBeVisible()
+      await expect(row).toHaveCount(empty ? 0 : 1)
+      await expect(page.getByRole("searchbox")).toHaveCount(empty ? 0 : 1)
+      await expect(page.getByText("No servers yet")).toHaveCount(0)
+    }
+  }
+})
+
+for (const away of [true, false]) {
+  test(`moderation clears revoked drafts ${away ? "while on Twitch" : "on a forbidden revisit"}`, async ({
+    page,
+  }) => {
+    await page.goto(
+      "/dashboard/333333333333333333/moderation?community&navigation&workspaceGate&overview=ready"
+    )
+    const destination = page.getByRole("combobox", {
+      name: /Moderation log destination/,
+    })
+    await destination.click()
+    await page.getByRole("option", { name: /mod-log/ }).click()
+    await page.getByRole("button", { name: "Twitch", exact: true }).click()
+    await expect(page).toHaveURL(/\/twitch$/)
+    const warns = () =>
+      page.evaluate(
+        () => !dispatchEvent(new Event("beforeunload", { cancelable: true }))
+      )
+    const update = (status: string, removed = true) =>
+      page.evaluate(
+        (detail) =>
+          dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+        { status, removed, overview: removed ? "forbidden" : "ready" }
+      )
+    for (const status of ["pending", "expired", "unavailable"]) {
+      await update(status)
+      expect(await warns()).toBe(true)
+    }
+    if (!away) {
+      await page.goBack()
+      await expect(
+        page.getByText("Verification unavailable", { exact: true })
+      ).toBeVisible()
+      expect(await warns()).toBe(true)
+    }
+    await update("ready")
+    await expect.poll(warns).toBe(false)
+    if (!away)
+      await expect(
+        page.getByText("Access not available", { exact: true })
+      ).toBeVisible()
+    await update("ready", false)
+    if (away) await page.goBack()
+    await expect(destination).toContainText("Select a channel")
+    await expect(page.getByText(/Unsaved destination/)).toHaveCount(0)
+  })
+}

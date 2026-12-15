@@ -374,7 +374,18 @@ export function DashboardShellClient({
       }
       staffEntry={staffEntry}
     >
-      <ModerationDraftProvider key={sessionId}>
+      <ModerationDraftProvider
+        key={sessionId}
+        activeGuildId={routeDiscordGuildId}
+        readyGuilds={
+          isAuthenticated &&
+          !isLoading &&
+          directory?.clerkUserId === userId &&
+          directory?.status === "ready"
+            ? directory.guilds
+            : undefined
+        }
+      >
         {children}
       </ModerationDraftProvider>
     </AppShell>

@@ -115,18 +115,19 @@ export function DiscordGuildWorkspacePageShell({
       verifiedAccess.current = accessKey
     } else if (
       !pending &&
-      verifiedAccess.current === accessKey &&
       currentDirectory?.status === "ready" &&
       (shownOverview?.status === "forbidden" ||
         shownOverview?.status === "notFound")
     ) {
-      verifiedAccess.current = null
       setDrafts?.((drafts) =>
         drafts[discordGuildId] === undefined
           ? drafts
           : { ...drafts, [discordGuildId]: undefined }
       )
-      router.replace("/dashboard/servers?notice=access-changed")
+      if (verifiedAccess.current === accessKey) {
+        verifiedAccess.current = null
+        router.replace("/dashboard/servers?notice=access-changed")
+      }
     }
   }, [
     pending,

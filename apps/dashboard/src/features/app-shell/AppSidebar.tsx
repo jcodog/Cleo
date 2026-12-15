@@ -52,7 +52,7 @@ export function AppSidebar({
             />
           </div>
 
-          <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+          <div className="min-w-0 group-data-[collapsible=icon]:sr-only">
             <p className="truncate font-heading text-xl font-semibold">Cleo</p>
           </div>
         </div>

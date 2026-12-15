@@ -97,7 +97,7 @@ export function ChatTimers() {
     }
   }, [selection])
 
-  function select(id?: string) {
+  function select(id?: string, trigger?: HTMLButtonElement) {
     if (
       dirty &&
       !window.confirm(
@@ -107,8 +107,7 @@ export function ChatTimers() {
       )
     )
       return
-    if (id && document.activeElement instanceof HTMLElement)
-      opener.current = document.activeElement
+    if (trigger) opener.current = trigger
     setDirty(false)
     setDraftPreserved(true)
     setSavedNotice(undefined)
@@ -148,7 +147,7 @@ export function ChatTimers() {
             <Button
               key={draft.id}
               variant="link"
-              onClick={() => select(draft.id)}
+              onClick={(event) => select(draft.id, event.currentTarget)}
             >
               Open draft: {draft.name}
             </Button>
@@ -167,7 +166,7 @@ export function ChatTimers() {
           </p>
         </div>
         <Button
-          onClick={() => select("new")}
+          onClick={(event) => select("new", event.currentTarget)}
           disabled={!view.connected || view.groups.length >= limit}
         >
           <IconPlus data-icon="inline-start" />
@@ -200,7 +199,7 @@ export function ChatTimers() {
                   <button
                     type="button"
                     aria-current={selection === group.id ? "true" : undefined}
-                    onClick={() => select(group.id)}
+                    onClick={(event) => select(group.id, event.currentTarget)}
                     className="flex w-full flex-col gap-1 py-4 text-left text-sm focus-visible:outline-2 focus-visible:outline-ring aria-current:text-primary"
                   >
                     <span className="max-w-full font-medium wrap-anywhere">

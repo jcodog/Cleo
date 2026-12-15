@@ -178,10 +178,18 @@ export function TwitchWorkspace({
     return beginTwitchLink(user, window.location.origin, keys)
   })
 
-  if (!isLoaded) return <Skeleton className="h-32 w-full" />
-  if (!user) return <p>Sign in to connect Twitch.</p>
-  if (refreshing && !matchingConnection)
-    return <Skeleton className="h-32 w-full" />
+  if (!isLoaded || !user || (refreshing && !matchingConnection)) {
+    return (
+      <>
+        {view === "overview" && <h1 className="sr-only">Twitch overview</h1>}
+        {isLoaded && !user ? (
+          <p>Sign in to connect Twitch.</p>
+        ) : (
+          <Skeleton className="h-32 w-full" />
+        )}
+      </>
+    )
+  }
   const synced =
     state === "connected" && !!matchingConnection?.hasBootstrapPermission
   async function link(keys: readonly EventKey[] = []) {

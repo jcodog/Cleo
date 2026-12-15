@@ -641,8 +641,19 @@ for (const width of [390, 820]) {
     await page.setViewportSize({ width, height: 850 })
     await page.goto("/twitch/timers")
     const group = page.getByRole("button", { name: /^Community links/ })
-    await group.focus()
-    await page.keyboard.press("Enter")
+    if (width === 820) {
+      await group.evaluate((button) =>
+        button.addEventListener(
+          "mousedown",
+          (event) => event.preventDefault(),
+          { once: true }
+        )
+      )
+      await group.click()
+    } else {
+      await group.focus()
+      await page.keyboard.press("Enter")
+    }
     await expect(
       page.getByRole("heading", { name: "Community links" })
     ).toBeFocused()
