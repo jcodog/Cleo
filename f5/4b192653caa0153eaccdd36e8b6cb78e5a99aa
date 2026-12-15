@@ -1,0 +1,23 @@
+apps/landing/src/features/landing/LandingPage.tsx
+  s_bc9d146744abf7::t_e34e8e68241290 86-96
+apps/landing/src/app/landing.css
+  s_bc9d146744abf7::t_e34e8e68241290 41-43,45-53,56-60,62-78
+  s_bc9d146744abf7::t_050018c12ace9c 44,54-55
+  s_bc9d146744abf7::t_3ae53bb434c90c 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f54b192653caa0153eaccdd36e8b6cb78e5a99aa",
+  "prompts": {},
+  "sessions": {
+    "s_bc9d146744abf7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2797b-55f8-7b10-ad96-1d540ca2552a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
