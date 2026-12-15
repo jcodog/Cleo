@@ -83,15 +83,17 @@ export function LandingPage() {
               account.
             </p>
           </div>
-          <Image
-            alt="Cleo"
-            src="/android-chrome-512x512.png"
-            width={512}
-            height={512}
-            preload
-            sizes="(min-width: 1152px) 400px, (min-width: 768px) 35vw, 192px"
-            className="w-full max-w-48 justify-self-center rounded-full md:max-w-[25rem]"
-          />
+          <div className="portrait w-full max-w-48 justify-self-center md:max-w-[25rem]">
+            <Image
+              alt="Cleo"
+              src="/android-chrome-512x512.png"
+              width={512}
+              height={512}
+              preload
+              sizes="(min-width: 1152px) 400px, (min-width: 768px) 35vw, 192px"
+              className="w-full rounded-full"
+            />
+          </div>
         </section>
         <section className="story" id="product">
           <div>
