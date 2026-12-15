@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import {
   Combobox,
@@ -108,18 +108,19 @@ export function DiscordChannelSelect({
   optionsState: OptionsState
   value: string
 }) {
+  const channelId = useId()
   const channels = optionsState.options?.channels ?? []
   const selected = getSelectedOptionState(channels, value)
 
   return (
     <Field data-disabled={disabled}>
-      <FieldLabel>{label}</FieldLabel>
+      <FieldLabel htmlFor={channelId}>{label}</FieldLabel>
       <Select
         disabled={disabled || optionsState.status !== "ready"}
         value={value || null}
         onValueChange={(nextValue) => onChange(nextValue ?? "")}
       >
-        <SelectTrigger className="w-full">
+        <SelectTrigger id={channelId} className="w-full">
           <SelectValue
             placeholder={
               optionsState.status === "loading"

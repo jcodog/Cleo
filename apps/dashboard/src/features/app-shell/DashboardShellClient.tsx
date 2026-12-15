@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { usePathname } from "next/navigation"
 import {
+  IconUser,
   IconHome,
   IconLogs,
   IconLifebuoy,
@@ -25,6 +26,7 @@ import {
 } from "convex/react"
 
 import { useAppShellStore } from "@/components/stores/app-shell-store"
+import { ModerationDraftProvider } from "@/features/discord-guild-workspace/ModerationDrafts"
 import { AppShell } from "@/features/app-shell/AppShell"
 import { getConvexAuthHydrationResult } from "@/features/app-shell/convexAuthHydration"
 import { getDashboardGuildSelection } from "@/features/app-shell/dashboardGuildSelection"
@@ -328,7 +330,27 @@ export function DashboardShellClient({
 
   return (
     <AppShell
-      footerNavSections={[]}
+      footerNavSections={
+        currentArea === "discord" || currentArea === "twitch"
+          ? [
+              {
+                items: [
+                  { title: "Account", href: "/account", icon: IconUser },
+                  { title: "Billing", href: "/billing", icon: IconCreditCard },
+                  ...(staffEntry
+                    ? [
+                        {
+                          title: "Staff",
+                          href: staffEntry.href,
+                          icon: IconShieldLock,
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ]
+          : []
+      }
       showLinkedRoles={currentArea !== "billing" && currentArea !== "account"}
       navSections={
         currentArea === "discord" && pathname === "/dashboard/servers"
@@ -352,7 +374,20 @@ export function DashboardShellClient({
       }
       staffEntry={staffEntry}
     >
-      {children}
+      <ModerationDraftProvider
+        key={sessionId}
+        activeGuildId={routeDiscordGuildId}
+        readyGuilds={
+          isAuthenticated &&
+          !isLoading &&
+          directory?.clerkUserId === userId &&
+          directory?.status === "ready"
+            ? directory.guilds
+            : undefined
+        }
+      >
+        {children}
+      </ModerationDraftProvider>
     </AppShell>
   )
 }

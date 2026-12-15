@@ -1,4 +1,4 @@
-// apps/dashboard/src/features/app-shell/components/app-sidebar-nav.tsx
+"use client"
 import Link from "next/link"
 import {
   SidebarGroup,
@@ -12,10 +12,11 @@ import {
 import type { AppShellNavSection } from "@/features/app-shell/types"
 
 type AppSidebarNavProps = {
+  onNavigate?: () => void
   navSections: AppShellNavSection[]
 }
 
-export function AppSidebarNav({ navSections }: AppSidebarNavProps) {
+export function AppSidebarNav({ navSections, onNavigate }: AppSidebarNavProps) {
   return (
     <>
       {navSections.map((section, sectionIndex) => {
@@ -40,7 +41,14 @@ export function AppSidebarNav({ navSections }: AppSidebarNavProps) {
                     <SidebarMenuItem key={itemKey}>
                       <SidebarMenuButton
                         render={
-                          item.disabled ? undefined : <Link href={item.href} />
+                          item.disabled ? undefined : (
+                            <Link
+                              href={item.href}
+                              prefetch={false}
+                              aria-current={item.isActive ? "page" : undefined}
+                              onClick={onNavigate}
+                            />
+                          )
                         }
                         className={
                           item.disabled
@@ -51,7 +59,7 @@ export function AppSidebarNav({ navSections }: AppSidebarNavProps) {
                         tooltip={item.disabled ? undefined : item.title}
                         disabled={item.disabled}
                       >
-                        {Icon ? <Icon /> : null}
+                        {Icon ? <Icon aria-hidden /> : null}
                         <span>{item.title}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>

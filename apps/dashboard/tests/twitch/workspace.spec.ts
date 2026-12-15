@@ -444,7 +444,7 @@ test("alerts refreshes the connection without renewing old chat evidence", async
   )
   await page.getByRole("link", { name: "Overview", exact: true }).click()
   await expect(page.getByText("Linked account synchronized")).toBeVisible()
-  await expect(page.getByText("Loading chatbot status...")).toBeVisible()
+  await expect(page.getByText("Loading chatbot status…")).toBeVisible()
   await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 
@@ -633,3 +633,45 @@ test("mobile sidebar, dedicated editor and nine expandable alerts fit without ho
     fullPage: true,
   })
 })
+
+for (const width of [390, 820]) {
+  test(`timer keyboard focus follows selection and confirmed return at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto("/twitch/timers")
+    const group = page.getByRole("button", { name: /^Community links/ })
+    if (width === 820) {
+      await group.evaluate((button) =>
+        button.addEventListener(
+          "mousedown",
+          (event) => event.preventDefault(),
+          { once: true }
+        )
+      )
+      await group.click()
+    } else {
+      await group.focus()
+      await page.keyboard.press("Enter")
+    }
+    await expect(
+      page.getByRole("heading", { name: "Community links" })
+    ).toBeFocused()
+    const name = page.getByLabel("Group name")
+    await name.fill("Changed name")
+    const back = page.getByRole("button", { name: "Back to groups" })
+    await back.focus()
+    page.once("dialog", (dialog) => dialog.dismiss())
+    await page.keyboard.press("Enter")
+    await expect(back).toBeFocused()
+    await expect(name).toHaveValue("Changed name")
+    page.once("dialog", (dialog) => dialog.accept())
+    await page.keyboard.press("Enter")
+    await expect(group).toBeFocused()
+    await page.keyboard.press("Enter")
+    await page
+      .getByRole("button", { name: "Restore draft", exact: true })
+      .click()
+    await expect(name).toHaveValue("Changed name")
+  })
+}

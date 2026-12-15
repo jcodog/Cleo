@@ -1,5 +1,106 @@
-/* Landing accents must stay readable over the light marketing surfaces. */
-.landing-theme:not(.dark) {
-  --cleo-cyan: var(--primary);
+.landing-theme {
+  --ring: var(--primary);
+  --primary: #00687a;
   --muted-foreground: oklch(0.48 0 0);
+}
+
+.landing-theme.dark {
+  --primary: #67e8f9;
+  --primary-foreground: var(--background);
+  --muted-foreground: oklch(0.78 0 0);
+}
+
+.landing-theme a.bg-primary:hover {
+  background-color: color-mix(in srgb, var(--primary) 92%, black);
+}
+
+.landing-theme a[class~="group/button"] {
+  height: auto;
+  min-height: 1.75rem;
+  max-width: 100%;
+  padding-block: 0.25rem;
+  white-space: normal;
+  text-align: center;
+}
+
+.landing-theme main a[class~="group/button"] {
+  min-height: 2.75rem;
+}
+
+.landing-theme :focus-visible {
+  --tw-ring-color: var(--primary);
+}
+
+@layer base {
+  .landing-theme a:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+}
+
+.story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 2rem;
+  padding-block: clamp(2.5rem, 4vw, 4rem);
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 1rem;
+}
+
+@media (min-width: 48rem) {
+  .story {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4rem;
+  }
+}
+
+.story h2 {
+  font: 600 clamp(1.75rem, 3vw, 2.375rem) / 1.12 var(--font-heading);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.story > div > p {
+  max-width: 50ch;
+  margin-top: 1rem;
+  color: var(--muted-foreground);
+  line-height: 1.65;
+}
+
+.story > div > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.story > div > a:hover {
+  text-decoration: underline;
+}
+
+.story svg {
+  width: 1rem;
+}
+
+.story dl > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-block: 0.875rem;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.story dt,
+.story figcaption {
+  color: var(--muted-foreground);
+}
+
+.story figcaption {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
 }

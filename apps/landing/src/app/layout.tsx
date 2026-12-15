@@ -6,7 +6,6 @@ import { appOrigin, siteMetadata } from "@/lib/siteMetadata"
 import { landingEnv } from "@workspace/env/landing"
 import { LandingSessionProvider } from "@/components/LandingSessionProvider"
 import { ThemeProvider } from "@/components/providers/theme-provider"
-import { ThemeToggle } from "@/components/ThemeToggle"
 import { cn } from "@workspace/ui/lib/utils"
 
 // Keep the pre-paint resolver aligned with the local ThemeProvider.
@@ -50,7 +49,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="flex h-full min-h-screen w-full min-w-full flex-col overflow-x-hidden scroll-smooth bg-background text-foreground antialiased">
+      <body className="flex h-full min-h-screen w-full min-w-full flex-col bg-background text-foreground antialiased motion-safe:scroll-smooth">
         <ThemeProvider>
           <LandingSessionProvider
             publishableKey={landingEnv.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
@@ -58,9 +57,6 @@ export default function RootLayout({
           >
             {children}
           </LandingSessionProvider>
-          <div className="fixed right-5 bottom-5 z-50">
-            <ThemeToggle />
-          </div>
         </ThemeProvider>
       </body>
     </html>

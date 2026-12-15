@@ -51,10 +51,16 @@ export function OnboardingExperience({
   returnTo?: string | null
 }) {
   const safeReturnTo = getProductReturnPath(returnTo)
+  const task =
+    safeReturnTo && safeReturnTo !== "/dashboard" ? safeReturnTo : null
+  const twitch = /^\/twitch(?:[/?#]|$)/.test(task ?? "")
   const router = useRouter()
   const { user } = useUser()
   const onboarding = useQuery(api.queries.dashboard.account.onboarding.get)
-  const guilds = useQuery(api.queries.dashboard.discord.guilds.manageable.list)
+  const guilds = useQuery(
+    api.queries.dashboard.discord.guilds.manageable.list,
+    twitch ? "skip" : {}
+  )
   const completeOnboarding = useMutation(
     api.mutations.dashboard.account.onboarding.complete
   )
@@ -81,16 +87,19 @@ export function OnboardingExperience({
   const isAlreadyComplete =
     readyOnboarding !== null &&
     isCurrentOnboardingComplete(readyOnboarding.account)
-  const experienceState = getOnboardingExperienceState({
-    guildCount: guilds?.length,
-    onboarding,
-    provenanceResolutionStatus:
-      onboarding?.status === "ready" &&
-      onboarding.account.onboardingProvenance !== null
-        ? "idle"
-        : provenanceResolutionStatus,
-    syncStatus,
-  })
+  const experienceState =
+    twitch && readyOnboarding
+      ? "ready-for-task"
+      : getOnboardingExperienceState({
+          guildCount: guilds?.length,
+          onboarding,
+          provenanceResolutionStatus:
+            onboarding?.status === "ready" &&
+            onboarding.account.onboardingProvenance !== null
+              ? "idle"
+              : provenanceResolutionStatus,
+          syncStatus,
+        })
 
   useEffect(() => {
     if (
@@ -117,10 +126,10 @@ export function OnboardingExperience({
   }, [onboarding, provenanceResolutionStatus, resolveProvenance, retryToken])
 
   useEffect(() => {
-    if (isAlreadyComplete) {
+    if (isAlreadyComplete && !destination) {
       router.replace(safeReturnTo ?? "/dashboard")
     }
-  }, [isAlreadyComplete, router, safeReturnTo])
+  }, [destination, isAlreadyComplete, router, safeReturnTo])
 
   async function continueTo(path: string) {
     if (!readyOnboarding || isAlreadyComplete) {
@@ -132,7 +141,7 @@ export function OnboardingExperience({
 
     try {
       await completeOnboarding({})
-      router.replace(safeReturnTo ?? path)
+      router.replace(task ?? path)
     } catch {
       setDestination(null)
       setErrorMessage("Cleo could not save your onboarding status. Try again.")
@@ -152,10 +161,12 @@ export function OnboardingExperience({
 
   return (
     <main className="dark cleo-atmosphere relative min-h-svh overflow-hidden bg-background text-foreground">
-      <DashboardDiscordHydrator
-        onStatusChange={handleStatusChange}
-        retryToken={retryToken}
-      />
+      {(!twitch || !readyOnboarding) && (
+        <DashboardDiscordHydrator
+          onStatusChange={handleStatusChange}
+          retryToken={retryToken}
+        />
+      )}
       <div
         aria-hidden
         className="absolute top-1/2 right-[-16rem] size-[44rem] -translate-y-1/2 rounded-full border border-primary/12 shadow-[0_0_140px_color-mix(in_oklab,var(--primary)_9%,transparent)]"
@@ -192,6 +203,8 @@ export function OnboardingExperience({
         </Link>
 
         <OnboardingReady
+          task={task}
+          twitch={twitch}
           destination={destination}
           errorMessage={errorMessage}
           experienceState={experienceState}
@@ -208,6 +221,8 @@ export function OnboardingExperience({
 }
 
 function OnboardingReady({
+  task,
+  twitch,
   destination,
   errorMessage,
   experienceState,
@@ -218,9 +233,11 @@ function OnboardingReady({
   userImageUrl,
   userName,
 }: {
+  task: string | null
+  twitch: boolean
   destination: string | null
   errorMessage: string | null
-  experienceState: OnboardingExperienceState
+  experienceState: OnboardingExperienceState | "ready-for-task"
   guilds: ManageableGuild[] | undefined
   onContinue: (path: string) => Promise<void>
   onboarding: ReadyOnboarding | null
@@ -239,23 +256,33 @@ function OnboardingReady({
     identity?.avatarUrl ?? onboarding?.account.imageUrl ?? userImageUrl
   const guildList = guilds ?? []
   const hasGuilds = experienceState === "ready-with-guilds"
-  const panelTitle =
-    experienceState === "syncing-account"
-      ? "Finishing your setup"
-      : experienceState === "syncing-guilds"
-        ? "Finding your servers"
-        : experienceState === "error"
-          ? "Connection needs another try"
+  const taskLabel = twitch
+    ? "Continue to Twitch"
+    : task?.split(/[?#]/)[0] === "/dashboard/servers"
+      ? "Manage servers"
+      : "Continue"
+  const checkingAccount = experienceState === "syncing-account"
+  const panelTitle = checkingAccount
+    ? "Finishing your setup"
+    : experienceState === "syncing-guilds"
+      ? "Finding your servers"
+      : experienceState === "error"
+        ? "Connection needs another try"
+        : task
+          ? "Your account is ready"
           : hasGuilds
             ? "Choose a server"
             : "Add your first server"
-  const intro =
-    experienceState === "syncing-account"
-      ? "Your Discord sign-up is complete. Cleo is finishing the account setup needed for your dashboard."
-      : experienceState === "syncing-guilds"
-        ? "Your Cleo account is ready. We’re checking Discord for the servers you can manage."
-        : experienceState === "error"
-          ? "Your Discord account is connected, but Cleo could not finish loading your dashboard access."
+  const intro = checkingAccount
+    ? "Your Discord sign-up is complete. Cleo is finishing the account setup needed for your dashboard."
+    : experienceState === "syncing-guilds"
+      ? "Your Cleo account is ready. We’re checking Discord for the servers you can manage."
+      : experienceState === "error"
+        ? "Your Discord account is connected, but Cleo could not finish loading your dashboard access."
+        : task
+          ? twitch
+            ? "You can link your broadcaster account in the Twitch workspace."
+            : "You’re signed in with Discord."
           : hasGuilds
             ? "Cleo found servers you can manage. Choose where you want to start."
             : "Your account is ready. Add Cleo to a Discord server to open its workspace."
@@ -301,21 +328,29 @@ function OnboardingReady({
           {panelTitle}
         </h2>
 
-        {experienceState === "syncing-account" ? (
-          <OnboardingProgress message="Creating your Cleo profile and linking your Discord identity." />
+        {checkingAccount ? (
+          <OnboardingProgress message="Checking your Cleo account and Discord identity." />
         ) : experienceState === "syncing-guilds" ? (
           <OnboardingProgress message="Checking Discord for servers where you have management access." />
         ) : experienceState === "error" ? (
           <div className="mt-6 max-w-md" role="alert">
             <p className="text-sm leading-6 text-muted-foreground">
-              Nothing needs to be restarted. Retry the account and server sync
-              from here.
+              Retry the account check to continue.
             </p>
             <Button className="mt-5" onClick={onRetry} variant="outline">
               <IconRefresh aria-hidden data-icon="inline-start" />
               Try again
             </Button>
           </div>
+        ) : task ? (
+          <Button
+            className="mt-6"
+            disabled={destination !== null}
+            onClick={() => void onContinue(task)}
+          >
+            {destination === task && <Spinner data-icon="inline-start" />}
+            {taskLabel}
+          </Button>
         ) : hasGuilds ? (
           <div className="mt-6 divide-y divide-white/10 border-y border-white/10">
             {guildList.map((guild) => {
@@ -375,7 +410,7 @@ function OnboardingReady({
           </Button>
         )}
 
-        {hasGuilds ? (
+        {!task && hasGuilds ? (
           <Button
             className="mt-6"
             disabled={destination !== null}

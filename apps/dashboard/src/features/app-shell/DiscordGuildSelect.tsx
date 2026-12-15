@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs"
 import { IconChevronDown, IconPlus, IconServer } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import { cn } from "@workspace/ui/lib/utils"
+import { useSidebar } from "@workspace/ui/components/sidebar"
 import { useQuery } from "convex/react"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
@@ -66,6 +67,7 @@ function GuildIcon({
 export function DiscordGuildSelect() {
   const { userId } = useAuth()
   const router = useRouter()
+  const { setOpenMobile } = useSidebar()
   const pathname = usePathname()
   const directory = useQuery(
     api.queries.dashboard.discord.guilds.directory.list
@@ -95,6 +97,7 @@ export function DiscordGuildSelect() {
 
   /** Open installation from the directory without changing the current server selection. */
   function handleAddGuild() {
+    setOpenMobile(false)
     router.push("/dashboard/add-server")
   }
 
@@ -112,15 +115,12 @@ export function DiscordGuildSelect() {
 
   return (
     <div className="flex flex-col gap-1.5 px-1 pt-1 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
-      <p className="text-xs font-medium text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">
-        Server
-      </p>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <button
               aria-label="Select Discord guild"
-              className="flex min-h-14 w-full min-w-0 items-center gap-3 overflow-hidden rounded-md px-3 py-2.5 text-left text-sm outline-none group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:min-h-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground"
+              className="flex min-h-10 w-full min-w-0 items-center gap-3 overflow-hidden rounded-md px-1 py-1 text-left text-sm outline-none group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:min-h-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-expanded:bg-sidebar-accent aria-expanded:text-sidebar-accent-foreground"
               type="button"
             >
               <GuildIcon
@@ -139,7 +139,12 @@ export function DiscordGuildSelect() {
         />
         <DropdownMenuContent align="start" className="w-56">
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => router.push("/dashboard/servers")}>
+            <DropdownMenuItem
+              onClick={() => {
+                setOpenMobile(false)
+                router.push("/dashboard/servers")
+              }}
+            >
               <IconServer aria-hidden />
               View all servers
             </DropdownMenuItem>
@@ -156,6 +161,7 @@ export function DiscordGuildSelect() {
                   <DropdownMenuItem
                     key={guild.discordGuildId}
                     onClick={() => {
+                      setOpenMobile(false)
                       if (userId)
                         setSelectedDiscordGuildId(guild.discordGuildId, userId)
                       const href = getGuildSwitchHref(

@@ -8,7 +8,6 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@workspace/ui/components/alert"
-import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 
 import {
@@ -27,7 +26,6 @@ import {
   Empty,
   EmptyDescription,
   EmptyHeader,
-  EmptyMedia,
   EmptyTitle,
 } from "@workspace/ui/components/empty"
 import { Skeleton } from "@workspace/ui/components/skeleton"
@@ -43,7 +41,6 @@ import { toOptionalChannelValue } from "../lib/config"
 import {
   IconAlertTriangle,
   IconInfoCircle,
-  IconLogs,
   SaveStatus,
   SystemLogRow,
   WorkspaceState,
@@ -106,7 +103,7 @@ export function LogsSection({
       <WorkspaceState
         description="This Discord server has not been synced to Cleo yet."
         icon={IconInfoCircle}
-        title="Server Not Found"
+        title="Server not found"
       />
     )
   }
@@ -121,7 +118,7 @@ export function LogsSection({
       <WorkspaceState
         description="Your signed-in Discord identity does not have verified management access for these logs."
         icon={IconAlertTriangle}
-        title="Access Not Available"
+        title="Access not available"
       />
     )
   }
@@ -150,7 +147,7 @@ export function LogsSection({
   }
 
   return (
-    <div className="flex max-w-5xl flex-col gap-10">
+    <div className="flex max-w-3xl flex-col gap-9">
       <LoggingConfig
         key={overview.discordGuildId}
         isBotLeft={isBotLeft}
@@ -163,19 +160,19 @@ export function LogsSection({
       >
         <header className="space-y-2">
           <h2
-            className="font-heading text-base font-medium"
+            className="font-heading text-xl font-medium"
             id="live-cleo-events-heading"
           >
-            Live Cleo Events
+            Live Cleo events
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Guild activity captured live by Cleo&apos;s Discord gateway.
+            Events Cleo receives while connected to Discord.
           </p>
         </header>
         <div className="space-y-5">
           <AuditEventList
-            emptyDescription="Supported member, ban, channel, role, and message-delete events will appear here while Cleo is connected."
-            emptyTitle="No Live Cleo Events"
+            emptyDescription="Cleo records member, ban, channel, role and message deletion events."
+            emptyTitle="No Live Cleo events"
             events={liveEventResult.events}
           />
         </div>
@@ -189,24 +186,23 @@ export function LogsSection({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <h2
-                className="font-heading text-base font-medium"
+                className="font-heading text-xl font-medium"
                 id="discord-server-audit-log-heading"
               >
-                Discord Server Audit Log
+                Discord audit log
               </h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Recovery and backfill from Discord&apos;s server-side REST audit
-                log.
+                Sync to import recent changes recorded by Discord.
               </p>
             </div>
             <Button
-              disabled={syncState === "saving"}
+              disabled={isBotLeft || syncState === "saving"}
               onClick={handleSyncAuditLogs}
               type="button"
               variant="outline"
             >
               <IconRefresh aria-hidden data-icon="inline-start" />
-              {syncState === "saving" ? "Syncing…" : "Sync Discord Audit Log"}
+              {syncState === "saving" ? "Syncing…" : "Sync audit log"}
             </Button>
           </div>
         </header>
@@ -215,8 +211,8 @@ export function LogsSection({
           <AuditSyncSummary syncState={serverAuditResult.syncState} />
 
           <AuditEventList
-            emptyDescription="Run a manual sync once Cleo has installed server state and the server-side bot token can read Discord audit logs."
-            emptyTitle="No Discord Audit Entries"
+            emptyDescription="Sync to import entries from Discord’s audit log."
+            emptyTitle="No Discord audit entries"
             events={serverAuditResult.events}
           />
         </div>
@@ -228,19 +224,19 @@ export function LogsSection({
       >
         <header className="space-y-2">
           <h2
-            className="font-heading text-base font-medium"
+            className="font-heading text-xl font-medium"
             id="dashboard-audit-log-heading"
           >
-            Dashboard Audit Log
+            Dashboard changes
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Configuration changes made from this dashboard workspace.
+            Settings your team changed in Cleo.
           </p>
         </header>
         <div className="space-y-5">
           <AuditEventList
-            emptyDescription="Module and channel configuration saves will appear here with the signed-in Discord identity where available."
-            emptyTitle="No Dashboard Audit Events"
+            emptyDescription="Saved changes appear here with the editor’s Discord identity when available."
+            emptyTitle="No dashboard changes"
             events={dashboardAuditResult.events}
           />
         </div>
@@ -252,13 +248,13 @@ export function LogsSection({
       >
         <header className="space-y-2">
           <h2
-            className="font-heading text-base font-medium"
+            className="font-heading text-xl font-medium"
             id="system-logs-heading"
           >
-            System Logs
+            System logs
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Guild-scoped system errors and backend operational logs.
+            Errors and service events for this server.
           </p>
         </header>
         <div className="space-y-5">
@@ -273,18 +269,9 @@ export function LogsSection({
               ))}
             </div>
           ) : (
-            <Empty className="min-h-40 rounded-none px-0">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <IconLogs aria-hidden />
-                </EmptyMedia>
-                <EmptyTitle>No Guild-Scoped System Logs</EmptyTitle>
-                <EmptyDescription>
-                  Cleo has not recorded any system logs with metadata for this
-                  Discord server.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <p className="text-sm text-muted-foreground">
+              No system logs for this server.
+            </p>
           )}
         </div>
       </section>
@@ -355,14 +342,11 @@ function LoggingConfig({
         aria-labelledby="logging-heading"
       >
         <header className="space-y-2">
-          <h2
-            className="font-heading text-base font-medium"
-            id="logging-heading"
-          >
+          <h2 className="font-heading text-xl font-medium" id="logging-heading">
             Logging
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Configure Discord delivery for Cleo operational events.
+            Choose which events Cleo sends to Discord.
           </p>
         </header>
         <div className="space-y-5">
@@ -375,6 +359,7 @@ function LoggingConfig({
                 </FieldDescription>
               </FieldContent>
               <Switch
+                className="mr-3"
                 aria-label="Discord logging"
                 checked={enabled}
                 disabled={disabled}
@@ -422,7 +407,7 @@ function LoggingConfig({
             <SaveStatus errorMessage={errorMessage} state={saveState} />
 
             <Button className="self-start" disabled={disabled} type="submit">
-              {saveState === "saving" ? "Saving…" : "Save Logging"}
+              {saveState === "saving" ? "Saving…" : "Save logging"}
             </Button>
           </FieldGroup>
         </div>
@@ -444,31 +429,25 @@ function AuditSyncSummary({
   } | null
 }) {
   if (!syncState) {
-    return (
-      <div className="grid gap-4 py-2 sm:grid-cols-3">
-        <AuditSummaryItem label="Sync Status" value="Not Synced" />
-        <AuditSummaryItem label="Last Sync" value="Not Synced" />
-        <AuditSummaryItem label="Newest Entry" value="Not Synced" />
-      </div>
-    )
+    return <p className="text-sm text-muted-foreground">Not synced yet</p>
   }
 
   return (
     <div className="grid gap-4 py-2 sm:grid-cols-3">
       <AuditSummaryItem
-        label="Sync Status"
+        label="Sync status"
         value={toTitleCase(syncState.lastSyncStatus)}
       />
       <AuditSummaryItem
-        label="Last Sync"
+        label="Last sync"
         value={formatDateTime(syncState.lastSyncedAt)}
       />
       <AuditSummaryItem
-        label="Newest Entry"
+        label="Newest entry"
         value={
           syncState.newestOccurredAt
             ? formatDateTime(syncState.newestOccurredAt)
-            : "Not Synced"
+            : "Not synced"
         }
       />
       {syncState.lastSyncError ? (
@@ -501,11 +480,8 @@ function AuditEventList({
 }) {
   if (events.length === 0) {
     return (
-      <Empty className="min-h-40 rounded-none px-0">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <IconLogs aria-hidden />
-          </EmptyMedia>
+      <Empty className="items-start rounded-none border-y px-0 py-4 text-left">
+        <EmptyHeader className="items-start text-left">
           <EmptyTitle>{emptyTitle}</EmptyTitle>
           <EmptyDescription>{emptyDescription}</EmptyDescription>
         </EmptyHeader>
@@ -547,16 +523,17 @@ function AuditEventRow({
           {event.details.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-2">
               {event.details.map((detail) => (
-                <Badge key={detail} variant="outline">
+                <span className="text-xs text-muted-foreground" key={detail}>
                   {detail}
-                </Badge>
+                </span>
               ))}
             </div>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Badge variant="secondary">{toTitleCase(event.source)}</Badge>
-          <Badge variant="outline">{toTitleCase(event.eventType)}</Badge>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {toTitleCase(event.eventType)}
+          </span>
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
@@ -577,7 +554,7 @@ function SyncStatus({
     return (
       <Alert>
         <IconInfoCircle aria-hidden />
-        <AlertTitle>Audit Log Synced</AlertTitle>
+        <AlertTitle>Audit log synced</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
       </Alert>
     )
@@ -587,9 +564,9 @@ function SyncStatus({
     return (
       <Alert variant="destructive">
         <IconAlertTriangle aria-hidden />
-        <AlertTitle>Audit Sync Unavailable</AlertTitle>
+        <AlertTitle>Audit sync unavailable</AlertTitle>
         <AlertDescription>
-          {message ?? "Try again after Discord REST access is available."}
+          {message ?? "Try syncing again later."}
         </AlertDescription>
       </Alert>
     )
@@ -600,11 +577,11 @@ function SyncStatus({
 
 function toSyncMessage(status: string): string {
   if (status === "pendingBotSync") {
-    return "Cleo needs REST-verified installed server state before Discord audit logs can be read."
+    return "Verify Cleo’s installation before syncing the audit log."
   }
 
   if (status === "auditLogSyncUnavailable") {
-    return "Discord REST audit logs could not be loaded with the current server-side configuration."
+    return "Cleo couldn’t read the audit log. Try again later."
   }
 
   return "Audit logs could not be synced for this server."

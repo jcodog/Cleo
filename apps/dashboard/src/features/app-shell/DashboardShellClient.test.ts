@@ -111,7 +111,7 @@ test("Twitch shell renders account settings navigation through the shared sideba
     props.footerNavSections
       ?.flatMap((section) => section.items)
       .map((item) => item.href),
-    []
+    ["/account", "/billing"]
   )
   assert.equal(items[0]?.title, "Overview")
   assert.equal(items[0]?.href, "/twitch")

@@ -1,0 +1,9 @@
+/* Base UI portals mount under body, outside the sidebar provider. */
+body:has([data-platform-shell]) {
+  --ring: var(--primary);
+}
+
+.dark body:has([data-platform-shell]) {
+  --primary: var(--cleo-cyan);
+  --primary-foreground: var(--background);
+}
