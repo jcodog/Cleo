@@ -1,0 +1,64 @@
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_bd21dd3079d7fc::t_cf07e51b752204 542-550,639-649,705,707-714,716-717,719-731,734,737-741,743-753,755-780
+  s_bd21dd3079d7fc::t_6e2fb771007b47 1-2,671-677,732
+  s_bd21dd3079d7fc::t_e828de0def4abc 704
+  s_bd21dd3079d7fc::t_64c8ca31b8fd17 706
+  s_bd21dd3079d7fc::t_d1a28c74e41e19 715
+  s_bd21dd3079d7fc::t_28667bd9488b13 718
+  s_bd21dd3079d7fc::t_84416c4ffdcb2a 733
+  s_bd21dd3079d7fc::t_f0a727e59b9ff4 735-736
+  s_bd21dd3079d7fc::t_f7f3b9d5740242 742
+  s_bd21dd3079d7fc::t_9de54958eba222 754
+apps/dashboard/src/features/twitch/ChatTimers.tsx
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 100,110,150,169,202
+apps/dashboard/src/features/app-shell/DashboardShellClient.tsx
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 377-388
+apps/dashboard/src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell.tsx
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 127-130
+apps/dashboard/tests/twitch/community-fixture.tsx
+  s_bd21dd3079d7fc::t_06c328aa13f286 1,86,94-98,159,356-370,372
+apps/dashboard/src/features/discord-guild-workspace/ModerationDrafts.tsx
+  s_bd21dd3079d7fc::t_d107c29663df93 19-27,29-44
+apps/dashboard/src/features/onboarding/OnboardingExperience.tsx
+  s_bd21dd3079d7fc::t_6e2fb771007b47 56
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 60-63,90-102,129,132,165-168,207,225,237,240,261,264,332,338
+  s_bd21dd3079d7fc::t_56766170da2e25 164
+  s_bd21dd3079d7fc::t_e2b4a315064ec5 169
+apps/dashboard/src/features/app-shell/AppSidebar.tsx
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 55
+apps/dashboard/src/features/twitch/TwitchWorkspace.tsx
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 182-184,186,188,190-192
+  s_bd21dd3079d7fc::t_6e2fb771007b47 181
+  s_bd21dd3079d7fc::t_c1ce685d270bb2 185
+  s_bd21dd3079d7fc::t_0dd657c38f19ef 187
+  s_bd21dd3079d7fc::t_fa4fd7c3a3fe51 189
+apps/landing/src/app/landing.css
+  s_bd21dd3079d7fc::t_abc1851d8e2f06 30-33
+apps/dashboard/src/features/onboarding/OnboardingExperience.test.ts
+  s_bd21dd3079d7fc::t_cf07e51b752204 19-21,29-31,34-35,46-64,118-135,137,144,152-153,155,158,161,164
+  s_bd21dd3079d7fc::t_c9b60cb416b3b2 32-33
+  s_bd21dd3079d7fc::t_8a596811ac55ec 154
+  s_bd21dd3079d7fc::t_46573b57027651 159
+apps/dashboard/tests/twitch/workspace.spec.ts
+  s_bd21dd3079d7fc::t_cf07e51b752204 644,646-647,649-656
+  s_bd21dd3079d7fc::t_f885c550e7d15e 645
+  s_bd21dd3079d7fc::t_d690304dace0dc 648
+apps/dashboard/src/features/twitch/components.test.ts
+  s_bd21dd3079d7fc::t_09ce313d6f3344 310-318,338,343,349,352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "044c9bf68abf7d315b8101f74a7095330ec63f18",
+  "prompts": {},
+  "sessions": {
+    "s_bd21dd3079d7fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a275d5-3fcb-7782-9b77-24992c368b25",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
