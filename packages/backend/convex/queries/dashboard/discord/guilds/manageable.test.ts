@@ -7,6 +7,10 @@ import { api } from "../../../../_generated/api"
 import schema from "../../../../schema"
 
 const modules = {
+  "./queries/dashboard/discord/guilds/systemLogs.ts": () =>
+    import("./systemLogs"),
+  "./queries/dashboard/discord/guilds/auditEvents.ts": () =>
+    import("./auditEvents"),
   "./queries/dashboard/discord/guilds/directory.ts": () =>
     import("./directory"),
   "./_generated/server.js": () => import("../../../../_generated/server.js"),
@@ -16,11 +20,8 @@ const modules = {
     import("./manageable"),
 }
 
-test("guild recency belongs to each manager's verified membership", async (t) => {
+async function setupManagers(now: number) {
   const convex = convexTest({ schema, modules })
-  const now = Date.now()
-  let clock = now
-  t.mock.method(Date, "now", () => clock)
   const firstClerkUserId = "clerk_first_manager"
   const secondClerkUserId = "clerk_second_manager"
 
@@ -87,6 +88,28 @@ test("guild recency belongs to each manager's verified membership", async (t) =>
     }
   )
 
+  return {
+    convex,
+    firstClerkUserId,
+    secondClerkUserId,
+    firstMembershipId,
+    secondMembershipId,
+    guildId,
+  }
+}
+
+test("guild recency belongs to each manager's verified membership", async (t) => {
+  const now = Date.now()
+  let clock = now
+  t.mock.method(Date, "now", () => clock)
+  const {
+    convex,
+    firstClerkUserId,
+    secondClerkUserId,
+    firstMembershipId,
+    secondMembershipId,
+    guildId,
+  } = await setupManagers(now)
   const firstGuilds = await convex
     .withIdentity({ subject: firstClerkUserId })
     .query(api.queries.dashboard.discord.guilds.manageable.list, {})
@@ -97,6 +120,8 @@ test("guild recency belongs to each manager's verified membership", async (t) =>
   const directory = await convex
     .withIdentity({ subject: firstClerkUserId })
     .query(api.queries.dashboard.discord.guilds.directory.list, {})
+  assert.equal(directory.status, "ready")
+  assert.equal(directory.completeUntil, undefined)
   assert.equal(directory.clerkUserId, firstClerkUserId)
   assert.equal(directory.guilds[0]?.lastOpenedAt, 100)
   assert.equal(directory.guilds[0]?.verified, true)
@@ -120,4 +145,91 @@ test("guild recency belongs to each manager's verified membership", async (t) =>
   assert.equal(stored.firstMembership?.lastOpenedAt, now + 300)
   assert.equal(stored.secondMembership?.lastOpenedAt, 200)
   assert.equal(stored.guild?.lastOpenedAt, undefined)
+})
+
+test("overview returns the newest five dashboard events and logs retain the full deduplicated page", async () => {
+  const now = Date.now()
+  const { convex, firstClerkUserId, guildId } = await setupManagers(now)
+  const discordGuildId = "123456789012345678"
+  const expected = await convex.run(async (ctx) => {
+    const ids = []
+    for (let i = 0; i < 52; i++) {
+      await ctx.db.insert("guildAuditEvents", {
+        guildId,
+        discordGuildId,
+        source: i === 51 ? "bot-action" : "dashboard",
+        eventType: "edit",
+        summary: String(i),
+        createdAt: now,
+        occurredAt: now + i,
+      })
+      ids.push(
+        await ctx.db.insert("errorLogs", {
+          ...(i % 3 === 0 ? {} : { guildId }),
+          ...(i % 3 === 1 ? {} : { discordGuildId }),
+          source: i % 2 ? "backend" : "dashboard",
+          level: "error",
+          message: "private",
+          createdAt: now + i,
+        })
+      )
+    }
+    return ids.reverse().slice(0, 25)
+  })
+  const manager = convex.withIdentity({ subject: firstClerkUserId })
+  const { auditEvents, systemLogs } = api.queries.dashboard.discord.guilds
+  const args = { discordGuildId, source: "dashboard" } as const
+  const recent = await manager.query(auditEvents.list, { ...args, limit: 5 })
+  const full = await manager.query(auditEvents.list, args)
+  const logs = await manager.query(systemLogs.list, { discordGuildId })
+  assert.ok(
+    recent.status === "ready" &&
+      full.status === "ready" &&
+      logs.status === "ready"
+  )
+  assert.equal(full.events.length, 50)
+  assert.deepEqual(recent.events, full.events.slice(0, 5))
+  assert.equal(recent.events[0]?.summary, "50")
+  assert.deepEqual(
+    logs.logs.map((log) => log.logId),
+    expected
+  )
+  assert.deepEqual(
+    await convex.query(auditEvents.list, { ...args, limit: 5 }),
+    { status: "forbidden" }
+  )
+})
+
+test("only a fresh complete directory confirms absence", async (t) => {
+  const now = Date.now()
+  let clock = now
+  t.mock.method(Date, "now", () => clock)
+  const { convex, firstClerkUserId, firstMembershipId } =
+    await setupManagers(now)
+  const manager = convex.withIdentity({ subject: firstClerkUserId })
+  const list = () =>
+    manager.query(api.queries.dashboard.discord.guilds.directory.list, {})
+  assert.equal((await list()).completeUntil, undefined)
+  await convex.run(async (ctx) => {
+    const account = await ctx.db.query("linkedAccounts").first()
+    assert.ok(account)
+    await ctx.db.insert("discordGuildRefreshes", {
+      userId: account.userId,
+      discordUserId: account.providerAccountId,
+      linkedAccountId: account._id,
+      revision: 1,
+      startedAt: now,
+      state: "complete",
+      phase: "incoming",
+      offset: 0,
+      guilds: [],
+      reconciliation: false,
+    })
+    await ctx.db.patch(firstMembershipId, { canManage: false, revokedAt: now })
+  })
+  const directory = await list()
+  assert.deepEqual(directory.guilds, [])
+  assert.equal(directory.completeUntil, now + 300000)
+  clock += 300000
+  assert.equal((await list()).completeUntil, undefined)
 })

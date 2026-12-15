@@ -31,16 +31,14 @@ export function OverviewSection({
   const live = useLiveNotifications(overview.discordGuildId)
   const dashboardAuditResult = useQuery(
     api.queries.dashboard.discord.guilds.auditEvents.list,
-    { discordGuildId: overview.discordGuildId, source: "dashboard" }
+    { discordGuildId: overview.discordGuildId, source: "dashboard", limit: 5 }
   )
   const supportResult = useQuery(
     api.queries.dashboard.discord.guilds.support.get,
     { discordGuildId: overview.discordGuildId }
   )
   const recentEvents =
-    dashboardAuditResult?.status === "ready"
-      ? dashboardAuditResult.events.slice(0, 5)
-      : []
+    dashboardAuditResult?.status === "ready" ? dashboardAuditResult.events : []
 
   return (
     <div className="grid min-w-0 gap-10 xl:grid-cols-2 xl:gap-14">

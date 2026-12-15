@@ -83,12 +83,6 @@ test("Twitch shell renders account settings navigation through the shared sideba
   const shell = () => {
     const element = DashboardShellClient({
       children: null,
-      preloadedManageableGuilds: {
-        __type: api.queries.dashboard.discord.guilds.manageable.list,
-        _name: "test",
-        _argsJSON: "{}",
-        _valueJSON: "[]",
-      },
       preloadedStaffAccess: {
         __type: api.queries.dashboard.staff.access.get,
         _name: "test",

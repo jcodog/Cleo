@@ -92,12 +92,6 @@ test("actual dashboard navigation uses in-scope Next links without new-window ta
     pathname = path
     const shell = DashboardShellClient({
       children: null,
-      preloadedManageableGuilds: {
-        __type: api.queries.dashboard.discord.guilds.manageable.list,
-        _name: "guilds",
-        _argsJSON: "{}",
-        _valueJSON: "[]",
-      },
       preloadedStaffAccess: {
         __type: api.queries.dashboard.staff.access.get,
         _name: "staff",
