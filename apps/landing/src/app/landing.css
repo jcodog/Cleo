@@ -38,6 +38,44 @@
   }
 }
 
+.portrait {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1;
+}
+
+.portrait::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle closest-side at 35% 35%, var(--primary), transparent),
+    radial-gradient(circle closest-side at 65% 65%, #818cf8, transparent);
+  opacity: 0.32;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portrait::before {
+    animation: portrait-light 1.2s ease-out;
+  }
+
+  .story a svg {
+    transition: transform 160ms ease-out;
+  }
+
+  .story a:is(:hover, :focus-visible) svg {
+    transform: translateX(0.2rem);
+  }
+}
+
+@keyframes portrait-light {
+  from {
+    opacity: 0.1;
+  }
+}
+
 .story {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

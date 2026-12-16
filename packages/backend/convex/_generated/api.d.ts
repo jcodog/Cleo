@@ -2688,6 +2688,7 @@ export declare const api: {
               "public",
               {
                 discordGuildId: string;
+                limit?: 5;
                 source?: "dashboard" | "discord-audit-log" | "bot-action";
               },
               | { status: "notFound" }
@@ -2760,6 +2761,7 @@ export declare const api: {
               {},
               {
                 clerkUserId: string | null;
+                completeUntil?: number;
                 guilds: Array<{
                   discordGuildId: string;
                   iconUrl?: string;

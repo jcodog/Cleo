@@ -67,6 +67,7 @@ const directoryGuilds = [
   },
 ]
 let directory = {
+  completeUntil: (verifiedAt + 300000) as number | undefined,
   clerkUserId: "fixture-clerk" as string | null,
   status: "ready",
   guilds: directoryGuilds,
@@ -89,6 +90,11 @@ window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
   if (event.detail.overview) overviewStatus = event.detail.overview
   directory = {
+    completeUntil: event.detail.partial
+      ? undefined
+      : event.detail.expired
+        ? verifiedAt - 1
+        : verifiedAt + 300000,
     clerkUserId: event.detail.unavailableAccount ? null : "fixture-clerk",
     status: event.detail.status,
     guilds: event.detail.empty
@@ -600,35 +606,23 @@ export function CommunityFixture() {
 function NavigationFixture() {
   const pathname = usePathname()
   const guildId = getRouteDiscordGuildId(pathname)
-  const [preloads, setPreloads] = useState<{
-    guilds: Preloaded<
-      typeof api.queries.dashboard.discord.guilds.manageable.list
-    >
-    staff: Preloaded<typeof api.queries.dashboard.staff.access.get>
-  }>()
+  const [staff, setStaff] =
+    useState<Preloaded<typeof api.queries.dashboard.staff.access.get>>()
   useEffect(() => {
     let active = true
     const options = { url: location.origin, skipConvexDeploymentUrlCheck: true }
-    void Promise.all([
-      preloadQuery(
-        api.queries.dashboard.discord.guilds.manageable.list,
-        {},
-        options
-      ),
-      preloadQuery(api.queries.dashboard.staff.access.get, {}, options),
-    ]).then(([guilds, staff]) => {
-      if (active) setPreloads({ guilds, staff })
-    })
+    void preloadQuery(api.queries.dashboard.staff.access.get, {}, options).then(
+      (value) => {
+        if (active) setStaff(value)
+      }
+    )
     return () => {
       active = false
     }
   }, [guildId])
-  if (!preloads) return <p>Loading fixture</p>
+  if (!staff) return <p>Loading fixture</p>
   return (
-    <DashboardShellClient
-      preloadedManageableGuilds={preloads.guilds}
-      preloadedStaffAccess={preloads.staff}
-    >
+    <DashboardShellClient preloadedStaffAccess={staff}>
       <div className="w-full min-w-0">
         <DashboardDiscordHydrator>
           {pathname === "/twitch" ? (

@@ -9,7 +9,7 @@ import {
   type MutationCtx,
 } from "./_generated/server"
 import { internal } from "./_generated/api"
-import type { Id } from "./_generated/dataModel"
+import type { Doc, Id } from "./_generated/dataModel"
 import { requireCurrentUser } from "./lib/auth"
 import { setEventConsumer } from "./lib/twitchConsumers"
 import { userDoc, linkedAccountDoc } from "./lib/validators"
@@ -75,13 +75,14 @@ export function chatEvidence(
 ): string {
   return JSON.stringify([account.user, account.discord, account.twitch])
 }
-export async function runtimeReady(
-  ctx: QueryCtx | MutationCtx
-): Promise<boolean> {
-  const runtime = await ctx.db
+function getRuntime(ctx: QueryCtx | MutationCtx) {
+  return ctx.db
     .query("twitchBotRuntime")
     .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
     .unique()
+}
+
+function isRuntimeReady(runtime: Doc<"twitchBotRuntime"> | null) {
   return (
     !!runtime &&
     runtime.clientId === backendEnv.TWITCH_CLIENT_ID &&
@@ -89,6 +90,10 @@ export async function runtimeReady(
     runtime.updatedAt > Date.now() - 90000
   )
 }
+export async function runtimeReady(ctx: QueryCtx | MutationCtx) {
+  return isRuntimeReady(await getRuntime(ctx))
+}
+
 export const context = internalQuery({
   args: { userId: v.id("users") },
   returns: v.object({
@@ -373,13 +378,10 @@ export const status = query({
       .query("twitchChatConnections")
       .withIndex("by_user", (q) => q.eq("userId", user._id))
       .unique()
-    const runtime = await ctx.db
-      .query("twitchBotRuntime")
-      .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
-      .unique()
+    const runtime = await getRuntime(ctx)
     return {
       activated: backendEnv.TWITCH_CHAT_PRESENCE_ENABLED === "true",
-      botReady: await runtimeReady(ctx),
+      botReady: isRuntimeReady(runtime),
       botValidUntil: runtime ? runtime.updatedAt + 90000 : 0,
       clerkUserId: user.clerkUserId,
       lastVerifiedAt: diagnostic?.lastVerifiedAt,

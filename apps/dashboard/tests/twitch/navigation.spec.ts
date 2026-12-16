@@ -759,6 +759,15 @@ for (const away of [true, false]) {
       await update(status)
       expect(await warns()).toBe(true)
     }
+    for (const evidence of [{ partial: true }, { expired: true }]) {
+      await page.evaluate(
+        (detail) =>
+          dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+        { status: "ready", removed: true, ...evidence }
+      )
+      expect(await warns()).toBe(true)
+    }
+    await update("unavailable")
     if (!away) {
       await page.goBack()
       await expect(

@@ -79,7 +79,10 @@ test("actual app layout starts authenticated preloads together and enforces onbo
     const rendering = layout({ children: "product content" })
     void rendering.catch(() => {})
     await new Promise<void>((resolve) => setImmediate(resolve))
-    assert.equal(calls.length, 3, "all three queries start before any resolves")
+    assert.deepEqual(calls, [
+      "queries/dashboard/account/onboarding:get",
+      "queries/dashboard/staff/access:get",
+    ])
     resolveReads.forEach((resolve) => resolve())
     return rendering
   }
@@ -95,13 +98,12 @@ test("actual app layout starts authenticated preloads together and enforces onbo
     isValidElement<{
       children: ReactNode
       preloadedStaffAccess: unknown
-      preloadedManageableGuilds: unknown
     }>(tree.props.children)
   )
   assert.equal(tree.props.children.type, DashboardShellClient)
   assert.equal(tree.props.children.props.children, "product content")
   assert.ok(tree.props.children.props.preloadedStaffAccess)
-  assert.ok(tree.props.children.props.preloadedManageableGuilds)
+  assert.equal("preloadedManageableGuilds" in tree.props.children.props, false)
   preloadFailure = new Error(
     JSON.stringify({
       code: "Unauthenticated",

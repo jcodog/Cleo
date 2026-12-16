@@ -33,18 +33,12 @@ const AppLayout = async ({
   let preloads: [
     Preloaded<typeof api.queries.dashboard.account.onboarding.get>,
     Preloaded<typeof api.queries.dashboard.staff.access.get>,
-    Preloaded<typeof api.queries.dashboard.discord.guilds.manageable.list>,
   ]
   try {
     const token = await getConvexAuthToken()
     preloads = await Promise.all([
       preloadQuery(api.queries.dashboard.account.onboarding.get, {}, { token }),
       preloadQuery(api.queries.dashboard.staff.access.get, {}, { token }),
-      preloadQuery(
-        api.queries.dashboard.discord.guilds.manageable.list,
-        {},
-        { token }
-      ),
     ])
   } catch (error) {
     if (!isRejectedConvexSession(error)) throw error
@@ -54,8 +48,7 @@ const AppLayout = async ({
       />
     )
   }
-  const [preloadedOnboarding, preloadedStaffAccess, preloadedManageableGuilds] =
-    preloads
+  const [preloadedOnboarding, preloadedStaffAccess] = preloads
   if (
     applicationEntryPath(preloadedQueryResult(preloadedOnboarding)) ===
     "/onboarding"
@@ -64,10 +57,7 @@ const AppLayout = async ({
   }
   return (
     <OnboardingGuard preloadedOnboarding={preloadedOnboarding}>
-      <DashboardShellClient
-        preloadedManageableGuilds={preloadedManageableGuilds}
-        preloadedStaffAccess={preloadedStaffAccess}
-      >
+      <DashboardShellClient preloadedStaffAccess={preloadedStaffAccess}>
         {children}
       </DashboardShellClient>
     </OnboardingGuard>

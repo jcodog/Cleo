@@ -9,6 +9,8 @@ import {
   type SetStateAction,
 } from "react"
 
+import { useExpired } from "@/features/app-shell/useExpired"
+
 type Drafts = Record<string, string | undefined>
 
 export const ModerationDrafts = createContext<
@@ -19,21 +21,25 @@ export const ModerationDrafts = createContext<
 export function ModerationDraftProvider({
   children,
   activeGuildId,
-  readyGuilds,
+  readyDirectory,
 }: {
   children: ReactNode
   activeGuildId: string | null | undefined
-  readyGuilds?: readonly { discordGuildId: string }[]
+  readyDirectory?: {
+    completeUntil?: number
+    guilds: readonly { discordGuildId: string }[]
+  }
 }) {
   const state = useState<Drafts>({})
   const [drafts, setDrafts] = state
   // The open workspace reconciles its directory and overview before clearing.
-  if (readyGuilds) {
+  const expired = useExpired(readyDirectory?.completeUntil)
+  if (readyDirectory?.completeUntil && !expired) {
     const removed = Object.keys(drafts).filter(
       (id) =>
         drafts[id] !== undefined &&
         id !== activeGuildId &&
-        !readyGuilds.some((guild) => guild.discordGuildId === id)
+        !readyDirectory.guilds.some((guild) => guild.discordGuildId === id)
     )
     if (removed.length) {
       const next = { ...drafts }
