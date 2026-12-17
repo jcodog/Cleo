@@ -84,6 +84,7 @@ let health = {
   authorization: "ready",
   chat: "ready",
   checkedAt: Date.now(),
+  lastVerifiedAt: Date.now(),
 }
 const settings = { configs: [], subscriptions: [] }
 const connection = {
@@ -310,6 +311,8 @@ window.addEventListener("timer-fixture", (event) => {
       })),
     }
   if ("refreshing" in detail) refreshing = detail.refreshing === true
+  if ("verificationFailed" in detail && detail.verificationFailed === true)
+    health = { ...health, authorization: "unavailable", checkedAt: Date.now() }
   if ("chatRevoked" in detail && detail.chatRevoked === true)
     health = { ...health, chat: "revoked" }
   if ("revoked" in detail && detail.revoked === true)

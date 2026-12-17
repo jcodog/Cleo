@@ -425,6 +425,38 @@ test("legacy Twitch results survive hard reload while controls wait for live evi
   await expect(page.getByText("Chat connected")).toBeVisible()
 })
 
+test("a failed Twitch verification after reload cannot extend cached bot readiness", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/twitch")
+  const bot = page.getByRole("region", { name: "Chatbot connection" })
+  const ready = bot.getByText("Ready", { exact: true })
+  await expect(ready).toBeVisible()
+  await page.evaluate(() =>
+    history.replaceState(null, "", "/twitch?refreshing")
+  )
+  await page.reload()
+  await expect(ready).toBeVisible()
+  await expect(
+    bot.getByRole("button", { name: "Retry chat connection" })
+  ).toBeDisabled()
+  await page.clock.fastForward(60000)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", {
+        detail: { refreshing: false, verificationFailed: true },
+      })
+    )
+  )
+  await expect(
+    bot.getByText(/Provider unavailable.*Last verified.*stale/)
+  ).toBeVisible()
+  await expect(ready).toBeVisible()
+  await page.clock.fastForward(31000)
+  await expect(bot.getByText("Readiness unavailable")).toBeVisible()
+})
+
 test("alerts refreshes the connection without renewing old chat evidence", async ({
   page,
 }) => {

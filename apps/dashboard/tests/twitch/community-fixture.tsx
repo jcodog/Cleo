@@ -136,10 +136,27 @@ let purchaseView = {
     : [],
 }
 export function communityQuery(path: string, args?: unknown) {
-  if (path === "queries/dashboard/discord/guilds/auditEvents:list")
+  if (path === "queries/dashboard/discord/guilds/auditEvents:list") {
+    if (params.has("legacyAudit") && args && typeof args === "object") {
+      if ("limit" in args) throw new Error("Unexpected field limit")
+      if ("source" in args && args.source === "dashboard")
+        return {
+          status: "ready",
+          syncState: null,
+          events: Array.from({ length: 50 }, (_, index) => ({
+            auditEventId: String(index),
+            summary: `Change ${50 - index}`,
+            source: "dashboard",
+            eventType: "edit",
+            details: [],
+            occurredAt: 1700000000000 - index,
+          })),
+        }
+    }
     return params.has("auditDenied")
       ? { status: "forbidden" }
       : { status: "ready", events: [], syncState: null }
+  }
   if (path === "queries/dashboard/discord/guilds/systemLogs:list")
     return { status: "ready", logs: [] }
   if (path === "queries/dashboard/discord/guilds/support:get")

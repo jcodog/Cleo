@@ -506,6 +506,24 @@ for (const width of [390, 1440]) {
   })
 }
 
+test("legacy audit arguments show five changes on overview and all 50 in logs", async ({
+  page,
+}) => {
+  const server = "/dashboard/333333333333333333"
+  const query = "?community&navigation&workspaceGate&overview=ready&legacyAudit"
+  await page.goto(server + query)
+  const changes = page.getByText(/^Change \d+$/)
+  await expect(changes).toHaveText([
+    "Change 50",
+    "Change 49",
+    "Change 48",
+    "Change 47",
+    "Change 46",
+  ])
+  await page.goto(server + "/logs" + query)
+  await expect(changes).toHaveCount(50)
+})
+
 test("server tools keep rollout, audit access and bot departure distinct", async ({
   page,
 }) => {

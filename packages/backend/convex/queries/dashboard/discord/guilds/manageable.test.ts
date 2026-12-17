@@ -167,7 +167,8 @@ test("overview returns the newest five dashboard events and logs retain the full
         await ctx.db.insert("errorLogs", {
           ...(i % 3 === 0 ? {} : { guildId }),
           ...(i % 3 === 1 ? {} : { discordGuildId }),
-          source: i % 2 ? "backend" : "dashboard",
+          // 32 backend rows per index, including 16 present in both.
+          source: i < 48 ? "backend" : "dashboard",
           level: "error",
           message: "private",
           createdAt: now + i,
