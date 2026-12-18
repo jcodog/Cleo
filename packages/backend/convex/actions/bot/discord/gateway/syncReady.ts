@@ -106,7 +106,5 @@ export function createReadyShardKey(
   shardCount: number,
   shardId: number
 ): string {
-  // Include shardCount so reconciliation only marks absences for the topology
-  // represented by the current READY snapshot.
   return `${shardCount}:${shardId}`
 }

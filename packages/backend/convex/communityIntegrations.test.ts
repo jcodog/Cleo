@@ -72,6 +72,29 @@ function catalogueFixture(url: string) {
   return undefined
 }
 const modules = {
+  "./actions/dashboard/discord/install/createServerInstall.ts": () =>
+    import("./actions/dashboard/discord/install/createServerInstall"),
+  "./actions/dashboard/discord/install/completeServerInstall.ts": () =>
+    import("./actions/dashboard/discord/install/completeServerInstall"),
+  "./actions/dashboard/discord/guilds/verifyInstalled.ts": () =>
+    import("./actions/dashboard/discord/guilds/verifyInstalled"),
+  "./queries/dashboard/discord/install/context.ts": () =>
+    import("./queries/dashboard/discord/install/context"),
+  "./mutations/dashboard/discord/guilds/upsertRestVerified.ts": () =>
+    import("./mutations/dashboard/discord/guilds/upsertRestVerified"),
+  "./mutations/dashboard/discord/installSessions/upsert.ts": () =>
+    import("./mutations/dashboard/discord/installSessions/upsert"),
+  "./mutations/dashboard/discord/guildAuditEvents/upsertDiscordAuditLogs.ts":
+    () =>
+      import("./mutations/dashboard/discord/guildAuditEvents/upsertDiscordAuditLogs"),
+  "./actions/bot/discord/gateway/syncReady.ts": () =>
+    import("./actions/bot/discord/gateway/syncReady"),
+  "./actions/bot/discord/gateway/guildJoined.ts": () =>
+    import("./actions/bot/discord/gateway/guildJoined"),
+  "./actions/bot/discord/gateway/guildLeft.ts": () =>
+    import("./actions/bot/discord/gateway/guildLeft"),
+  "./mutations/bot/discord/guildConfigs/ensure.ts": () =>
+    import("./mutations/bot/discord/guildConfigs/ensure"),
   "./mutations/bot/discord/guilds/markBotLeft.ts": () =>
     import("./mutations/bot/discord/guilds/markBotLeft"),
   "./mutations/bot/discord/guilds/syncReadyBatch.ts": () =>
@@ -274,6 +297,91 @@ async function savedServer() {
   return { ...f, check }
 }
 
+test("Discord install actions wait for Gateway confirmation and never reinstall on REST presence", async (t) => {
+  const f = await fixture()
+  const { install, guilds } = api.actions.dashboard.discord
+  const { guildJoined, guildLeft } = api.actions.bot.discord.gateway
+  const secret = "fixture-bot-secret"
+  const leftAt = Date.now() + 1
+  await f.t.action(guildLeft.sync, {
+    secret,
+    guild: { discordGuildId, leftAt },
+  })
+  const departed = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  const guild = { id: discordGuildId, name: "Discord server" }
+  let present = true
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes("oauth_access_tokens"))
+      return Response.json([{ token: "fixture" }])
+    if (url.includes("/users/@me/guilds"))
+      return Response.json([{ ...guild, permissions: "32" }])
+    if (url.includes("/guilds/" + discordGuildId))
+      return present
+        ? Response.json(guild)
+        : Response.json({ code: 10004 }, { status: 404 })
+    assert.fail("Unexpected provider request")
+  }
+  const create = () =>
+    f.alice.action(install.createServerInstall.create, { discordGuildId })
+  const verify = () =>
+    f.alice.action(guilds.verifyInstalled.verify, { discordGuildId })
+  const sessions = () =>
+    f.t.run((ctx) => ctx.db.query("discordGuildInstallSessions").take(2))
+  assert.equal((await create()).status, "pendingBotSync")
+  assert.deepEqual(await sessions(), [])
+  present = false
+  const started = await create()
+  assert.equal(started.status, "created")
+  const complete = () =>
+    f.alice.action(install.completeServerInstall.complete, {
+      installSessionId: started.installSessionId,
+    })
+  assert.equal((await verify()).status, "notInstalled")
+  assert.equal((await complete()).status, "notInstalled")
+  present = true
+  await f.t.action(guildJoined.sync, {
+    secret,
+    guild: { discordGuildId, name: "Stale" },
+    syncedAt: leftAt - 1,
+  })
+  for (const action of [create, verify, complete])
+    assert.equal((await action()).status, "pendingBotSync")
+  assert.deepEqual(
+    (await sessions()).map((row) => row.status),
+    ["pending"]
+  )
+  assert.deepEqual(await f.t.run((ctx) => ctx.db.get(f.guildId)), departed)
+  await assert.rejects(
+    f.alice.mutation(
+      api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+      { discordGuildId, modules: { welcomeEnabled: true } }
+    ),
+    /BOT_LEFT/
+  )
+  await f.t.action(guildJoined.sync, {
+    secret,
+    guild: { discordGuildId, name: "Back" },
+    syncedAt: leftAt + 1,
+  })
+  assert.equal((await sessions())[0]?.status, "bot_joined")
+  assert.equal((await complete()).status, "completed")
+  assert.equal((await verify()).status, "installed")
+  assert.equal((await create()).status, "alreadyInstalled")
+  assert.deepEqual(
+    (await sessions()).map((row) => row.status),
+    ["configured"]
+  )
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.botInstallationVerifiedAt,
+    leftAt + 1
+  )
+})
+
 test("guild departure blocks edits immediately and purges only saved settings after 24 hours", async (t) => {
   let now = Date.now()
   t.mock.method(Date, "now", () => now)
@@ -402,9 +510,11 @@ test("guild departure cleanup never infers confirmed absence from READY or faile
   t.mock.method(Date, "now", () => now)
   const f = await savedServer()
   const leftAt = ++now
-  await f.t.mutation(gateway.syncReadyBatch.sync, {
+  await f.t.action(api.actions.bot.discord.gateway.syncReady.sync, {
+    secret: "fixture-bot-secret",
     guilds: [],
-    lastSyncedAt: leftAt,
+    syncedAt: leftAt,
+    shardScope: { shardIds: [0], shardCount: 1 },
   })
   const inferred = await f.t.run((ctx) => ctx.db.get(f.guildId))
   assert.equal(inferred?.botLeftAt, undefined)

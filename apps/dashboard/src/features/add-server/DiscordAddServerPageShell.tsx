@@ -67,6 +67,7 @@ type InstallableGuild = {
     | "discordBotTokenUnavailable"
     | "discordApiUnavailable"
     | "discordRestDeniedAccess"
+  pendingBotSync?: boolean
   installSessionId?: Id<"discordGuildInstallSessions">
   installSessionStatus?: "pending" | "bot_joined" | "configured" | "expired"
   installSessionExpiresAt?: number
@@ -118,6 +119,10 @@ function DiscordAddServerState() {
   const completeServerInstall = useAction(
     api.actions.dashboard.discord.install.completeServerInstall.complete
   )
+  const verifyInstalled = useAction(
+    api.actions.dashboard.discord.guilds.verifyInstalled.verify
+  )
+  const [syncing, setSyncing] = useState<Record<string, boolean>>({})
   const [guildResult, setGuildResult] =
     useState<InstallableGuildsResult | null>(null)
   const [activeGuildId, setActiveGuildId] = useState<string | null>(null)
@@ -218,6 +223,12 @@ function DiscordAddServerState() {
           return
         }
 
+        if (result.status === "pendingBotSync") {
+          setSyncing((current) => ({
+            ...current,
+            [result.discordGuildId]: true,
+          }))
+        }
         setNotice(
           toCompleteNotice(
             result.status,
@@ -328,6 +339,12 @@ function DiscordAddServerState() {
         return
       }
 
+      if (result.status === "pendingBotSync") {
+        setSyncing((current) => ({ ...current, [result.discordGuildId]: true }))
+        setNotice(pendingSyncNotice)
+        return
+      }
+
       setNotice(
         toCreateNotice(
           result.status,
@@ -392,32 +409,33 @@ function DiscordAddServerState() {
   }
 
   const guilds = guildResult.guilds.map((guild) => {
-    if (
-      activeInstall !== null &&
-      guild.discordGuildId === activeInstall.discordGuildId &&
-      activeInstallSession?.status === "notFound"
-    ) {
-      return { ...guild, state: "installable" as const }
+    if (guild.state === "installed") return guild
+    const active = activeInstall?.discordGuildId === guild.discordGuildId
+    const pendingBotSync = syncing[guild.discordGuildId]
+    if (active && activeInstallSession?.status !== "notFound") {
+      return {
+        ...guild,
+        state: "pending" as const,
+        pendingBotSync,
+        installSessionId: activeInstall.installSessionId,
+        installSessionStatus:
+          activeInstallSession?.status === "ready"
+            ? activeInstallSession.session.status
+            : ("pending" as const),
+        installSessionExpiresAt: activeInstall.expiresAt,
+      }
     }
-
-    if (
-      activeInstall === null ||
-      guild.discordGuildId !== activeInstall.discordGuildId ||
-      guild.state === "installed"
-    ) {
-      return guild
-    }
-
-    return {
-      ...guild,
-      state: "pending" as const,
-      installSessionId: activeInstall.installSessionId,
-      installSessionStatus:
-        activeInstallSession?.status === "ready"
-          ? activeInstallSession.session.status
-          : ("pending" as const),
-      installSessionExpiresAt: activeInstall.expiresAt,
-    }
+    if (pendingBotSync)
+      return {
+        ...guild,
+        state: "pending" as const,
+        pendingBotSync,
+        installSessionId:
+          guild.state === "pending" && !active
+            ? guild.installSessionId
+            : undefined,
+      }
+    return active ? { ...guild, state: "installable" as const } : guild
   })
   const installFlowGuilds = guilds.filter(
     (guild) => guild.state === "installable" || guild.state === "pending"
@@ -451,29 +469,47 @@ function DiscordAddServerState() {
           guilds={installFlowGuilds}
           newInstallDisabled={newInstallDisabled}
           onCheckInstall={async (guild) => {
-            if (!guild.installSessionId) {
-              return
-            }
-
             setActiveGuildId(guild.discordGuildId)
             setNotice(null)
 
             try {
-              const result = await completeServerInstall({
-                installSessionId: guild.installSessionId,
-              })
+              const result = guild.installSessionId
+                ? await completeServerInstall({
+                    installSessionId: guild.installSessionId,
+                  })
+                : await verifyInstalled({
+                    discordGuildId: guild.discordGuildId,
+                  })
 
-              if (result.status === "completed") {
+              if (
+                result.status === "completed" ||
+                result.status === "installed"
+              ) {
                 router.push(result.targetPath)
                 return
               }
 
+              if (
+                result.status === "pendingBotSync" ||
+                result.status === "notInstalled"
+              ) {
+                setSyncing((current) => ({
+                  ...current,
+                  [result.discordGuildId]: result.status === "pendingBotSync",
+                }))
+              }
               setNotice(
                 toCompleteNotice(
                   result.status,
                   "reason" in result ? result.reason : undefined
                 )
               )
+            } catch {
+              setNotice({
+                tone: "destructive",
+                title: "Could not check installation",
+                description: "Try again in a moment.",
+              })
             } finally {
               setActiveGuildId(null)
             }
@@ -630,6 +666,7 @@ function GuildStateBadge({ guild }: { guild: InstallableGuild }) {
 
   if (guild.state === "pending") {
     if (
+      guild.pendingBotSync ||
       guild.installSessionStatus === "bot_joined" ||
       guild.installSessionStatus === "configured"
     ) {
@@ -732,10 +769,13 @@ function GuildAction({
     )
   }
 
-  if (guild.state === "pending" && guild.installSessionId) {
+  if (
+    guild.state === "pending" &&
+    (guild.installSessionId || guild.pendingBotSync)
+  ) {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {onOpenInstall ? (
+        {onOpenInstall && !guild.pendingBotSync ? (
           <Button onClick={onOpenInstall} size="sm" variant="outline">
             <IconExternalLink aria-hidden data-icon="inline-start" />
             Open Discord again
@@ -812,10 +852,21 @@ function toCreateNotice(
   }
 }
 
+const pendingSyncNotice: FlowNotice = {
+  tone: "default",
+  title: "Cleo is syncing",
+  description:
+    "Discord shows Cleo in this server. Recheck in a moment to open the dashboard.",
+}
+
 function toCompleteNotice(
   status: string,
   reason: string | undefined
 ): FlowNotice {
+  if (status === "pendingBotSync") return pendingSyncNotice
+  if (status === "forbidden" || status === "missingDiscordIdentity")
+    return toCreateNotice(status, reason)
+
   if (status === "notInstalled") {
     return {
       tone: "default",

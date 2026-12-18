@@ -381,6 +381,10 @@ export const dashboardDiscordInstallableGuildsResult = v.union(
 
 export const dashboardDiscordCreateServerInstallResult = v.union(
   v.object({
+    status: v.literal("pendingBotSync"),
+    discordGuildId: v.string(),
+  }),
+  v.object({
     status: v.literal("missingDiscordIdentity"),
   }),
   v.object({
@@ -664,6 +668,10 @@ export const dashboardDiscordAuditLogSyncResult = v.union(
 )
 
 export const dashboardDiscordVerifyInstalledGuildResult = v.union(
+  v.object({
+    status: v.literal("pendingBotSync"),
+    discordGuildId: v.string(),
+  }),
   v.object({
     status: v.literal("missingDiscordIdentity"),
   }),

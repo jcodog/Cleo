@@ -92,7 +92,7 @@ export const complete = action({
 
     if (!guild)
       return {
-        status: "notInstalled" as const,
+        status: "pendingBotSync" as const,
         discordGuildId: context.session.discordGuildId,
       }
 

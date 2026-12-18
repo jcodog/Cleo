@@ -84,12 +84,17 @@ export const create = action({
         })
       )
 
-      if (guild)
+      if (!guild)
         return {
-          status: "alreadyInstalled" as const,
+          status: "pendingBotSync" as const,
           discordGuildId: installContextResult.discordGuildId,
-          targetPath: `/dashboard/${installContextResult.discordGuildId}`,
         }
+
+      return {
+        status: "alreadyInstalled" as const,
+        discordGuildId: installContextResult.discordGuildId,
+        targetPath: `/dashboard/${installContextResult.discordGuildId}`,
+      }
     }
 
     const discordApplicationId =

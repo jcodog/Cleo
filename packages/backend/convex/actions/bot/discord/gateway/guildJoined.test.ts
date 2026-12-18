@@ -11,6 +11,9 @@ process.env.DISCORD_BOT_CONVEX_SECRET = "test-bot-secret"
 const modules = {
   "./_generated/server.js": () => import("../../../../_generated/server.js"),
 
+  "./actions/bot/discord/gateway/syncReady.ts": () => import("./syncReady"),
+  "./mutations/bot/discord/guilds/syncReadyBatch.ts": () =>
+    import("../../../../mutations/bot/discord/guilds/syncReadyBatch"),
   "./actions/bot/discord/gateway/guildJoined.ts": () => import("./guildJoined"),
 
   "./mutations/bot/discord/guilds/upsertFromGateway.ts": () =>
@@ -25,7 +28,13 @@ const modules = {
 
 const discordGuildId = "123456789012345678"
 
-test("guildJoined validates the bot secret, creates guild config, and marks an active install session as bot joined", async () => {
+test("guildJoined validates the bot secret, creates guild config, and marks an active install session as bot joined", () =>
+  checkGuildJoin(false))
+
+test("guildJoined finishes installation after newer READY metadata", () =>
+  checkGuildJoin(true))
+
+async function checkGuildJoin(readyFirst: boolean) {
   const t = convexTest({ schema, modules })
 
   const installSessionId = await t.run(async (ctx) => {
@@ -67,6 +76,22 @@ test("guildJoined validates the bot secret, creates guild config, and marks an a
     })
   )
 
+  if (readyFirst) {
+    await t.action(api.actions.bot.discord.gateway.syncReady.sync, {
+      secret: "test-bot-secret",
+      guilds: [{ ...input.guild, name: "Newer name", botJoinedAt: 1900 }],
+      syncedAt: 3000,
+      shardScope: { shardCount: 1, shardIds: [0] },
+    })
+    const snapshot = await t.run((ctx) => ctx.db.query("guilds").unique())
+    assert.equal(snapshot?.botInstallationVerifiedAt, undefined)
+    assert.equal(snapshot?.botJoinedAt, undefined)
+    assert.equal(
+      (await t.run((ctx) => ctx.db.get(installSessionId)))?.status,
+      "pending"
+    )
+  }
+
   await t.action(api.actions.bot.discord.gateway.guildJoined.sync, {
     secret: "test-bot-secret",
     ...input,
@@ -96,9 +121,11 @@ test("guildJoined validates the bot secret, creates guild config, and marks an a
     }
   })
 
-  assert.equal(stored.guild?.name, "Cleo HQ")
+  assert.equal(stored.guild?.name, readyFirst ? "Newer name" : "Cleo HQ")
+  assert.equal(stored.guild?.lastSyncedAt, readyFirst ? 3000 : input.syncedAt)
+  assert.equal(stored.guild?.botInstallationVerifiedAt, input.syncedAt)
 
   assert.equal(stored.config?.guildId, stored.guild?._id)
 
   assert.equal(stored.installSession?.status, "bot_joined")
-})
+}

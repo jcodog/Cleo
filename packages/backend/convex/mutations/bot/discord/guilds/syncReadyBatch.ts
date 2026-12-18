@@ -147,9 +147,6 @@ export const sync = internalMutation({
           ...(guild.presenceCount !== undefined
             ? { presenceCount: guild.presenceCount }
             : {}),
-          ...(guild.botJoinedAt !== undefined
-            ? { botJoinedAt: guild.botJoinedAt }
-            : {}),
           staffMetricsTracked: true,
           lastSyncedAt: args.lastSyncedAt,
           readyShardId: guild.readyShardId,
@@ -232,10 +229,6 @@ export function getReadyGuildPatch(
   }
   if (incoming.presenceCount !== undefined) {
     assignIfChanged(patch, existing, "presenceCount", incoming.presenceCount)
-  }
-
-  if (incoming.botJoinedAt !== undefined) {
-    assignIfChanged(patch, existing, "botJoinedAt", incoming.botJoinedAt)
   }
 
   assignIfChanged(patch, existing, "readyShardId", incoming.readyShardId)

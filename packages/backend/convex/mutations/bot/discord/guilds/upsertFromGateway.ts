@@ -29,13 +29,31 @@ export const upsert = internalMutation({
       .unique()
 
     if (existing) {
-      const latestSyncedAt = Math.max(
-        existing.lastSyncedAt ?? 0,
-        existing.botLeftAt ?? 0
-      )
-
-      if (incomingSyncedAt <= latestSyncedAt) {
+      if (
+        incomingSyncedAt <=
+        Math.max(
+          existing.botLeftAt ?? 0,
+          existing.botInstallationVerifiedAt ?? 0
+        )
+      ) {
         return null
+      }
+
+      // READY can deliver newer metadata before GuildCreate finishes the install.
+      if (
+        existing.lastSyncedAt !== undefined &&
+        incomingSyncedAt <= existing.lastSyncedAt
+      ) {
+        if (existing.botLeftAt !== undefined) return null
+        await ctx.db.patch(existing._id, {
+          botInstallationVerifiedAt: incomingSyncedAt,
+          ...(existing.botJoinedAt === undefined &&
+          args.botJoinedAt !== undefined
+            ? { botJoinedAt: args.botJoinedAt }
+            : {}),
+          updatedAt: now,
+        })
+        return existing._id
       }
 
       const nextMemberCount = args.memberCount ?? existing.memberCount

@@ -214,6 +214,35 @@ test("REST refreshes active permissions but cannot install or reopen a departed 
   assert.deepEqual(await t.run((ctx) => ctx.db.get(guildId)), departed)
 })
 
+test("manager permissions cannot authorize configuration before the Gateway join", async () => {
+  const t = convexTest({ schema, modules })
+  const userId = await seedUser(t)
+  const guildId = await seedGuild(t)
+  await t.run(async (ctx) => {
+    await ctx.db.patch(guildId, { botJoinedAt: undefined })
+    await ctx.db.insert("discordGuildMemberships", {
+      guildId,
+      userId,
+      discordUserId,
+      canManage: true,
+      permissions: "32",
+      managementVerifiedAt: Date.now(),
+      managementVerificationSource: "discord-oauth",
+      createdAt: 1,
+      updatedAt: 1,
+    })
+  })
+  await assert.rejects(
+    t
+      .withIdentity({ subject: "manager" })
+      .mutation(
+        api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+        { discordGuildId, modules: { welcomeEnabled: true } }
+      ),
+    /BOT_SYNC_PENDING/
+  )
+})
+
 const authorizedCases = [
   { name: "manager", permissions: "32", isOwner: false, role: "user" },
   { name: "Discord admin", permissions: "8", isOwner: false, role: "user" },

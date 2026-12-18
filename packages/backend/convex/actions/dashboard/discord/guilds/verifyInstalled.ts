@@ -87,7 +87,7 @@ export const verify = action({
 
     if (!guild)
       return {
-        status: "notInstalled" as const,
+        status: "pendingBotSync" as const,
         discordGuildId: args.discordGuildId,
       }
 

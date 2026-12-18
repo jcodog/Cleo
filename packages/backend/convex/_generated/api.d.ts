@@ -1393,6 +1393,7 @@ export declare const api: {
               "action",
               "public",
               { discordGuildId: string },
+              | { discordGuildId: string; status: "pendingBotSync" }
               | { status: "missingDiscordIdentity" }
               | {
                   discordGuildId: string;
@@ -1468,6 +1469,7 @@ export declare const api: {
               "action",
               "public",
               { discordGuildId: string },
+              | { discordGuildId: string; status: "pendingBotSync" }
               | { status: "missingDiscordIdentity" }
               | {
                   discordGuildId: string;
