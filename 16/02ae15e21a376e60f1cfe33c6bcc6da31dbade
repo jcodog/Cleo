@@ -1,0 +1,33 @@
+packages/backend/convex/lib/discordRest.ts
+  s_48ed4133045460::t_b0b67e1f0df09e 1,273,280-283
+  s_48ed4133045460::t_10aba6d7d306df 311-314,317-318
+apps/dashboard/src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell.tsx
+  s_48ed4133045460::t_e7f4e40bd0c361 114-121,133
+packages/backend/convex/premiumPurchases.ts
+  s_48ed4133045460::t_e7f4e40bd0c361 465-466
+packages/backend/convex/communityIntegrations.test.ts
+  s_48ed4133045460::t_9a779703cc00c9 5,75-80,178-378
+packages/backend/convex/_generated/api.d.ts
+  s_48ed4133045460::t_10aba6d7d306df 5405-5410,5417-5422
+packages/backend/convex/mutations/bot/discord/guilds/markBotLeft.ts
+  s_48ed4133045460::t_c7849e4d89ac62 3-7,11,28,59-138,155-156
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_48ed4133045460::t_e7f4e40bd0c361 819-821,828-831,837,841-842,848-851
+  s_48ed4133045460::t_c7849e4d89ac62 822-827,832-836,838-840,843-847
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1602ae15e21a376e60f1cfe33c6bcc6da31dbade",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
