@@ -87,7 +87,7 @@ export function LandingAuthActions({
         <a
           className={cn(
             buttonVariants({ variant: "ghost", size: "lg" }),
-            "min-h-11 px-3 sm:px-4"
+            "min-h-11 flex-auto px-3 sm:flex-none sm:px-4"
           )}
           href="#product"
         >

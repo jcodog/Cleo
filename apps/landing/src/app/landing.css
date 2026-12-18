@@ -27,8 +27,10 @@
   min-height: 2.75rem;
 }
 
-.landing-theme :focus-visible {
-  --tw-ring-color: var(--primary);
+@layer base {
+  .landing-theme :focus-visible {
+    --tw-ring-color: var(--primary);
+  }
 }
 
 @layer base {

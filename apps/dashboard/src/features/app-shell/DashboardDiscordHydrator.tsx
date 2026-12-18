@@ -75,7 +75,10 @@ export function DashboardDiscordHydrator({
   )
 
   useEffect(() => {
-    if (!scope) return
+    if (!scope) {
+      reportStatus("idle")
+      return
+    }
     const settle = (status: "ready" | "error") => {
       setSync({ scope, status })
       reportStatus(status)

@@ -68,8 +68,5 @@
     "esbuild",
     "sharp"
   ],
-  "packageManager": "bun@1.4.5",
-  "dependencies": {
-    "cleo": "."
-  }
+  "packageManager": "bun@1.4.5"
 }

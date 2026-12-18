@@ -311,6 +311,9 @@ for (const operation of ["create", "edit", "delete"] as const) {
       ).toBeVisible()
     if (operation === "create") {
       await expect(page.getByText("2 / 3 timer groups")).toBeVisible()
+      await expect(
+        page.getByRole("heading", { name: "New rotation" })
+      ).toBeFocused()
       await page.getByRole("button", { name: /Community links/ }).click()
       await expect(page.getByText("Group saved.", { exact: true })).toHaveCount(
         0
@@ -394,7 +397,7 @@ test("Twitch retains confirmed display only across refresh and navigation", asyn
   await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 
-test("legacy Twitch results survive hard reload while controls wait for live evidence", async ({
+test("legacy chat status is never restored under a broadcaster after reload", async ({
   page,
 }) => {
   await page.goto("/twitch?legacy")
@@ -404,13 +407,12 @@ test("legacy Twitch results survive hard reload while controls wait for live evi
   )
   await page.reload()
   await expect(page.getByText("Refreshing Twitch connection…")).toBeVisible()
-  await expect(page.getByText("Chat connected")).toBeVisible()
-  for (const name of [
-    "Manage account",
-    "Reconnect Twitch",
-    "Sync connection",
-    "Retry chat connection",
-  ])
+  await expect(page.getByText("Loading chatbot status…")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toHaveCount(0)
+  for (const name of ["Manage account", "Reconnect Twitch", "Sync connection"])
     await expect(page.getByRole("button", { name, exact: true })).toBeDisabled()
   await page.evaluate(() =>
     dispatchEvent(

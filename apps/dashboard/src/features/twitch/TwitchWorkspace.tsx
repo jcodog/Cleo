@@ -54,7 +54,7 @@ type Snapshot = {
   chat?: Chat
   chatUntil?: number
 }
-const storageKey = "cleo:twitch-display:v1"
+const storageKey = "cleo:twitch-display:v2"
 const displayLifetime = 90000
 const lastConfirmed = createStore<Snapshot | undefined>(() => {
   try {
@@ -150,6 +150,8 @@ export function TwitchWorkspace({
     } else if (matching && canConfigure) {
       lastConfirmed.setState((previous) => {
         const now = Date.now()
+        // Legacy status lacks the current-link ownership check.
+        const verifiedChat = currentChat?.clerkUserId ? currentChat : undefined
         const prior =
           !chat &&
           previous?.scope === scope &&
@@ -160,9 +162,9 @@ export function TwitchWorkspace({
         return {
           scope,
           connection: matching,
-          chat: currentChat ?? prior?.chat,
+          chat: verifiedChat ?? prior?.chat,
           connectionUntil: now + displayLifetime,
-          chatUntil: currentChat ? now + displayLifetime : prior?.chatUntil,
+          chatUntil: verifiedChat ? now + displayLifetime : prior?.chatUntil,
         }
       }, true)
     } else if (lastConfirmed.getState()?.scope !== scope) {

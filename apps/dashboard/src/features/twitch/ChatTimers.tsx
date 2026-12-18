@@ -87,7 +87,7 @@ export function ChatTimers() {
   useEffect(() => {
     if (!opener.current) return
     if (selection) {
-      if (!groupsNav.current?.getClientRects().length)
+      if (savedNotice || !groupsNav.current?.getClientRects().length)
         editorHeading.current?.focus()
     } else {
       const target = opener.current
@@ -95,7 +95,7 @@ export function ChatTimers() {
       target.focus()
       if (document.activeElement !== target) groupsNav.current?.focus()
     }
-  }, [selection])
+  }, [selection, savedNotice])
 
   function select(id?: string, trigger?: HTMLButtonElement) {
     if (

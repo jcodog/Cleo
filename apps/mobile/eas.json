@@ -5,7 +5,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
-      "bun": "1.3.14",
+      "bun": "1.4.5",
       "node": "24.15.0",
       "ios": { "simulator": false },
       "android": { "buildType": "apk" }

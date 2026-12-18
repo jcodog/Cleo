@@ -157,12 +157,14 @@ export function ModerationSection({
               value={modLogChannelId}
             />
 
-            {unsaved && saveState === "idle" && (
-              <p role="status" className="text-sm text-muted-foreground">
-                Unsaved destination. Your edit stays in this tab until you save
-                or discard it.
-              </p>
-            )}
+            <p
+              role="status"
+              className="text-sm text-muted-foreground empty:sr-only"
+            >
+              {unsaved && saveState === "idle"
+                ? "Unsaved destination. Your edit stays in this tab until you save or discard it."
+                : null}
+            </p>
             <SaveStatus state={saveState} errorMessage={errorMessage} />
 
             <div className="flex flex-wrap gap-2">
@@ -321,7 +323,7 @@ function ModerationActionRow({
           </Badge>
           {action.failureCode ? (
             <Badge className="h-auto whitespace-normal" variant="outline">
-              {action.failureCode}
+              {toTitleCase(action.failureCode)}
             </Badge>
           ) : null}
         </div>

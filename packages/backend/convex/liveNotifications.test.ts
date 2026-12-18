@@ -350,6 +350,34 @@ test("chat creation uses app credentials, exact bot condition, leases and idempo
   )
 })
 
+test("dashboard chat status requires a unique link to the subscribed broadcaster", async (t) => {
+  const f = await fixture()
+  await activateChat(t, f.t)
+  const owner = f.t.withIdentity({ subject: "owner" })
+  await owner.action(api.twitchChatActions.retry, {})
+  const status = async () => (await owner.query(api.twitchChat.status, {})).chat
+  assert.equal(await status(), "ready")
+  const id = f.ids.twitchAccountId
+  assert.ok(id)
+  const duplicate = await f.t.run(async (ctx) => {
+    const account = await ctx.db.get(id)
+    assert.ok(account)
+    return ctx.db.insert("linkedAccounts", {
+      userId: account.userId,
+      provider: "twitch",
+      providerAccountId: "333",
+      scopes: [],
+      createdAt: 1,
+      updatedAt: 1,
+    })
+  })
+  assert.equal(await status(), "notConnected")
+  await f.t.run((ctx) => ctx.db.delete(id))
+  assert.equal(await status(), "notConnected")
+  await f.t.run((ctx) => ctx.db.delete(duplicate))
+  assert.equal(await status(), "notConnected")
+})
+
 test("chat activation fails closed without matching fresh runtime and broadcaster scopes", async (t) => {
   const f = await fixture()
   const owner = f.t.withIdentity({ subject: "owner" })

@@ -182,4 +182,40 @@ test("reactive progress, route changes and slow Discord never restart hydration;
   render(1)
   await flush()
   assert.equal(accounts, 4)
+  sessionId = ""
+  render(1)
+  assert.equal(statuses.at(-1), "idle")
+
+  const previousReact = Object.getOwnPropertyDescriptor(globalThis, "React")
+  Object.defineProperty(globalThis, "React", {
+    configurable: true,
+    value: React,
+  })
+  t.after(() => {
+    if (previousReact) Object.defineProperty(globalThis, "React", previousReact)
+    else Reflect.deleteProperty(globalThis, "React")
+  })
+  const dashboard = () => {
+    slot = effect = 0
+    const provider = DashboardDiscordHydrator({ children: "Dashboard" })
+    assert.ok(provider)
+    return provider.props
+  }
+  sessionId = "dashboard"
+  dashboard()
+  await flush()
+  reject?.(new Error("Unavailable"))
+  await flush()
+  const failed = dashboard()
+  assert.equal(failed.value, "error")
+  const alert = failed.children[0]
+  assert.equal(alert.props.role, "alert")
+  const retry = alert.props.children[1]
+  assert.equal(retry.props.children, "Retry verification")
+  retry.props.onClick()
+  assert.equal(dashboard().value, "syncing")
+  await flush()
+  complete?.({ status: "missingDiscordIdentity" })
+  await flush()
+  assert.equal(dashboard().value, "ready")
 })

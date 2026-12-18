@@ -119,15 +119,16 @@ export function DiscordGuildWorkspacePageShell({
     } else if (
       !pending &&
       currentDirectory?.status === "ready" &&
-      completeDirectory &&
       (shownOverview?.status === "forbidden" ||
         shownOverview?.status === "notFound")
     ) {
-      setDrafts?.((drafts) =>
-        drafts[discordGuildId] === undefined
-          ? drafts
-          : { ...drafts, [discordGuildId]: undefined }
-      )
+      if (completeDirectory) {
+        setDrafts?.((drafts) =>
+          drafts[discordGuildId] === undefined
+            ? drafts
+            : { ...drafts, [discordGuildId]: undefined }
+        )
+      }
       if (verifiedAccess.current === accessKey) {
         verifiedAccess.current = null
         router.replace("/dashboard/servers?notice=access-changed")

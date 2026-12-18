@@ -114,10 +114,12 @@ export function DiscordDashboardPageShell() {
         <p role="status" className="text-sm text-muted-foreground">
           {directory.status === "missingDiscord"
             ? "Connect Discord in your account to find your servers."
-            : "Refresh the page to verify Discord access. Until then, you can only see your last verified server list."}
+            : !servers.length
+              ? "Refresh the page to verify Discord access."
+              : "Refresh the page to verify Discord access. Until then, you can only see your last verified server list."}
         </p>
       ) : null}
-      {!isLoading && (pending || directory?.status === "pending") && (
+      {(pending || directory?.status === "pending") && (
         <p role="status" className="text-sm text-muted-foreground">
           Checking Discord access…
         </p>
@@ -127,8 +129,11 @@ export function DiscordDashboardPageShell() {
       ) : servers.length > 0 || directory?.status === "ready" ? (
         <section
           className="flex min-w-0 flex-col gap-5"
-          aria-label="Your servers"
+          aria-labelledby="your-servers"
         >
+          <h2 id="your-servers" className="sr-only">
+            Your servers
+          </h2>
           <Field>
             <FieldLabel htmlFor="server-search">Find a server</FieldLabel>
             <Input

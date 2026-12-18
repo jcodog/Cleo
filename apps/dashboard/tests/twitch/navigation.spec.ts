@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
+import { fileURLToPath } from "node:url"
 import { test, expect } from "@playwright/test"
 
 test("slow sign-in and reload never paint a denial before verified access", async ({
@@ -136,6 +137,38 @@ test("permission gaps stay on the workspace and confirmed loss redirects with a 
     path: info.outputPath("access-loss-notice.png"),
     fullPage: true,
   })
+})
+
+test("partial directory loss redirects a previously verified manager but preserves the draft", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/moderation?community&navigation&workspaceGate&overview=ready"
+  )
+  const destination = page.getByRole("combobox", {
+    name: /Moderation log destination/,
+  })
+  await destination.click()
+  await page.getByRole("option", { name: /mod-log/ }).click()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          status: "ready",
+          removed: true,
+          partial: true,
+          overview: "forbidden",
+        },
+      })
+    )
+  )
+  await expect(page).toHaveURL(/\/dashboard\/servers/)
+  await expect(destination).toHaveCount(0)
+  expect(
+    await page.evaluate(
+      () => !dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    )
+  ).toBe(true)
 })
 
 test("a forbidden workspace stays loading until authentication resolves", async ({
@@ -587,6 +620,12 @@ test("mobile menu restores focus and the directory searches Discord IDs", async 
 }) => {
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto("/dashboard/servers?community&navigation")
+  await page.keyboard.press("Tab")
+  await expect(
+    page.getByRole("link", { name: "Skip to content" })
+  ).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page.locator("#dashboard-page")).toBeFocused()
   const trigger = page.getByRole("button", { name: "Toggle Sidebar" })
   await trigger.focus()
   await page.keyboard.press("Enter")
@@ -696,8 +735,15 @@ test("landing skip link focuses main and platform links open the intended tasks"
     execFileSync("bun", ["run", "build"], { cwd: landing, stdio: "inherit" })
   }
   const html = await readFile(artifact, "utf8")
-  await page.route("**/*", (route) =>
-    route.fulfill({
+  await page.route("**/*", (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname.startsWith("/_next/static/"))
+      return route.fulfill({
+        path: fileURLToPath(
+          new URL(".next/" + pathname.slice("/_next/".length), landing)
+        ),
+      })
+    return route.fulfill({
       contentType: "text/html",
       body:
         route.request().isNavigationRequest() &&
@@ -705,7 +751,7 @@ test("landing skip link focuses main and platform links open the intended tasks"
           ? html
           : "",
     })
-  )
+  })
   await page.goto("/landing")
   await page.keyboard.press("Tab")
   await expect(
@@ -713,6 +759,10 @@ test("landing skip link focuses main and platform links open the intended tasks"
   ).toBeFocused()
   await page.keyboard.press("Enter")
   await expect(page.getByRole("main")).toBeFocused()
+  const root = page.locator("html")
+  const previous = await root.getAttribute("class")
+  await page.getByRole("button", { name: "Toggle color theme" }).click()
+  await expect(root).not.toHaveAttribute("class", previous ?? "")
   for (const [name, path] of [
     ["Manage servers", "/dashboard/servers"],
     ["Open Twitch", "/twitch"],
@@ -744,7 +794,7 @@ test("directory keeps only available rows during verification and identity gaps"
         await expect(
           page.locator('main [data-slot="skeleton"]').first()
         ).toBeVisible()
-      else await expect(page.getByText(message)).toBeVisible()
+      await expect(page.getByText(message)).toBeVisible()
       await expect(row).toHaveCount(empty ? 0 : 1)
       await expect(page.getByRole("searchbox")).toHaveCount(empty ? 0 : 1)
       await expect(page.getByText("No servers yet")).toHaveCount(0)
