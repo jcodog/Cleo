@@ -14,6 +14,7 @@ type ReadyShardGuild = {
   lastSyncedAt?: number
 }
 
+// An omission hides the guild but must not advance the last confirmed sync.
 export const mark = internalMutation({
   args: {
     discordGuildIds: v.array(v.string()),
@@ -64,7 +65,6 @@ export const mark = internalMutation({
       await ctx.db.patch(guild._id, {
         botLeftAt: leftAt,
         staffMetricsTracked: true,
-        lastSyncedAt: leftAt,
         updatedAt: now,
       })
       markedLeft += 1
@@ -120,7 +120,6 @@ export const markAbsentForReadyShardPage = internalMutation({
       await ctx.db.patch(guild._id, {
         botLeftAt: leftAt,
         staffMetricsTracked: true,
-        lastSyncedAt: leftAt,
         updatedAt: now,
       })
       markedLeft += 1
@@ -180,7 +179,6 @@ export const markAbsentForReadyScopePage = internalMutation({
       await ctx.db.patch(guild._id, {
         botLeftAt: leftAt,
         staffMetricsTracked: true,
-        lastSyncedAt: leftAt,
         updatedAt: now,
       })
       markedLeft += 1

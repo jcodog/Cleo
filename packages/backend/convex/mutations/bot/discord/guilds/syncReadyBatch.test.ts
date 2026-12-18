@@ -43,6 +43,7 @@ test("READY patch updates changed present guild metadata", () => {
       {
         ...existingGuild,
         botLeftAt: 2_100,
+        pendingCleanupAt: 86_402_100,
       },
       {
         ...readyGuild,
@@ -55,6 +56,7 @@ test("READY patch updates changed present guild metadata", () => {
       name: "Cleo Support",
       memberCount: 12,
       botLeftAt: undefined,
+      pendingCleanupAt: undefined,
       lastSyncedAt: 2_200,
       updatedAt: 3_000,
     }
@@ -137,7 +139,6 @@ test("READY patch type remains aligned with the guild document", () => {
     updatedAt: 3_000,
   } satisfies Partial<Doc<"guilds">>)
 })
-
 
 test("READY patch initializes staff metrics tracking for legacy active guilds", () => {
   const { staffMetricsTracked: _tracked, ...legacyGuild } = existingGuild

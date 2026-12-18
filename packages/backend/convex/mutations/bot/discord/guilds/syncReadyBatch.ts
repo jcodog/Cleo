@@ -57,6 +57,7 @@ type ReadyGuildPatch = Partial<
     | "presenceCount"
     | "botJoinedAt"
     | "botLeftAt"
+    | "pendingCleanupAt"
     | "staffMetricsTracked"
     | "lastSyncedAt"
     | "readyShardId"
@@ -190,6 +191,7 @@ export function getReadyGuildPatch(
     | "presenceCount"
     | "botJoinedAt"
     | "botLeftAt"
+    | "pendingCleanupAt"
     | "staffMetricsTracked"
     | "lastSyncedAt"
     | "readyShardId"
@@ -248,6 +250,8 @@ export function getReadyGuildPatch(
 
   if (existing.botLeftAt !== undefined) {
     patch.botLeftAt = undefined
+    if (existing.pendingCleanupAt !== undefined)
+      patch.pendingCleanupAt = undefined
   }
 
   if (existing.staffMetricsTracked !== true) {

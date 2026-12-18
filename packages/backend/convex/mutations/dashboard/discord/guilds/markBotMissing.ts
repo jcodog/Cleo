@@ -49,7 +49,6 @@ export const mark = internalMutation({
     await ctx.db.patch(guild._id, {
       botLeftAt: args.verifiedAt,
       staffMetricsTracked: true,
-      lastSyncedAt: args.verifiedAt,
       updatedAt: args.verifiedAt,
     })
 

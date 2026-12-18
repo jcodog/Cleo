@@ -18,6 +18,7 @@ type DiscordRestTransportOptions = {
   maxRateLimitRetries?: number
   rateLimitWaitBudgetMs?: number
   expectedErrorStatuses?: readonly number[]
+  readNotFoundBody?: boolean
 }
 
 export async function fetchDiscordJson(
@@ -71,6 +72,10 @@ export async function fetchDiscordJson(
         waitedMs += retryDelayMs
         await sleep(retryDelayMs)
         continue
+      }
+
+      if (response.status === 404 && options.readNotFoundBody) {
+        return { ok: false, status: 404, json: await response.json() }
       }
 
       if (!response.ok) {

@@ -283,7 +283,15 @@ test("guild departure blocks edits immediately and purges only saved settings af
   t.after(() => {
     globalThis.fetch = previous
   })
-  globalThis.fetch = async () => Response.json([])
+  let calls = 0
+  globalThis.fetch = async (input) => {
+    calls++
+    assert.equal(
+      String(input),
+      `https://discord.com/api/v10/guilds/${discordGuildId}`
+    )
+    return Response.json({ code: 10004 }, { status: 404 })
+  }
   await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
   await assert.rejects(
     f.alice.mutation(
@@ -301,15 +309,21 @@ test("guild departure blocks edits immediately and purges only saved settings af
   )
   now += day - 1
   await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: now })
-  await f.t.mutation(gateway.markBotLeft.purgeConfig, {
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 0)
+  await f.t.mutation(gateway.markBotLeft.finish, {
+    status: "absent",
+    pendingCleanupAt: leftAt + day,
     guildId: f.guildId,
     discordGuildId,
     leftAt,
   })
   await f.check(true)
   now++
-  mock.timers.tick(day)
-  await f.t.finishInProgressScheduledFunctions()
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 1)
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 1)
   await f.check(false)
 })
 
@@ -324,13 +338,23 @@ test("guild departure cleanup ignores a rejoin and a newer departure", async (t)
     name: "Back",
     lastSyncedAt: ++now,
   })
-  const stale = { guildId: f.guildId, discordGuildId, leftAt }
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  const back = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(back?.botLeftAt, undefined)
+  assert.equal(back?.pendingCleanupAt, undefined)
+  const stale = {
+    guildId: f.guildId,
+    discordGuildId,
+    leftAt,
+    pendingCleanupAt: leftAt + day,
+    status: "absent" as const,
+  }
   now += day
-  await f.t.mutation(gateway.markBotLeft.purgeConfig, stale)
+  await f.t.mutation(gateway.markBotLeft.finish, stale)
   await f.check(true)
   await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: now })
   now += day
-  await f.t.mutation(gateway.markBotLeft.purgeConfig, stale)
+  await f.t.mutation(gateway.markBotLeft.finish, stale)
   await f.check(true)
 })
 
@@ -345,35 +369,81 @@ test("guild departure cleanup never infers confirmed absence from READY or faile
     leftAt,
     paginationOpts: { cursor: null, numItems: 10 },
   })
-  assert.equal(
-    await f.t.run((ctx) => ctx.db.system.query("_scheduled_functions").first()),
-    null
-  )
-  await f.t.mutation(gateway.upsertFromGateway.upsert, {
-    discordGuildId,
-    name: "Back",
-    lastSyncedAt: ++now,
-  })
-  const args = { guildId: f.guildId, discordGuildId, leftAt: ++now }
-  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: now })
+  const inferred = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(inferred?.botLeftAt, leftAt)
+  assert.equal(inferred?.pendingCleanupAt, undefined)
   now += day
-  const present = { id: discordGuildId, name: "Back" }
   const previous = globalThis.fetch
   t.after(() => {
     globalThis.fetch = previous
   })
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls++
+    return Response.json({ code: 10004 }, { status: 404 })
+  }
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 0)
+  // A delayed GuildDelete from the same instant still starts a fresh grace period.
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.pendingCleanupAt,
+    now + day
+  )
+  now += day
   for (const response of [
-    () => Response.json([present]),
-    () => Response.json([], { status: 206 }),
-    () => Response.json([{ id: "", name: "Malformed" }]),
-    () => new Response(null, { status: 503 }),
     () =>
-      Response.json(Array(200).fill({ ...present, id: "111111111111111111" })),
+      Response.json({ id: discordGuildId, name: "Guild", unavailable: true }),
+    () => Response.json({ code: 50001 }, { status: 403 }),
+    () => Response.json({ code: 10007 }, { status: 404 }),
+    () => new Response(null, { status: 404 }),
+    () => new Response(null, { status: 503 }),
   ]) {
     globalThis.fetch = async () => response()
-    await f.t.action(gateway.markBotLeft.confirmAbsence, args)
+    await f.t.action(gateway.markBotLeft.sweep, {})
     await f.check(true)
+    now += day / 2
   }
+  globalThis.fetch = async () => Response.json({ code: 10004 }, { status: 404 })
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  await f.check(false)
+})
+
+test("guild departure sweep advances past unresolved rows and cancels cleanup for a present guild", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  await f.t.run(async (ctx) => {
+    for (let i = 0; i < 20; i++)
+      await ctx.db.insert("guilds", {
+        discordGuildId: String(100000000000000000n + BigInt(i)),
+        name: "Unresolved",
+        createdAt: 1,
+        updatedAt: 1,
+        botLeftAt: 1,
+        pendingCleanupAt: 1 + day,
+      })
+  })
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: ++now,
+  })
+  now += day
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (input) =>
+    String(input).endsWith("/" + discordGuildId)
+      ? Response.json({ id: discordGuildId, name: "Back" })
+      : Response.json({ code: 50001 }, { status: 403 })
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  mock.timers.tick(5)
+  await f.t.finishInProgressScheduledFunctions()
+  const back = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(back?.pendingCleanupAt, undefined)
+  assert.equal(back?.botLeftAt, undefined)
+  await f.check(true)
 })
 
 test("Premium offer reads approved Stripe pricing only for a currently manageable community", async (t) => {

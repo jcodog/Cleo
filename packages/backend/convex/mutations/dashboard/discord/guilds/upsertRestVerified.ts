@@ -86,6 +86,11 @@ async function upsertGuild(
     .unique()
 
   if (existing) {
+    if (
+      existing.botLeftAt !== undefined &&
+      args.botInstallationVerifiedAt <= existing.botLeftAt
+    )
+      throw new Error("Stale Discord installation verification.")
     await applyGuildMetricsTransition(
       ctx,
       existing,
@@ -103,6 +108,7 @@ async function upsertGuild(
       presenceCount: args.presenceCount,
       botInstallationVerifiedAt: args.botInstallationVerifiedAt,
       botLeftAt: undefined,
+      pendingCleanupAt: undefined,
       staffMetricsTracked: true,
       lastSyncedAt: args.lastSyncedAt,
       updatedAt: now,

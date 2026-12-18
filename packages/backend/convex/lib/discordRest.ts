@@ -224,98 +224,35 @@ export async function fetchDiscordCurrentUserGuilds(
   }
 }
 
-export async function fetchDiscordBotGuilds(botToken: string): Promise<
-  | {
-      status: "ready"
-      guilds: DiscordBotGuildSummary[]
+/** Only an explicit Unknown Guild response corroborates a recorded GuildDelete. */
+export async function checkDepartedGuild(
+  discordGuildId: string,
+  token: string
+) {
+  if (!isDiscordSnowflake(discordGuildId)) return "unknown"
+  const response = await fetchDiscordJson(
+    `${DISCORD_API_BASE_URL}/guilds/${discordGuildId}`,
+    { headers: { Authorization: `Bot ${token}` }, redirect: "error" },
+    {
+      expectedErrorStatuses: [403, 404],
+      readNotFoundBody: true,
+      maxRateLimitRetries: 0,
     }
-  | {
-      status: "unavailable"
-      reason: DiscordBotRestUnavailableReason
-    }
-> {
-  const guilds: DiscordBotGuildSummary[] = []
-  let after: string | undefined
-
-  for (let page = 0; page < 50; page += 1) {
-    const params = new URLSearchParams({
-      limit: "200",
-      with_counts: "true",
-    })
-
-    if (after !== undefined) {
-      params.set("after", after)
-    }
-
-    const response = await fetchDiscordJson(
-      `${DISCORD_API_BASE_URL}/users/@me/guilds?${params}`,
-      {
-        headers: {
-          Authorization: `Bot ${botToken}`,
-        },
-      }
-    )
-
-    if (response === null) {
-      return {
-        status: "unavailable",
-        reason: "discordApiUnavailable",
-      }
-    }
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        status: "unavailable",
-        reason: "discordRestDeniedAccess",
-      }
-    }
-
-    if (response.status !== 200) {
-      return {
-        status: "unavailable",
-        reason: "discordApiUnavailable",
-      }
-    }
-
-    if (
-      !isDiscordUserGuilds(response.json) ||
-      response.json.some((guild) => !isDiscordSnowflake(guild.id))
-    ) {
-      return {
-        status: "unavailable",
-        reason: "discordApiUnavailable",
-      }
-    }
-
-    guilds.push(
-      ...response.json.map((guild) => {
-        const iconHash = guild.icon ?? undefined
-
-        return {
-          discordGuildId: guild.id,
-          name: guild.name,
-          ...(iconHash !== undefined ? { iconHash } : {}),
-          ...(iconHash !== undefined
-            ? { iconUrl: getDiscordGuildIconUrl(guild.id, iconHash) }
-            : {}),
-          ...(guild.approximate_member_count !== undefined
-            ? { memberCount: guild.approximate_member_count }
-            : {}),
-          ...(guild.approximate_presence_count !== undefined
-            ? { presenceCount: guild.approximate_presence_count }
-            : {}),
-        }
-      })
-    )
-
-    if (response.json.length < 200) return { status: "ready", guilds }
-    const next = response.json.at(-1)?.id
-    if (!next || next === after) break
-    after = next
-  }
-
-  // A truncated list cannot establish that Cleo is absent.
-  return { status: "unavailable", reason: "discordApiUnavailable" }
+  )
+  if (
+    response?.status === 404 &&
+    isConvexJsonShallowObject(response.json) &&
+    response.json.code === 10004
+  )
+    return "absent"
+  if (
+    response?.status === 200 &&
+    isDiscordBotGuild(response.json) &&
+    response.json.id === discordGuildId &&
+    !("unavailable" in response.json && response.json.unavailable)
+  )
+    return "present"
+  return "unknown"
 }
 
 type DiscordGuildChannelsResult<TChannel> =

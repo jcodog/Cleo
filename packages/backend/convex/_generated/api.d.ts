@@ -2745,6 +2745,7 @@ export declare const api: {
                 memberCount?: number;
                 name: string;
                 ownerDiscordId?: string;
+                pendingCleanupAt?: number;
                 presenceCount?: number;
                 readyShardCount?: number;
                 readyShardId?: number;
@@ -4488,6 +4489,7 @@ export declare const internal: {
               memberCount?: number;
               name: string;
               ownerDiscordId?: string;
+              pendingCleanupAt?: number;
               presenceCount?: number;
               readyShardCount?: number;
               readyShardId?: number;
@@ -4711,6 +4713,7 @@ export declare const internal: {
           memberCount?: number;
           name: string;
           ownerDiscordId?: string;
+          pendingCleanupAt?: number;
           presenceCount?: number;
           readyShardCount?: number;
           readyShardId?: number;
@@ -4754,6 +4757,7 @@ export declare const internal: {
                 memberCount?: number;
                 name: string;
                 ownerDiscordId?: string;
+                pendingCleanupAt?: number;
                 presenceCount?: number;
                 readyShardCount?: number;
                 readyShardId?: number;
@@ -4875,6 +4879,7 @@ export declare const internal: {
             memberCount?: number;
             name: string;
             ownerDiscordId?: string;
+            pendingCleanupAt?: number;
             presenceCount?: number;
             readyShardCount?: number;
             readyShardId?: number;
@@ -5402,10 +5407,30 @@ export declare const internal: {
         };
         guilds: {
           markBotLeft: {
-            confirmAbsence: FunctionReference<
-              "action",
+            due: FunctionReference<
+              "query",
               "internal",
-              { discordGuildId: string; guildId: Id<"guilds">; leftAt: number },
+              { cursor: string | null; cutoff: number },
+              {
+                departures: Array<{
+                  discordGuildId: string;
+                  guildId: Id<"guilds">;
+                  leftAt: number;
+                  pendingCleanupAt: number;
+                }>;
+                next: string | null;
+              }
+            >;
+            finish: FunctionReference<
+              "mutation",
+              "internal",
+              {
+                discordGuildId: string;
+                guildId: Id<"guilds">;
+                leftAt: number;
+                pendingCleanupAt: number;
+                status: "present" | "absent";
+              },
               null
             >;
             mark: FunctionReference<
@@ -5414,10 +5439,10 @@ export declare const internal: {
               { discordGuildId: string; leftAt?: number; name?: string },
               null
             >;
-            purgeConfig: FunctionReference<
-              "mutation",
+            sweep: FunctionReference<
+              "action",
               "internal",
-              { discordGuildId: string; guildId: Id<"guilds">; leftAt: number },
+              { cursor?: string; cutoff?: number },
               null
             >;
           };
@@ -7162,6 +7187,7 @@ export declare const internal: {
                 memberCount?: number;
                 name: string;
                 ownerDiscordId?: string;
+                pendingCleanupAt?: number;
                 presenceCount?: number;
                 readyShardCount?: number;
                 readyShardId?: number;
@@ -7898,6 +7924,7 @@ export declare const internal: {
           memberCount?: number;
           name: string;
           ownerDiscordId?: string;
+          pendingCleanupAt?: number;
           presenceCount?: number;
           readyShardCount?: number;
           readyShardId?: number;
@@ -8050,6 +8077,7 @@ export declare const internal: {
                     memberCount?: number;
                     name: string;
                     ownerDiscordId?: string;
+                    pendingCleanupAt?: number;
                     presenceCount?: number;
                     readyShardCount?: number;
                     readyShardId?: number;

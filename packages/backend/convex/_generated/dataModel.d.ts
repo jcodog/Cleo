@@ -2575,6 +2575,7 @@ export type DataModel = {
       memberCount?: number;
       name: string;
       ownerDiscordId?: string;
+      pendingCleanupAt?: number;
       presenceCount?: number;
       readyShardCount?: number;
       readyShardId?: number;
@@ -2600,6 +2601,7 @@ export type DataModel = {
       | "memberCount"
       | "name"
       | "ownerDiscordId"
+      | "pendingCleanupAt"
       | "presenceCount"
       | "readyShardCount"
       | "readyShardId"
@@ -2621,6 +2623,7 @@ export type DataModel = {
         "_creationTime",
       ];
       by_discord_guild_id: ["discordGuildId", "_creationTime"];
+      by_pending_cleanup: ["pendingCleanupAt", "_creationTime"];
       by_ready_shard_key: ["readyShardKey", "_creationTime"];
     };
     searchIndexes: {};
