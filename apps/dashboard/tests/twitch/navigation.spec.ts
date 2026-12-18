@@ -816,6 +816,39 @@ test("directory keeps only available rows during verification and identity gaps"
   }
 })
 
+test("confirmed bot departure discards the active moderation draft and blocks saving", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/moderation?community&navigation&workspaceGate&overview=ready"
+  )
+  const destination = page.getByRole("combobox", {
+    name: /Moderation log destination/,
+  })
+  await destination.click()
+  await page.getByRole("option", { name: /mod-log/ }).click()
+  await expect(page.getByText(/Unsaved destination/)).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", removed: true, overview: "botLeft" },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Save moderation" })
+  ).toBeDisabled()
+  await expect(page.getByText(/Unsaved destination/)).toHaveCount(0)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready" },
+      })
+    )
+  )
+  await expect(destination).toContainText("Select a channel")
+})
+
 for (const away of [true, false]) {
   test(`moderation clears revoked drafts ${away ? "while on Twitch" : "on a forbidden revisit"}`, async ({
     page,

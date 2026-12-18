@@ -111,6 +111,14 @@ export function DiscordGuildWorkspacePageShell({
     if (verifiedAccess.current !== accessKey) verifiedAccess.current = null
     if (!isAuthenticated || !accessKey) return
 
+    const clearDraft = () =>
+      setDrafts?.((drafts) =>
+        drafts[discordGuildId] === undefined
+          ? drafts
+          : { ...drafts, [discordGuildId]: undefined }
+      )
+    if (shownOverview?.status === "botLeft") clearDraft()
+
     if (
       hasVerifiedAccess ||
       (currentDirectory?.status === "ready" && displayGuild?.verified)
@@ -122,13 +130,7 @@ export function DiscordGuildWorkspacePageShell({
       (shownOverview?.status === "forbidden" ||
         shownOverview?.status === "notFound")
     ) {
-      if (completeDirectory) {
-        setDrafts?.((drafts) =>
-          drafts[discordGuildId] === undefined
-            ? drafts
-            : { ...drafts, [discordGuildId]: undefined }
-        )
-      }
+      if (completeDirectory) clearDraft()
       if (verifiedAccess.current === accessKey) {
         verifiedAccess.current = null
         router.replace("/dashboard/servers?notice=access-changed")

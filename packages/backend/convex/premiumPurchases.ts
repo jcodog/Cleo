@@ -462,7 +462,8 @@ export const communityConsent = internalMutation({
         q.eq("discordGuildId", args.discordGuildId)
       )
       .unique()
-    if (!guild) throw new Error("Community unavailable.")
+    if (!guild || guild.botLeftAt !== undefined)
+      throw new Error("Community unavailable.")
     const current = await ctx.db
       .query("communityPreferences")
       .withIndex("by_guild", (q) => q.eq("guildId", guild._id))

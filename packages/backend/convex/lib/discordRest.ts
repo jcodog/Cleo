@@ -1,3 +1,4 @@
+import { isDiscordSnowflake } from "@workspace/shared/discordRuntimeConfig"
 import {
   isConvexJsonObject,
   isConvexJsonShallowObject,
@@ -269,14 +270,17 @@ export async function fetchDiscordBotGuilds(botToken: string): Promise<
       }
     }
 
-    if (!response.ok) {
+    if (response.status !== 200) {
       return {
         status: "unavailable",
         reason: "discordApiUnavailable",
       }
     }
 
-    if (!isDiscordUserGuilds(response.json)) {
+    if (
+      !isDiscordUserGuilds(response.json) ||
+      response.json.some((guild) => !isDiscordSnowflake(guild.id))
+    ) {
       return {
         status: "unavailable",
         reason: "discordApiUnavailable",
@@ -304,21 +308,14 @@ export async function fetchDiscordBotGuilds(botToken: string): Promise<
       })
     )
 
-    if (response.json.length < 200) {
-      break
-    }
-
-    after = response.json[response.json.length - 1]?.id
-
-    if (after === undefined) {
-      break
-    }
+    if (response.json.length < 200) return { status: "ready", guilds }
+    const next = response.json.at(-1)?.id
+    if (!next || next === after) break
+    after = next
   }
 
-  return {
-    status: "ready",
-    guilds,
-  }
+  // A truncated list cannot establish that Cleo is absent.
+  return { status: "unavailable", reason: "discordApiUnavailable" }
 }
 
 type DiscordGuildChannelsResult<TChannel> =

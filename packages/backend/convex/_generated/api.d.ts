@@ -5402,10 +5402,22 @@ export declare const internal: {
         };
         guilds: {
           markBotLeft: {
+            confirmAbsence: FunctionReference<
+              "action",
+              "internal",
+              { discordGuildId: string; guildId: Id<"guilds">; leftAt: number },
+              null
+            >;
             mark: FunctionReference<
               "mutation",
               "internal",
               { discordGuildId: string; leftAt?: number; name?: string },
+              null
+            >;
+            purgeConfig: FunctionReference<
+              "mutation",
+              "internal",
+              { discordGuildId: string; guildId: Id<"guilds">; leftAt: number },
               null
             >;
           };
