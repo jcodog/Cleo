@@ -1,0 +1,27 @@
+apps/dashboard/src/features/discord-guild-workspace/ModerationDrafts.tsx
+  s_48ed4133045460::t_7affceb47fee56 6,34-38
+apps/dashboard/src/features/dashboard/DiscordDashboardPageShell.tsx
+  s_48ed4133045460::t_7affceb47fee56 2,5,61-62,91-92,94,124
+apps/dashboard/tests/twitch/workspace.spec.ts
+  s_48ed4133045460::t_7affceb47fee56 303-306,482-486
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_48ed4133045460::t_7affceb47fee56 776-789
+docs/production-release.md
+  s_48ed4133045460::t_7affceb47fee56 32-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "884de05ad4888270eb1f35dd24ec9e24eed63f6d",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
