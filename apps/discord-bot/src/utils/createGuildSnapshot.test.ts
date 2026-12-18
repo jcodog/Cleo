@@ -100,3 +100,10 @@ test("guild snapshot schemas reject invalid pure snapshot data", () => {
     false
   )
 })
+
+test("guild leave snapshots require the Gateway event timestamp", () => {
+  assert.equal(
+    guildLeftSnapshotSchema.safeParse({ discordGuildId: guildId }).success,
+    false
+  )
+})

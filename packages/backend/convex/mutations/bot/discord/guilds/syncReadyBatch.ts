@@ -57,7 +57,6 @@ type ReadyGuildPatch = Partial<
     | "presenceCount"
     | "botJoinedAt"
     | "botLeftAt"
-    | "pendingCleanupAt"
     | "staffMetricsTracked"
     | "lastSyncedAt"
     | "readyShardId"
@@ -191,7 +190,6 @@ export function getReadyGuildPatch(
     | "presenceCount"
     | "botJoinedAt"
     | "botLeftAt"
-    | "pendingCleanupAt"
     | "staffMetricsTracked"
     | "lastSyncedAt"
     | "readyShardId"
@@ -204,12 +202,8 @@ export function getReadyGuildPatch(
     now: number
   }
 ): ReadyGuildPatch | "stale" | null {
-  if (
-    existing.botLeftAt !== undefined &&
-    options.lastSyncedAt <= existing.botLeftAt
-  ) {
-    return "stale"
-  }
+  // A snapshot cannot override a GuildDelete. Only GuildCreate can reopen it.
+  if (existing.botLeftAt !== undefined) return "stale"
 
   if (
     existing.lastSyncedAt !== undefined &&
@@ -247,12 +241,6 @@ export function getReadyGuildPatch(
   assignIfChanged(patch, existing, "readyShardId", incoming.readyShardId)
   assignIfChanged(patch, existing, "readyShardCount", incoming.readyShardCount)
   assignIfChanged(patch, existing, "readyShardKey", incoming.readyShardKey)
-
-  if (existing.botLeftAt !== undefined) {
-    patch.botLeftAt = undefined
-    if (existing.pendingCleanupAt !== undefined)
-      patch.pendingCleanupAt = undefined
-  }
 
   if (existing.staffMetricsTracked !== true) {
     patch.staffMetricsTracked = true

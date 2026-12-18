@@ -118,7 +118,7 @@ export declare const api: {
               {
                 guild: {
                   discordGuildId: string;
-                  leftAt?: number;
+                  leftAt: number;
                   name?: string;
                 };
                 secret: string;
@@ -5429,14 +5429,13 @@ export declare const internal: {
                 guildId: Id<"guilds">;
                 leftAt: number;
                 pendingCleanupAt: number;
-                status: "present" | "absent";
               },
               null
             >;
             mark: FunctionReference<
               "mutation",
               "internal",
-              { discordGuildId: string; leftAt?: number; name?: string },
+              { discordGuildId: string; leftAt: number; name?: string },
               null
             >;
             sweep: FunctionReference<
@@ -5444,61 +5443,6 @@ export declare const internal: {
               "internal",
               { cursor?: string; cutoff?: number },
               null
-            >;
-          };
-          markBotLeftBatch: {
-            mark: FunctionReference<
-              "mutation",
-              "internal",
-              { discordGuildIds: Array<string>; leftAt: number },
-              { markedLeft: number; requested: number; skipped: number }
-            >;
-            markAbsentForReadyScopePage: FunctionReference<
-              "mutation",
-              "internal",
-              {
-                leftAt: number;
-                paginationOpts: {
-                  cursor: string | null;
-                  endCursor?: string | null;
-                  id?: number;
-                  maximumBytesRead?: number;
-                  maximumRowsRead?: number;
-                  numItems: number;
-                };
-                shardCount: number;
-                shardIds: Array<number>;
-              },
-              {
-                continueCursor: string;
-                isDone: boolean;
-                markedLeft: number;
-                scanned: number;
-                skipped: number;
-              }
-            >;
-            markAbsentForReadyShardPage: FunctionReference<
-              "mutation",
-              "internal",
-              {
-                leftAt: number;
-                paginationOpts: {
-                  cursor: string | null;
-                  endCursor?: string | null;
-                  id?: number;
-                  maximumBytesRead?: number;
-                  maximumRowsRead?: number;
-                  numItems: number;
-                };
-                readyShardKey: string;
-              },
-              {
-                continueCursor: string;
-                isDone: boolean;
-                markedLeft: number;
-                scanned: number;
-                skipped: number;
-              }
             >;
           };
           syncReadyBatch: {
@@ -5548,7 +5492,7 @@ export declare const internal: {
                 ownerDiscordId?: string;
                 presenceCount?: number;
               },
-              Id<"guilds">
+              Id<"guilds"> | null
             >;
           };
         };
@@ -7139,20 +7083,11 @@ export declare const internal: {
           };
         };
         guilds: {
-          markBotMissing: {
-            mark: FunctionReference<
-              "mutation",
-              "internal",
-              { discordGuildId: string; verifiedAt: number },
-              null
-            >;
-          };
           upsertRestVerified: {
             upsert: FunctionReference<
               "mutation",
               "internal",
               {
-                botInstallationVerifiedAt: number;
                 canManage: boolean;
                 description?: string;
                 discordGuildId: string;
@@ -7194,7 +7129,7 @@ export declare const internal: {
                 readyShardKey?: string;
                 staffMetricsTracked?: boolean;
                 updatedAt: number;
-              }
+              } | null
             >;
           };
         };

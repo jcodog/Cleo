@@ -74,8 +74,8 @@ function catalogueFixture(url: string) {
 const modules = {
   "./mutations/bot/discord/guilds/markBotLeft.ts": () =>
     import("./mutations/bot/discord/guilds/markBotLeft"),
-  "./mutations/bot/discord/guilds/markBotLeftBatch.ts": () =>
-    import("./mutations/bot/discord/guilds/markBotLeftBatch"),
+  "./mutations/bot/discord/guilds/syncReadyBatch.ts": () =>
+    import("./mutations/bot/discord/guilds/syncReadyBatch"),
   "./mutations/bot/discord/guilds/upsertFromGateway.ts": () =>
     import("./mutations/bot/discord/guilds/upsertFromGateway"),
   "./_generated/server.js": () => import("./_generated/server.js"),
@@ -312,7 +312,6 @@ test("guild departure blocks edits immediately and purges only saved settings af
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 0)
   await f.t.mutation(gateway.markBotLeft.finish, {
-    status: "absent",
     pendingCleanupAt: leftAt + day,
     guildId: f.guildId,
     discordGuildId,
@@ -327,12 +326,53 @@ test("guild departure blocks edits immediately and purges only saved settings af
   await f.check(false)
 })
 
+test("guild departure arriving before the first join fences its delayed delivery", async () => {
+  const t = convexTest({ schema, modules })
+  await t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: 20 })
+  const join = (lastSyncedAt: number) =>
+    t.mutation(gateway.upsertFromGateway.upsert, {
+      discordGuildId,
+      name: "Guild",
+      lastSyncedAt,
+    })
+  assert.equal(await join(10), null)
+  assert.equal(await join(20), null)
+  const id = await join(30)
+  assert.ok(id)
+  await t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: 25 })
+  assert.equal((await t.run((ctx) => ctx.db.get(id)))?.botLeftAt, undefined)
+})
+
 test("guild departure cleanup ignores a rejoin and a newer departure", async (t) => {
   let now = Date.now()
   t.mock.method(Date, "now", () => now)
   const f = await savedServer()
   const leftAt = ++now
   await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  assert.equal(
+    await f.t.mutation(gateway.upsertFromGateway.upsert, {
+      discordGuildId,
+      name: "Stale",
+      lastSyncedAt: leftAt - 1,
+    }),
+    null
+  )
+  await f.t.mutation(gateway.syncReadyBatch.sync, {
+    guilds: [
+      {
+        discordGuildId,
+        name: "Snapshot",
+        readyShardId: 0,
+        readyShardCount: 1,
+        readyShardKey: "1:0",
+      },
+    ],
+    lastSyncedAt: ++now,
+  })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.pendingCleanupAt,
+    leftAt + day
+  )
   await f.t.mutation(gateway.upsertFromGateway.upsert, {
     discordGuildId,
     name: "Back",
@@ -347,7 +387,6 @@ test("guild departure cleanup ignores a rejoin and a newer departure", async (t)
     discordGuildId,
     leftAt,
     pendingCleanupAt: leftAt + day,
-    status: "absent" as const,
   }
   now += day
   await f.t.mutation(gateway.markBotLeft.finish, stale)
@@ -363,14 +402,12 @@ test("guild departure cleanup never infers confirmed absence from READY or faile
   t.mock.method(Date, "now", () => now)
   const f = await savedServer()
   const leftAt = ++now
-  await f.t.mutation(gateway.markBotLeftBatch.markAbsentForReadyScopePage, {
-    shardIds: [0],
-    shardCount: 1,
-    leftAt,
-    paginationOpts: { cursor: null, numItems: 10 },
+  await f.t.mutation(gateway.syncReadyBatch.sync, {
+    guilds: [],
+    lastSyncedAt: leftAt,
   })
   const inferred = await f.t.run((ctx) => ctx.db.get(f.guildId))
-  assert.equal(inferred?.botLeftAt, leftAt)
+  assert.equal(inferred?.botLeftAt, undefined)
   assert.equal(inferred?.pendingCleanupAt, undefined)
   now += day
   const previous = globalThis.fetch
@@ -384,7 +421,7 @@ test("guild departure cleanup never infers confirmed absence from READY or faile
   }
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 0)
-  // A delayed GuildDelete from the same instant still starts a fresh grace period.
+  // The grace period starts when the delayed GuildDelete is recorded.
   await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
   assert.equal(
     (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.pendingCleanupAt,
@@ -409,7 +446,7 @@ test("guild departure cleanup never infers confirmed absence from READY or faile
   await f.check(false)
 })
 
-test("guild departure sweep advances past unresolved rows and cancels cleanup for a present guild", async (t) => {
+test("guild departure sweep advances past unresolved rows without reopening a guild on REST success", async (t) => {
   let now = Date.now()
   t.mock.method(Date, "now", () => now)
   const f = await savedServer()
@@ -433,16 +470,20 @@ test("guild departure sweep advances past unresolved rows and cancels cleanup fo
   t.after(() => {
     globalThis.fetch = previous
   })
-  globalThis.fetch = async (input) =>
-    String(input).endsWith("/" + discordGuildId)
-      ? Response.json({ id: discordGuildId, name: "Back" })
-      : Response.json({ code: 50001 }, { status: 403 })
+  let checked = false
+  globalThis.fetch = async (input) => {
+    if (!String(input).endsWith("/" + discordGuildId))
+      return Response.json({ code: 50001 }, { status: 403 })
+    checked = true
+    return Response.json({ id: discordGuildId, name: "Back" })
+  }
   await f.t.action(gateway.markBotLeft.sweep, {})
   mock.timers.tick(5)
   await f.t.finishInProgressScheduledFunctions()
   const back = await f.t.run((ctx) => ctx.db.get(f.guildId))
-  assert.equal(back?.pendingCleanupAt, undefined)
-  assert.equal(back?.botLeftAt, undefined)
+  assert.equal(checked, true)
+  assert.equal(back?.pendingCleanupAt, now)
+  assert.equal(back?.botLeftAt, now - day)
   await f.check(true)
 })
 

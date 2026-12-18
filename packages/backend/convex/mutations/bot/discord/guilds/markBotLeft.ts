@@ -18,7 +18,7 @@ export const mark = internalMutation({
   args: {
     discordGuildId: v.string(),
     name: v.optional(v.string()),
-    leftAt: v.optional(v.number()),
+    leftAt: v.number(),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -29,25 +29,34 @@ export const mark = internalMutation({
       )
       .unique()
 
-    if (
-      !guild ||
-      args.leftAt === undefined ||
-      guild.pendingCleanupAt !== undefined
-    ) {
-      return null
-    }
-
     const now = Date.now()
     const leftAt = normalizeLeftAt(args.leftAt, now)
-    const latestPresenceAt = Math.max(
-      guild.botJoinedAt ?? 0,
-      guild.botInstallationVerifiedAt ?? 0,
-      guild.lastSyncedAt ?? 0
-    )
+    const departure = {
+      botLeftAt: leftAt,
+      pendingCleanupAt: Math.max(now, leftAt) + RETENTION_MS,
+      staffMetricsTracked: true,
+      lastSyncedAt: leftAt,
+      updatedAt: now,
+    }
 
-    if (leftAt <= latestPresenceAt) {
+    // GuildDelete may reach Convex before the first GuildCreate.
+    if (!guild) {
+      await ctx.db.insert("guilds", {
+        discordGuildId: args.discordGuildId,
+        name: args.name ?? args.discordGuildId,
+        createdAt: now,
+        ...departure,
+      })
       return null
     }
+
+    // READY metadata may be newer than a delayed leave. Only a join supersedes it.
+    if (
+      guild.botLeftAt !== undefined ||
+      leftAt <=
+        Math.max(guild.botJoinedAt ?? 0, guild.botInstallationVerifiedAt ?? 0)
+    )
+      return null
 
     await applyGuildMetricsTransition(
       ctx,
@@ -58,12 +67,7 @@ export const mark = internalMutation({
 
     await ctx.db.patch(guild._id, {
       ...(args.name !== undefined ? { name: args.name } : {}),
-      botLeftAt: leftAt,
-      // READY omissions can hide a guild, but only GuildDelete starts retention.
-      pendingCleanupAt: Math.max(now, leftAt) + RETENTION_MS,
-      staffMetricsTracked: true,
-      lastSyncedAt: leftAt,
-      updatedAt: now,
+      ...departure,
     })
 
     return null
@@ -122,8 +126,7 @@ export const sweep = internalAction({
     })
     for (const row of departures) {
       const status = await checkDepartedGuild(row.discordGuildId, token)
-      if (status !== "unknown")
-        await ctx.runMutation(cleanup.finish, { ...row, status })
+      if (status === "absent") await ctx.runMutation(cleanup.finish, row)
     }
     // Advance past inconclusive checks. Their markers stay due for the next sweep.
     if (next !== null)
@@ -133,14 +136,11 @@ export const sweep = internalAction({
 })
 
 export const finish = internalMutation({
-  args: {
-    ...departure,
-    status: v.union(v.literal("present"), v.literal("absent")),
-  },
+  args: departure,
   returns: v.null(),
   handler: async (
     ctx,
-    { guildId, discordGuildId, leftAt, pendingCleanupAt, status }
+    { guildId, discordGuildId, leftAt, pendingCleanupAt }
   ) => {
     const guild = await ctx.db.get(guildId)
     const now = Date.now()
@@ -152,23 +152,6 @@ export const finish = internalMutation({
       now < leftAt + RETENTION_MS
     )
       return null
-
-    if (status === "present") {
-      await applyGuildMetricsTransition(
-        ctx,
-        guild,
-        { botLeftAt: undefined, memberCount: guild.memberCount },
-        now
-      )
-      await ctx.db.patch(guildId, {
-        pendingCleanupAt: undefined,
-        botLeftAt: undefined,
-        botInstallationVerifiedAt: now,
-        lastSyncedAt: now,
-        updatedAt: now,
-      })
-      return null
-    }
 
     await ctx.db.patch(guildId, { pendingCleanupAt: undefined })
     for (const table of [

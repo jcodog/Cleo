@@ -537,6 +537,7 @@ export const dashboardDiscordGuildOverviewViewModel = v.object({
   botJoinedAt: v.optional(v.number()),
   botInstallationVerifiedAt: v.optional(v.number()),
   botLeftAt: v.optional(v.number()),
+  pendingCleanupAt: v.optional(v.number()),
   lastOpenedAt: v.optional(v.number()),
   lastSyncedAt: v.optional(v.number()),
   membership: dashboardDiscordGuildOverviewMembershipViewModel,

@@ -74,7 +74,7 @@ export const verify = action({
       }
     }
 
-    await ctx.runMutation(
+    const guild = await ctx.runMutation(
       internal.mutations.dashboard.discord.guilds.upsertRestVerified.upsert,
       buildRestVerifiedGuildInput({
         botGuild: botGuildResult.guild,
@@ -84,6 +84,12 @@ export const verify = action({
         verifiedAt: Date.now(),
       })
     )
+
+    if (!guild)
+      return {
+        status: "notInstalled" as const,
+        discordGuildId: args.discordGuildId,
+      }
 
     return {
       status: "installed" as const,

@@ -5,9 +5,7 @@ import { v } from "convex/values"
 import { internal } from "../../../../_generated/api"
 import { action } from "../../../../_generated/server"
 import { assertValidBotSecret } from "../lib/auth"
-import {
-  assertOptionalGuildName,
-} from "./lib/gatewayGuild"
+import { assertOptionalGuildName } from "./lib/gatewayGuild"
 import { assertDiscordSnowflake } from "../lib/discordId"
 
 export const sync = action({
@@ -16,7 +14,7 @@ export const sync = action({
     guild: v.object({
       discordGuildId: v.string(),
       name: v.optional(v.string()),
-      leftAt: v.optional(v.number()),
+      leftAt: v.number(),
     }),
   },
   returns: v.null(),

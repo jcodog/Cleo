@@ -23,7 +23,6 @@ export const upsert = internalMutation({
     ownerDiscordId: maybeString,
     memberCount: maybeNumber,
     presenceCount: maybeNumber,
-    botInstallationVerifiedAt: v.number(),
     userId: v.id("users"),
     discordUserId: v.string(),
     isOwner: v.optional(v.boolean()),
@@ -33,10 +32,11 @@ export const upsert = internalMutation({
     permissions: maybeString,
     lastSyncedAt: v.number(),
   },
-  returns: guildDoc,
+  returns: v.union(guildDoc, v.null()),
   handler: async (ctx, args) => {
     const now = Date.now()
-    const guild = await upsertGuild(ctx, args, now)
+    const guild = await updateActiveGuild(ctx, args, now)
+    if (!guild) return null
     const user = await ctx.db.get(args.userId)
 
     if (!user) {
@@ -55,14 +55,14 @@ export const upsert = internalMutation({
         discordGuildId: args.discordGuildId,
         verificationSource: "discord-rest",
       },
-      occurredAt: args.botInstallationVerifiedAt,
+      occurredAt: args.managementVerifiedAt,
     })
 
     return guild
   },
 })
 
-async function upsertGuild(
+async function updateActiveGuild(
   ctx: MutationCtx,
   args: {
     discordGuildId: string
@@ -73,11 +73,9 @@ async function upsertGuild(
     ownerDiscordId?: string
     memberCount?: number
     presenceCount?: number
-    botInstallationVerifiedAt: number
-    lastSyncedAt: number
   },
   now: number
-): Promise<Doc<"guilds">> {
+): Promise<Doc<"guilds"> | null> {
   const existing = await ctx.db
     .query("guilds")
     .withIndex("by_discord_guild_id", (q) =>
@@ -85,82 +83,35 @@ async function upsertGuild(
     )
     .unique()
 
-  if (existing) {
-    if (
-      existing.botLeftAt !== undefined &&
-      args.botInstallationVerifiedAt <= existing.botLeftAt
-    )
-      throw new Error("Stale Discord installation verification.")
-    await applyGuildMetricsTransition(
-      ctx,
-      existing,
-      { botLeftAt: undefined, memberCount: args.memberCount },
-      now
-    )
-
-    await ctx.db.patch(existing._id, {
-      name: args.name,
-      description: args.description,
-      iconUrl: args.iconUrl,
-      iconHash: args.iconHash,
-      ownerDiscordId: args.ownerDiscordId,
-      memberCount: args.memberCount,
-      presenceCount: args.presenceCount,
-      botInstallationVerifiedAt: args.botInstallationVerifiedAt,
-      botLeftAt: undefined,
-      pendingCleanupAt: undefined,
-      staffMetricsTracked: true,
-      lastSyncedAt: args.lastSyncedAt,
-      updatedAt: now,
-    })
-
-    const updated = await ctx.db.get(existing._id)
-
-    if (!updated) {
-      throw new Error("Guild could not be loaded after REST verification.")
-    }
-
-    return updated
-  }
-
-  const guildId = await ctx.db.insert("guilds", {
-    discordGuildId: args.discordGuildId,
-    name: args.name,
-    ...(args.description !== undefined
-      ? { description: args.description }
-      : {}),
-    ...(args.iconUrl !== undefined ? { iconUrl: args.iconUrl } : {}),
-    ...(args.iconHash !== undefined ? { iconHash: args.iconHash } : {}),
-    ...(args.ownerDiscordId !== undefined
-      ? { ownerDiscordId: args.ownerDiscordId }
-      : {}),
-    ...(args.memberCount !== undefined
-      ? { memberCount: args.memberCount }
-      : {}),
-    ...(args.presenceCount !== undefined
-      ? { presenceCount: args.presenceCount }
-      : {}),
-    botInstallationVerifiedAt: args.botInstallationVerifiedAt,
-    staffMetricsTracked: true,
-    lastSyncedAt: args.lastSyncedAt,
-    createdAt: now,
-    updatedAt: now,
-  })
+  // REST can refresh metadata and permissions only for an active Gateway guild.
+  if (
+    !existing ||
+    existing.botLeftAt !== undefined ||
+    (existing.botJoinedAt === undefined &&
+      existing.botInstallationVerifiedAt === undefined)
+  )
+    return null
 
   await applyGuildMetricsTransition(
     ctx,
-    null,
+    existing,
     { botLeftAt: undefined, memberCount: args.memberCount },
     now
   )
 
-  const guild = await ctx.db.get(guildId)
+  await ctx.db.patch(existing._id, {
+    name: args.name,
+    description: args.description,
+    iconUrl: args.iconUrl,
+    iconHash: args.iconHash,
+    ownerDiscordId: args.ownerDiscordId,
+    memberCount: args.memberCount,
+    presenceCount: args.presenceCount,
+    staffMetricsTracked: true,
+    updatedAt: now,
+  })
 
-  if (!guild) {
-    throw new Error("Guild could not be loaded after REST verification.")
-  }
-
-  return guild
+  return await ctx.db.get(existing._id)
 }
 
 async function upsertMembership(

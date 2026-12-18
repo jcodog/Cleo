@@ -175,12 +175,11 @@ async function seedUser(
   })
 }
 
-test("REST verification returns schema-valid guilds and restores manager access for new and existing guilds", async () => {
-  for (const existing of [false, true]) {
-    const t = convexTest({ schema, modules })
-    const userId = await seedUser(t)
-    if (existing) await seedGuild(t)
-    const guild = await t.mutation(
+test("REST refreshes active permissions but cannot install or reopen a departed guild", async () => {
+  const t = convexTest({ schema, modules })
+  const userId = await seedUser(t)
+  const verify = (at: number) =>
+    t.mutation(
       internal.mutations.dashboard.discord.guilds.upsertRestVerified.upsert,
       {
         discordGuildId,
@@ -189,22 +188,30 @@ test("REST verification returns schema-valid guilds and restores manager access 
         discordUserId,
         canManage: true,
         permissions: "32",
-        botInstallationVerifiedAt: 2,
-        managementVerifiedAt: 2,
+        managementVerifiedAt: at,
         managementVerificationSource: "discord-oauth",
-        lastSyncedAt: 2,
+        lastSyncedAt: at,
       }
     )
-    assert.equal(guild.staffMetricsTracked, true)
-    const context = await t
-      .withIdentity({ subject: "manager" })
-      .query(
-        internal.queries.dashboard.discord.guilds.accessContext
-          .getManagedGuildContext,
-        { discordGuildId }
-      )
-    assert.equal(context.status, "ready")
-  }
+  assert.equal(await verify(1), null)
+  const guildId = await seedGuild(t)
+  const guild = await verify(2)
+  assert.equal(guild?.staffMetricsTracked, true)
+  assert.equal(guild?.lastSyncedAt, undefined)
+  const context = await t
+    .withIdentity({ subject: "manager" })
+    .query(
+      internal.queries.dashboard.discord.guilds.accessContext
+        .getManagedGuildContext,
+      { discordGuildId }
+    )
+  assert.equal(context.status, "ready")
+  await t.run((ctx) =>
+    ctx.db.patch(guildId, { botLeftAt: 3, pendingCleanupAt: 86400003 })
+  )
+  const departed = await t.run((ctx) => ctx.db.get(guildId))
+  for (const at of [2, 3, 4]) assert.equal(await verify(at), null)
+  assert.deepEqual(await t.run((ctx) => ctx.db.get(guildId)), departed)
 })
 
 const authorizedCases = [

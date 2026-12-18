@@ -73,7 +73,7 @@ export const create = action({
     }
 
     if (botGuildResult.status === "ready") {
-      await ctx.runMutation(
+      const guild = await ctx.runMutation(
         internal.mutations.dashboard.discord.guilds.upsertRestVerified.upsert,
         buildRestVerifiedGuildInput({
           botGuild: botGuildResult.guild,
@@ -84,11 +84,12 @@ export const create = action({
         })
       )
 
-      return {
-        status: "alreadyInstalled" as const,
-        discordGuildId: installContextResult.discordGuildId,
-        targetPath: `/dashboard/${installContextResult.discordGuildId}`,
-      }
+      if (guild)
+        return {
+          status: "alreadyInstalled" as const,
+          discordGuildId: installContextResult.discordGuildId,
+          targetPath: `/dashboard/${installContextResult.discordGuildId}`,
+        }
     }
 
     const discordApplicationId =

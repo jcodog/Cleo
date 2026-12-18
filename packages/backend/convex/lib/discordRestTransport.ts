@@ -75,7 +75,11 @@ export async function fetchDiscordJson(
       }
 
       if (response.status === 404 && options.readNotFoundBody) {
-        return { ok: false, status: 404, json: await response.json() }
+        try {
+          return { ok: false, status: 404, json: await response.json() }
+        } catch {
+          return { ok: false, status: 404 }
+        }
       }
 
       if (!response.ok) {

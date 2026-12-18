@@ -35,6 +35,8 @@ export const sync = action({
       }
     )
 
+    if (!guildId) return null
+
     await ctx.runMutation(
       internal.mutations.bot.discord.guildConfigs.ensure.forGuild,
       { guildId }

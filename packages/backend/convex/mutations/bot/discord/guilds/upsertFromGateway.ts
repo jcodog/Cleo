@@ -16,8 +16,8 @@ export const upsert = internalMutation({
     botJoinedAt: v.optional(v.number()),
     lastSyncedAt: v.number(),
   },
-  returns: v.id("guilds"),
-  handler: async (ctx, args): Promise<Id<"guilds">> => {
+  returns: v.union(v.id("guilds"), v.null()),
+  handler: async (ctx, args): Promise<Id<"guilds"> | null> => {
     const now = Date.now()
     const incomingSyncedAt = args.lastSyncedAt
 
@@ -35,7 +35,7 @@ export const upsert = internalMutation({
       )
 
       if (incomingSyncedAt <= latestSyncedAt) {
-        return existing._id
+        return null
       }
 
       const nextMemberCount = args.memberCount ?? existing.memberCount
@@ -68,6 +68,7 @@ export const upsert = internalMutation({
         botLeftAt: undefined,
         pendingCleanupAt: undefined,
         staffMetricsTracked: true,
+        botInstallationVerifiedAt: incomingSyncedAt,
         lastSyncedAt: incomingSyncedAt,
         updatedAt: now,
       })
@@ -96,6 +97,7 @@ export const upsert = internalMutation({
         ? { botJoinedAt: args.botJoinedAt }
         : {}),
       staffMetricsTracked: true,
+      botInstallationVerifiedAt: incomingSyncedAt,
       lastSyncedAt: incomingSyncedAt,
       createdAt: now,
       updatedAt: now,
