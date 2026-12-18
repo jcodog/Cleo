@@ -773,6 +773,20 @@ test("landing skip link focuses main and platform links open the intended tasks"
   }
 })
 
+test("failed sync stops the pending directory skeleton without claiming the server list is empty", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/servers?community&navigation&emptyDirectory&pendingDirectory&syncAccountsUnavailable"
+  )
+  await expect(
+    page.getByRole("button", { name: "Retry verification" })
+  ).toBeVisible()
+  await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0)
+  await expect(page.getByText("Checking Discord access…")).toHaveCount(0)
+  await expect(page.getByText("No servers yet")).toHaveCount(0)
+})
+
 test("directory keeps only available rows during verification and identity gaps", async ({
   page,
 }) => {

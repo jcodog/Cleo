@@ -300,7 +300,10 @@ for (const operation of ["create", "edit", "delete"] as const) {
           : "Community links"
     )
     await expect(button).toBeEnabled()
-    await button.click()
+    if (operation === "create") {
+      await button.focus()
+      await page.keyboard.press("Enter")
+    } else await button.click()
     if (operation === "delete")
       await expect(
         page.getByRole("button", { name: /Community links/ })
@@ -470,13 +473,17 @@ test("alerts refreshes the connection without renewing old chat evidence", async
   await expect(
     page.getByRole("heading", { name: "Chat alerts", level: 1 })
   ).toBeVisible()
-  await page.clock.fastForward(31000)
   await page.evaluate(() =>
     dispatchEvent(
       new CustomEvent("timer-fixture", { detail: { refreshing: true } })
     )
   )
   await page.getByRole("link", { name: "Overview", exact: true }).click()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toBeDisabled()
+  await page.clock.fastForward(31000)
   await expect(page.getByText("Linked account synchronized")).toBeVisible()
   await expect(page.getByText("Loading chatbot status…")).toBeVisible()
   await expect(page.getByText("Chat connected")).toHaveCount(0)

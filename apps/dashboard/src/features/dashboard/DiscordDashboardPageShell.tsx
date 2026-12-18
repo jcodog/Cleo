@@ -1,8 +1,8 @@
 "use client"
-import { useDiscordSyncPending } from "../app-shell/discordSync"
+import { DiscordSyncContext } from "../app-shell/discordSync"
 
 import { useAuth } from "@clerk/nextjs"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { IconPlus, IconServer } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import type { Id } from "@workspace/backend/convex/_generated/dataModel.js"
@@ -58,7 +58,8 @@ export function DiscordDashboardPageShell() {
       `${url.pathname}${url.search}${url.hash}`
     )
   }, [])
-  const pending = useDiscordSyncPending()
+  const sync = useContext(DiscordSyncContext)
+  const pending = sync === "idle" || sync === "syncing"
   const [search, setSearch] = useState("")
   const { isLoading: isConvexAuthLoading } = useConvexAuth()
   const currentUser = useQuery(api.queries.dashboard.account.currentUser.get)
@@ -87,9 +88,10 @@ export function DiscordDashboardPageShell() {
       .includes(search.trim().toLocaleLowerCase())
   )
 
+  const checking =
+    pending || (sync !== "error" && directory?.status === "pending")
   const isLoading =
-    ((pending || directory?.status === "pending") &&
-      !manageableGuilds?.length) ||
+    (checking && !manageableGuilds?.length) ||
     isConvexAuthLoading ||
     currentUser === undefined ||
     manageableGuilds === undefined
@@ -119,7 +121,7 @@ export function DiscordDashboardPageShell() {
               : "Refresh the page to verify Discord access. Until then, you can only see your last verified server list."}
         </p>
       ) : null}
-      {(pending || directory?.status === "pending") && (
+      {checking && (
         <p role="status" className="text-sm text-muted-foreground">
           Checking Discord access…
         </p>

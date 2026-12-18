@@ -3,6 +3,7 @@
 import {
   createContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
   type Dispatch,
@@ -30,8 +31,11 @@ export function ModerationDraftProvider({
     guilds: readonly { discordGuildId: string }[]
   }
 }) {
-  const state = useState<Drafts>({})
-  const [drafts, setDrafts] = state
+  const [drafts, setDrafts] = useState<Drafts>({})
+  const state = useMemo<[Drafts, Dispatch<SetStateAction<Drafts>>]>(
+    () => [drafts, setDrafts],
+    [drafts]
+  )
   // The open workspace reconciles its directory and overview before clearing.
   const expired = useExpired(readyDirectory?.completeUntil)
   if (readyDirectory?.completeUntil && !expired) {

@@ -29,6 +29,10 @@ A successful push to `main` of Regression Tests and Coverage starts a deploy of 
 
 Discord Production Operations and Twitch Production Operations dispatch `validate` or `rollback` for one bot.
 
+### Rolling back Twitch chat changes
+
+Roll back the dashboard first. Use the bot rollback operation if needed. Keep the current Convex schema when reverting backend logic. Once any `twitchChatConnections` row contains `verifiedAccountId` or `lastVerifiedAt`, the pre-rework schema rejects that row. Deploy a corrective commit that retains both optional fields instead of redeploying the old SHA. Only remove the fields from the schema after all writers have stopped setting them and every stored row has been verified free of both fields.
+
 The Convex deploy stamps `packages/backend/convex/releaseVersion.ts` in the runner workspace, then checks `releaseHealth:read` for that SHA. The stamp is not committed. The bots activate only after that check. The dashboard uses the checked-in Convex client and reads `NEXT_PUBLIC_CONVEX_URL`. Landing has no Convex dependency. Running Convex deploy from the Vercel build as well would deploy production from every `main` push with no regression check, and the same command on a preview would deploy production from a pull request.
 
 ## Vercel projects
