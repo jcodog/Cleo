@@ -1,0 +1,19 @@
+apps/mobile/package.json
+  s_366c23ec41c458::t_3efb4ff158369d 29,31-32,39,46,52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aac0281b636b715a5cc46ddf59d24e6394118739",
+  "prompts": {},
+  "sessions": {
+    "s_366c23ec41c458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-ffd2-7160-8647-1210eeb7eef0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
