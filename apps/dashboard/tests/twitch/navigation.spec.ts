@@ -606,9 +606,12 @@ test("mobile menu restores focus and the directory searches Discord IDs", async 
   await expect(
     menu.getByRole("link", { name: "Servers", exact: true })
   ).toHaveAttribute("aria-current", "page")
-  await menu.getByRole("link", { name: "Billing", exact: true }).click()
+  await expect(
+    menu.getByRole("link", { name: /^(Account|Billing|Staff)$/ })
+  ).toHaveCount(0)
+  await menu.getByRole("link", { name: "Servers", exact: true }).click()
   await expect(menu).toBeHidden()
-  await expect(page).toHaveURL(/\/billing$/)
+  await expect(page).toHaveURL(/\/dashboard\/servers$/)
 })
 
 test("moderation keeps unsaved destinations across routes and clears the unload warning on save", async ({
@@ -792,6 +795,18 @@ for (const away of [true, false]) {
         page.getByText("Verification unavailable", { exact: true })
       ).toBeVisible()
       expect(await warns()).toBe(true)
+      for (const evidence of [{ partial: true }, { expired: true }]) {
+        await page.evaluate(
+          (detail) =>
+            dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+          { status: "ready", removed: true, overview: "forbidden", ...evidence }
+        )
+        await expect(
+          page.getByText("Access not available", { exact: true })
+        ).toBeVisible()
+        await expect(destination).toHaveCount(0)
+        expect(await warns()).toBe(true)
+      }
     }
     await update("ready")
     await expect.poll(warns).toBe(false)

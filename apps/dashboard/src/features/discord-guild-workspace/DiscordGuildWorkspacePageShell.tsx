@@ -74,6 +74,9 @@ export function DiscordGuildWorkspacePageShell({
   const routeGuildId = getRouteDiscordGuildId(pathname)
   const currentDirectory =
     userId && directory?.clerkUserId === userId ? directory : undefined
+  const completeUntil = currentDirectory?.completeUntil
+  const directoryExpired = useExpired(completeUntil)
+  const completeDirectory = !!completeUntil && !directoryExpired
   const displayGuild = currentDirectory?.guilds.find(
     (guild) => guild.discordGuildId === routeGuildId
   )
@@ -116,6 +119,7 @@ export function DiscordGuildWorkspacePageShell({
     } else if (
       !pending &&
       currentDirectory?.status === "ready" &&
+      completeDirectory &&
       (shownOverview?.status === "forbidden" ||
         shownOverview?.status === "notFound")
     ) {
@@ -134,6 +138,7 @@ export function DiscordGuildWorkspacePageShell({
     setDrafts,
     discordGuildId,
     accessKey,
+    completeDirectory,
     currentDirectory?.status,
     displayGuild?.verified,
     hasVerifiedAccess,
