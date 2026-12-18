@@ -1,0 +1,25 @@
+package.json
+  s_48ed4133045460::t_c7c7a282758fac 71
+packages/backend/convex/crons.ts
+  s_48ed4133045460::t_c7c7a282758fac 5-10
+packages/backend/convex/dbTables/guilds.ts
+  s_48ed4133045460::t_c7c7a282758fac 18,35
+packages/backend/convex/mutations/bot/discord/guilds/upsertFromGateway.ts
+  s_48ed4133045460::t_c7c7a282758fac 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "014539540e84b77df228e574719cc0b7f2a5cb58",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
