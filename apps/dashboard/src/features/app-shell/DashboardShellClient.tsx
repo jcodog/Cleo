@@ -4,7 +4,6 @@ import { useEffect, useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { usePathname } from "next/navigation"
 import {
-  IconUser,
   IconHome,
   IconLogs,
   IconLifebuoy,
@@ -316,27 +315,6 @@ export function DashboardShellClient({
 
   return (
     <AppShell
-      footerNavSections={
-        currentArea === "discord" || currentArea === "twitch"
-          ? [
-              {
-                items: [
-                  { title: "Account", href: "/account", icon: IconUser },
-                  { title: "Billing", href: "/billing", icon: IconCreditCard },
-                  ...(staffEntry
-                    ? [
-                        {
-                          title: "Staff",
-                          href: staffEntry.href,
-                          icon: IconShieldLock,
-                        },
-                      ]
-                    : []),
-                ],
-              },
-            ]
-          : []
-      }
       showLinkedRoles={currentArea !== "billing" && currentArea !== "account"}
       navSections={
         currentArea === "discord" && pathname === "/dashboard/servers"

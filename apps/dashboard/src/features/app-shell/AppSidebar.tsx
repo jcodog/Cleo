@@ -18,7 +18,6 @@ import Image from "next/image"
 
 type AppSidebarProps = {
   navSections: AppShellNavSection[]
-  footerNavSections: AppShellNavSection[]
   showDiscordGuildSelect?: boolean
   showPlatformSelector?: boolean
   showLinkedRoles?: boolean
@@ -26,7 +25,6 @@ type AppSidebarProps = {
 
 export function AppSidebar({
   navSections,
-  footerNavSections,
   showDiscordGuildSelect = true,
   showPlatformSelector = true,
   showLinkedRoles = true,
@@ -67,13 +65,9 @@ export function AppSidebar({
         <AppSidebarNav onNavigate={closeMenu} navSections={navSections} />
       </SidebarContent>
 
-      {showLinkedRoles || footerNavSections.length > 0 ? (
+      {showLinkedRoles ? (
         <SidebarFooter>
-          {showLinkedRoles ? <LinkedRolesDialog /> : null}
-          <AppSidebarNav
-            onNavigate={closeMenu}
-            navSections={footerNavSections}
-          />
+          <LinkedRolesDialog />
         </SidebarFooter>
       ) : null}
 

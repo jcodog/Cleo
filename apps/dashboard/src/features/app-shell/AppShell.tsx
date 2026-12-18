@@ -8,7 +8,6 @@ import type { AppShellProps } from "@/features/app-shell/types"
 export function AppShell({
   children,
   navSections,
-  footerNavSections,
   showDiscordGuildSelect,
   showPlatformSelector,
   staffEntry,
@@ -25,7 +24,6 @@ export function AppShell({
       <Toaster />
       <AppSidebar
         navSections={navSections}
-        footerNavSections={footerNavSections}
         showDiscordGuildSelect={showDiscordGuildSelect}
         showPlatformSelector={showPlatformSelector}
         showLinkedRoles={showLinkedRoles}

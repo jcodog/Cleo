@@ -17,7 +17,6 @@ export type AppShellNavSection = {
 
 export type AppShellProps = {
   navSections: AppShellNavSection[]
-  footerNavSections: AppShellNavSection[]
   children: ReactNode
   sidebarHeader?: ReactNode
   sidebarFooter?: ReactNode
