@@ -1,0 +1,62 @@
+packages/backend/convex/communityIntegrations.test.ts
+  s_48ed4133045460::t_0004846b923212 75-97,306-311,314-316,319-322,324-326,329-334,340-343,347-370,375-382
+  s_48ed4133045460::t_acae7c7d704725 300-305,312,318,323,327,335-339,344-346,371-374,383-384,513-514,516-517
+  s_48ed4133045460::t_42e4f785cec06a 313,317,328
+packages/backend/convex/mutations/dashboard/discord/guildConfigs/updateChannels.ts
+  s_48ed4133045460::t_16c2d718f5a599 7,224
+  s_48ed4133045460::t_0004846b923212 28-31
+packages/backend/convex/mutations/bot/discord/guilds/upsertFromGateway.ts
+  s_48ed4133045460::t_cc475b9b8fa9bd 42,47-49,54-56
+  s_48ed4133045460::t_0004846b923212 32-38,43-46,50-53
+  s_48ed4133045460::t_19bbcde0b3fa36 57-58
+packages/backend/convex/actions/dashboard/discord/guilds/verifyInstalled.ts
+  s_48ed4133045460::t_cc475b9b8fa9bd 90
+packages/backend/convex/mutations/dashboard/discord/guildConfigs/updateModules.ts
+  s_48ed4133045460::t_16c2d718f5a599 8,136
+  s_48ed4133045460::t_0004846b923212 25-28
+packages/backend/convex/lib/auth.ts
+  s_48ed4133045460::t_16c2d718f5a599 123-150,155-162
+  s_48ed4133045460::t_0004846b923212 151-154
+packages/backend/convex/actions/dashboard/discord/install/createServerInstall.ts
+  s_48ed4133045460::t_cc475b9b8fa9bd 87,89,92-93
+  s_48ed4133045460::t_0004846b923212 94-97
+packages/backend/convex/guildConfiguration.test.ts
+  s_48ed4133045460::t_16c2d718f5a599 217-220,223,233-234,244-245
+  s_48ed4133045460::t_0004846b923212 221-222,224-232,235-243
+packages/backend/convex/mutations/dashboard/discord/guildConfigs/updateWorkspaceSection.ts
+  s_48ed4133045460::t_0004846b923212 67-70
+  s_48ed4133045460::t_16c2d718f5a599 9,338
+packages/backend/convex/lib/validators.ts
+  s_48ed4133045460::t_cc475b9b8fa9bd 383-386,671-674
+packages/backend/convex/actions/bot/discord/gateway/guildJoined.test.ts
+  s_48ed4133045460::t_42e4f785cec06a 14,131
+  s_48ed4133045460::t_1cf7152564293a 31-32,34-35,79-94,124-126
+  s_48ed4133045460::t_2d0d4cb7dc23e7 33,36-37
+  s_48ed4133045460::t_0004846b923212 15-16
+packages/backend/convex/_generated/api.d.ts
+  s_48ed4133045460::t_cc475b9b8fa9bd 1396,1472
+apps/dashboard/src/features/add-server/DiscordAddServerPageShell.tsx
+  s_48ed4133045460::t_38507f3992fc0d 70,125,226,231,342,344,476,500,507,669,778,855-857,860-861,866,869
+  s_48ed4133045460::t_1cf7152564293a 433-436
+  s_48ed4133045460::t_0004846b923212 122-124,227-230,343,346,421-424,428-432,437-438,477-487,492-499,508-512,772-775,858-859,867-868
+  s_48ed4133045460::t_16c2d718f5a599 412-420,425-426
+  s_48ed4133045460::t_ad4a8aa42b2b06 345,347
+packages/backend/convex/actions/dashboard/discord/install/completeServerInstall.ts
+  s_48ed4133045460::t_cc475b9b8fa9bd 95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9aa0ec80065bfd64a3987c9d66780477d3fe763d",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
