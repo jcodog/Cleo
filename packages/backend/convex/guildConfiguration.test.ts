@@ -214,6 +214,21 @@ test("REST refreshes active permissions but cannot install or reopen a departed 
   assert.deepEqual(await t.run((ctx) => ctx.db.get(guildId)), departed)
 })
 
+test("saving modules for an unknown guild cannot create configuration", async () => {
+  const t = convexTest({ schema, modules })
+  await seedUser(t)
+  await assert.rejects(
+    t
+      .withIdentity({ subject: "manager" })
+      .mutation(
+        api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+        { discordGuildId, modules: { welcomeEnabled: true } }
+      ),
+    /GUILD_NOT_FOUND/
+  )
+  assert.equal(await t.run((ctx) => ctx.db.query("guildConfigs").first()), null)
+})
+
 test("manager permissions cannot authorize configuration before the Gateway join", async () => {
   const t = convexTest({ schema, modules })
   const userId = await seedUser(t)
