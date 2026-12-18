@@ -15,6 +15,7 @@ export const guilds = defineTable({
   botJoinedAt: v.optional(v.number()),
   botInstallationVerifiedAt: v.optional(v.number()),
   botLeftAt: v.optional(v.number()),
+  pendingCleanupAt: v.optional(v.number()),
   staffMetricsTracked: v.optional(v.boolean()),
 
   lastOpenedAt: v.optional(v.number()),
@@ -31,3 +32,4 @@ export const guilds = defineTable({
   .index("by_bot_joined_at", ["botJoinedAt"])
   .index("by_bot_installation_verified_at", ["botInstallationVerifiedAt"])
   .index("by_bot_left_at", ["botLeftAt"])
+  .index("by_pending_cleanup", ["pendingCleanupAt"])

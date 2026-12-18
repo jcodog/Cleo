@@ -66,6 +66,7 @@ export const upsert = internalMutation({
           ? { botJoinedAt: args.botJoinedAt }
           : {}),
         botLeftAt: undefined,
+        pendingCleanupAt: undefined,
         staffMetricsTracked: true,
         lastSyncedAt: incomingSyncedAt,
         updatedAt: now,
