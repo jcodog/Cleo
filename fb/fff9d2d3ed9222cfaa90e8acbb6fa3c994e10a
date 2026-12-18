@@ -1,0 +1,52 @@
+packages/backend/convex/liveNotifications.test.ts
+  s_48ed4133045460::t_8e235a2cc797e4 369
+  s_48ed4133045460::t_5b361c797ba8ec 353-368,370-380
+apps/dashboard/src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell.tsx
+  s_48ed4133045460::t_063d50daa83fbc 125-131
+apps/dashboard/src/features/discord-guild-workspace/sections/ModerationSection.tsx
+  s_48ed4133045460::t_04b22492f07429 160-167,326
+apps/dashboard/src/features/app-shell/DashboardDiscordHydrator.test.ts
+  s_48ed4133045460::t_f1647ea1d879a1 185-220
+apps/dashboard/tests/twitch/workspace.spec.ts
+  s_48ed4133045460::t_04b22492f07429 314-316,400,410-414
+  s_48ed4133045460::t_d475559c0d3d16 415
+apps/landing/src/features/landing/LandingAuthActions.tsx
+  s_48ed4133045460::t_04b22492f07429 90
+scripts/welcome-emoji-notice.txt
+  s_48ed4133045460::t_063d50daa83fbc 7
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_48ed4133045460::t_5ee63af1786b56 4,142-148,150-159,161-173,623-628,738-746,754,762-765,797
+  s_48ed4133045460::t_fd7e335eddfa55 149,160
+apps/dashboard/src/features/app-shell/useExpired.ts
+  s_48ed4133045460::t_04b22492f07429 8-14
+apps/dashboard/src/features/twitch/ChatTimers.tsx
+  s_48ed4133045460::t_04b22492f07429 90,98
+apps/dashboard/src/features/twitch/TwitchWorkspace.tsx
+  s_48ed4133045460::t_063d50daa83fbc 57,153-154,165,167
+apps/dashboard/src/features/dashboard/DiscordDashboardPageShell.tsx
+  s_48ed4133045460::t_04b22492f07429 117-119,122,132,134-136
+apps/landing/src/app/landing.css
+  s_48ed4133045460::t_04b22492f07429 30-33
+apps/mobile/eas.json
+  s_48ed4133045460::t_45bd7880ee0563 8
+package.json
+  s_48ed4133045460::t_45bd7880ee0563 71
+apps/dashboard/src/features/app-shell/DashboardDiscordHydrator.tsx
+  s_48ed4133045460::t_04b22492f07429 78-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbfff9d2d3ed9222cfaa90e8acbb6fa3c994e10a",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
