@@ -2885,6 +2885,7 @@ export declare const api: {
                       userId?: Id<"users">;
                     };
                     name: string;
+                    pendingCleanupAt?: number;
                     presenceCount?: number;
                     welcomeCardStudioAvailable: boolean;
                   };
@@ -2940,6 +2941,7 @@ export declare const api: {
                       userId?: Id<"users">;
                     };
                     name: string;
+                    pendingCleanupAt?: number;
                     presenceCount?: number;
                     welcomeCardStudioAvailable: boolean;
                   };

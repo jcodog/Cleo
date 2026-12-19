@@ -763,14 +763,11 @@ test("landing skip link focuses main and platform links open the intended tasks"
   const previous = await root.getAttribute("class")
   await page.getByRole("button", { name: "Toggle color theme" }).click()
   await expect(root).not.toHaveAttribute("class", previous ?? "")
-  for (const [name, path] of [
-    ["Manage servers", "/dashboard/servers"],
-    ["Open Twitch", "/twitch"],
-  ] as const) {
-    await page.getByRole("link", { name, exact: true }).click()
-    expect(new URL(page.url()).pathname).toBe(path)
-    await page.goBack()
-  }
+  const nav = page.getByRole("banner").getByRole("navigation")
+  await nav.getByRole("link", { name: "Discord", exact: true }).click()
+  await expect(page).toHaveURL(/#product$/)
+  await nav.getByRole("link", { name: "Twitch", exact: true }).click()
+  await expect(page).toHaveURL(/#twitch$/)
 })
 
 test("failed sync stops the pending directory skeleton without claiming the server list is empty", async ({
