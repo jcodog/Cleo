@@ -1,0 +1,25 @@
+packages/backend/convex/mutations/bot/discord/guilds/markBotLeft.ts
+  s_24856a65009cb0::t_82efdaed2f25a5 34-35,48,74
+packages/backend/convex/queries/dashboard/staff/access.ts
+  s_24856a65009cb0::t_dce8fb1c5e6f8a 138-141
+packages/backend/convex/communityIntegrations.test.ts
+  s_24856a65009cb0::t_dce8fb1c5e6f8a 487-490,493-494,496-499
+  s_24856a65009cb0::t_1b98a398184251 75-76,483-486,491-492,495
+  s_24856a65009cb0::t_cd90d54355522c 223,446-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7b4a82d91f06cc6c314ab03405d2ccfb6034a84",
+  "prompts": {},
+  "sessions": {
+    "s_24856a65009cb0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29046-f335-7862-94e6-bf0478a8a140",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
