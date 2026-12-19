@@ -25,6 +25,7 @@ import {
 } from "convex/react"
 
 import { useAppShellStore } from "@/components/stores/app-shell-store"
+import { ModerationDraftProvider } from "@/features/discord-guild-workspace/ModerationDrafts"
 import { AppShell } from "@/features/app-shell/AppShell"
 import { getConvexAuthHydrationResult } from "@/features/app-shell/convexAuthHydration"
 import { getDashboardGuildSelection } from "@/features/app-shell/dashboardGuildSelection"
@@ -39,20 +40,15 @@ import type { AppShellNavSection } from "@/features/app-shell/types"
 /** Derive navigation from the current route and display directory without refresh redirects. */
 export function DashboardShellClient({
   children,
-  preloadedManageableGuilds,
   preloadedStaffAccess,
 }: {
   children: React.ReactNode
-  preloadedManageableGuilds: Preloaded<
-    typeof api.queries.dashboard.discord.guilds.manageable.list
-  >
   preloadedStaffAccess: Preloaded<typeof api.queries.dashboard.staff.access.get>
 }) {
   const pathname = usePathname()
   const { sessionId, userId } = useAuth()
   const { isAuthenticated, isLoading } = useConvexAuth()
   const liveStaffAccess = usePreloadedQuery(preloadedStaffAccess)
-  const liveManageableGuilds = usePreloadedQuery(preloadedManageableGuilds)
   const directory = useQuery(
     api.queries.dashboard.discord.guilds.directory.list,
     isAuthenticated ? {} : "skip"
@@ -60,7 +56,6 @@ export function DashboardShellClient({
 
   const [initialClerkSessionId] = useState(sessionId)
   const [initialStaffAccess] = useState(liveStaffAccess)
-  const [initialManageableGuilds] = useState(liveManageableGuilds)
 
   const preloadBelongsToCurrentSession = sessionId === initialClerkSessionId
 
@@ -73,14 +68,6 @@ export function DashboardShellClient({
     isLoading,
     liveResult: liveStaffAccess,
     preloadedResult: initialStaffAccess,
-  })
-
-  const manageableGuilds = getConvexAuthHydrationResult({
-    hasAuthenticationResolved,
-    isAuthenticated,
-    isLoading,
-    liveResult: liveManageableGuilds,
-    preloadedResult: initialManageableGuilds,
   })
 
   const currentArea = getAppShellAreaFromPathname(pathname)
@@ -107,7 +94,7 @@ export function DashboardShellClient({
         ? directory.status === "ready"
           ? directory.guilds.filter((guild) => guild.verified)
           : directory.guilds
-        : manageableGuilds,
+        : undefined,
     routeDiscordGuildId,
     storedDiscordGuildId,
   })
@@ -328,7 +315,6 @@ export function DashboardShellClient({
 
   return (
     <AppShell
-      footerNavSections={[]}
       showLinkedRoles={currentArea !== "billing" && currentArea !== "account"}
       navSections={
         currentArea === "discord" && pathname === "/dashboard/servers"
@@ -352,7 +338,20 @@ export function DashboardShellClient({
       }
       staffEntry={staffEntry}
     >
-      {children}
+      <ModerationDraftProvider
+        key={sessionId}
+        activeGuildId={routeDiscordGuildId}
+        readyDirectory={
+          isAuthenticated &&
+          !isLoading &&
+          directory?.clerkUserId === userId &&
+          directory?.status === "ready"
+            ? directory
+            : undefined
+        }
+      >
+        {children}
+      </ModerationDraftProvider>
     </AppShell>
   )
 }

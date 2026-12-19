@@ -98,7 +98,7 @@ const required = [
 ]
 assert.equal(workflow.name, "Regression Tests and Coverage")
 assert.deepEqual(workflow.on.push.branches, ["main"])
-assert.deepEqual(workflow.on.pull_request.branches, ["main"])
+assert.deepEqual(workflow.on.pull_request.branches, ["main", "feat/cleo-rework"])
 assert.ok("workflow_dispatch" in workflow.on)
 assert.deepEqual(workflow.permissions, { contents: "read" })
 /** Verify exact job membership without coupling CI to YAML declaration order. */

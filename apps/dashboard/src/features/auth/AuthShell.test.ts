@@ -51,7 +51,7 @@ test("auth shell public links use the site origin locally and reject missing dep
   values.VERCEL_ENV = ""
   values.VERCEL_URL = ""
   assert.deepEqual(links(AuthShell({ children: null })), [
-    "http://localhost:3001",
-    "http://localhost:3001",
+    "https://localhost:3001",
+    "https://localhost:3001",
   ])
 })

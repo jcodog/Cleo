@@ -1,12 +1,13 @@
 "use client"
+import { DiscordSyncContext } from "../app-shell/discordSync"
 
 import { useAuth } from "@clerk/nextjs"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { IconPlus, IconServer } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import type { Id } from "@workspace/backend/convex/_generated/dataModel.js"
+import { Field, FieldLabel } from "@workspace/ui/components/field"
 import { Input } from "@workspace/ui/components/input"
-import { Badge } from "@workspace/ui/components/badge"
 import { buttonVariants } from "@workspace/ui/components/button"
 
 import {
@@ -57,6 +58,8 @@ export function DiscordDashboardPageShell() {
       `${url.pathname}${url.search}${url.hash}`
     )
   }, [])
+  const sync = useContext(DiscordSyncContext)
+  const pending = sync === "idle" || sync === "syncing"
   const [search, setSearch] = useState("")
   const { isLoading: isConvexAuthLoading } = useConvexAuth()
   const currentUser = useQuery(api.queries.dashboard.account.currentUser.get)
@@ -85,12 +88,15 @@ export function DiscordDashboardPageShell() {
       .includes(search.trim().toLocaleLowerCase())
   )
 
+  const checking =
+    pending || (sync !== "error" && directory?.status === "pending")
   const isLoading =
+    (checking && !manageableGuilds?.length) ||
     isConvexAuthLoading ||
     currentUser === undefined ||
     manageableGuilds === undefined
 
-  if (!isConvexAuthLoading && directory?.clerkUserId === null)
+  if (!pending && !isConvexAuthLoading && directory?.clerkUserId === null)
     return (
       <DashboardFrame>
         <p role="alert" className="text-sm text-muted-foreground">
@@ -102,84 +108,78 @@ export function DiscordDashboardPageShell() {
 
   return (
     <DashboardFrame>
-      {directory &&
+      {!pending &&
+      !isLoading &&
+      directory &&
       directory.status !== "ready" &&
       directory.status !== "pending" ? (
         <p role="status" className="text-sm text-muted-foreground">
           {directory.status === "missingDiscord"
             ? "Connect Discord in your account to find your servers."
-            : "Discord verification needs refreshing. Listed servers reflect your last verified access. Server tools remain restricted until verification succeeds."}
+            : !servers.length
+              ? "Refresh the page to verify Discord access."
+              : "Refresh the page to verify Discord access. Until then, you can only see your last verified server list."}
         </p>
       ) : null}
+      {checking && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Checking Discord access…
+        </p>
+      )}
       {isLoading ? (
         <ServerListSkeleton />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <section
-            className="min-w-0 space-y-5"
-            aria-labelledby="servers-heading"
-          >
-            <header className="flex flex-row items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h2
-                  className="font-heading text-base font-medium"
-                  id="servers-heading"
-                >
-                  Your servers
-                </h2>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Recently opened servers appear first.
-                </p>
-              </div>
-              <Badge variant="outline">{servers.length}</Badge>
-            </header>
-            <div className="space-y-5">
-              <div className="max-w-md space-y-2">
-                <label htmlFor="server-search" className="text-sm font-medium">
-                  Find a server
-                </label>
-                <Input
-                  id="server-search"
-                  type="search"
-                  placeholder="Search by name or Discord ID"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+      ) : servers.length > 0 || directory?.status === "ready" ? (
+        <section
+          className="flex min-w-0 flex-col gap-5"
+          aria-labelledby="your-servers"
+        >
+          <h2 id="your-servers" className="sr-only">
+            Your servers
+          </h2>
+          <Field>
+            <FieldLabel htmlFor="server-search">Find a server</FieldLabel>
+            <Input
+              id="server-search"
+              type="search"
+              name="server"
+              autoComplete="off"
+              placeholder="Name or Discord ID…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </Field>
+          <p role="status" className="text-sm text-muted-foreground">
+            {filteredServers.length} of {servers.length} servers
+          </p>
+          {filteredServers.length > 0 ? (
+            <div className="min-w-0 border-y">
+              {filteredServers.map((guild, index) => (
+                <ServerRow
+                  guild={guild}
+                  isLast={index === filteredServers.length - 1}
+                  key={guild.discordGuildId}
                 />
-              </div>
-              <p role="status" className="text-xs text-muted-foreground">
-                {filteredServers.length} of {servers.length} servers
-              </p>
-              {filteredServers.length > 0 ? (
-                <div className="min-w-0 border-y">
-                  {filteredServers.map((guild, index) => (
-                    <ServerRow
-                      guild={guild}
-                      isLast={index === filteredServers.length - 1}
-                      key={guild.discordGuildId}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <Empty className="min-h-40 rounded-none px-0">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <IconServer aria-hidden />
-                    </EmptyMedia>
-                    <EmptyTitle>
-                      {search.trim() ? "No matching servers" : "No servers yet"}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {search
-                        ? "Try another server name or Discord ID."
-                        : "Cleo did not find a Discord server where the bot is present and this account has Manage Server access."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              )}
+              ))}
             </div>
-          </section>
-        </div>
-      )}
+          ) : (
+            <Empty className="min-h-40 rounded-none px-0">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <IconServer aria-hidden />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {search.trim() ? "No matching servers" : "No servers yet"}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {search
+                    ? "Try another server name or Discord ID."
+                    : "Cleo did not find a Discord server where the bot is present and this account has Manage Server access."}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </section>
+      ) : null}
     </DashboardFrame>
   )
 }
@@ -187,21 +187,21 @@ export function DiscordDashboardPageShell() {
 /** Keep the dashboard title and installation entry available in every directory state. */
 function DashboardFrame({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
-      <header className="flex flex-col gap-2 border-b pb-5 sm:flex-row sm:items-center sm:justify-between">
+    <main className="mx-auto flex min-h-0 w-full max-w-3xl min-w-0 flex-1 flex-col gap-6 py-4 md:py-8">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="font-heading text-2xl font-medium">Servers</h1>
+          <h1 className="font-heading text-3xl font-semibold">Servers</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Manage Discord servers where Cleo is present and your account has
-            server management access.
+            Choose a Discord server you manage. Recently opened servers appear
+            first.
           </p>
         </div>
         <Link
-          className={buttonVariants({ variant: "outline" })}
+          className={buttonVariants({ className: "self-start" })}
           href="/dashboard/add-server"
         >
           <IconPlus aria-hidden data-icon="inline-start" />
-          Add Server
+          Add server
         </Link>
       </header>
       {children}
@@ -212,10 +212,10 @@ function DashboardFrame({ children }: { children: ReactNode }) {
 /** Reserve directory space until the initial query resolves, without an empty-state flash. */
 function ServerListSkeleton() {
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <header className="space-y-2">
         <Skeleton className="h-5 w-28" />
-        <Skeleton className="h-4 w-72" />
+        <Skeleton className="h-4 w-full max-w-72" />
       </header>
       <div className="flex flex-col gap-2">
         <Skeleton className="h-14 w-full" />
@@ -237,16 +237,17 @@ function ServerRow({
   return (
     <Link
       className={cn(
-        "group flex min-w-0 items-center justify-between gap-4 px-2 py-5 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring sm:px-4",
+        "group flex min-w-0 items-center justify-between gap-3 py-3 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring sm:px-2",
         !isLast && "border-b"
       )}
+      prefetch={false}
       href={`/dashboard/${guild.discordGuildId}`}
     >
       <div className="flex min-w-0 items-center gap-3">
         <GuildAvatar guild={guild} />
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{guild.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="text-sm font-medium wrap-anywhere">{guild.name}</p>
+          <p className="text-xs wrap-anywhere text-muted-foreground">
             {formatServerMeta(guild)}
           </p>
           {guild.verified === false ? (
@@ -260,7 +261,7 @@ function ServerRow({
           ) : null}
         </div>
       </div>
-      <span className="shrink-0 text-xs text-muted-foreground">Open</span>
+      <span className="shrink-0 text-sm text-primary">Open</span>
     </Link>
   )
 }

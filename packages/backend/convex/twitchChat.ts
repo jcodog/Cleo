@@ -9,7 +9,7 @@ import {
   type MutationCtx,
 } from "./_generated/server"
 import { internal } from "./_generated/api"
-import type { Id } from "./_generated/dataModel"
+import type { Doc, Id } from "./_generated/dataModel"
 import { requireCurrentUser } from "./lib/auth"
 import { setEventConsumer } from "./lib/twitchConsumers"
 import { userDoc, linkedAccountDoc } from "./lib/validators"
@@ -21,12 +21,35 @@ const accountFields = {
   twitch: v.array(linkedAccountDoc),
 }
 
-async function chatState(ctx: QueryCtx | MutationCtx, userId: Id<"users">) {
+async function chatState(
+  ctx: QueryCtx | MutationCtx,
+  userId: Id<"users">,
+  dashboard?: { broadcasterId?: string }
+) {
   const membership = await ctx.db
     .query("twitchEventConsumers")
     .withIndex("by_consumer", (q) => q.eq("consumer", `chat:${userId}`))
     .first()
   const row = membership ? await ctx.db.get(membership.subscription) : null
+  if (dashboard && row) {
+    // Older clients send no broadcaster ID. Verify ownership from the current link.
+    const linked = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_user_provider", (q) =>
+        q.eq("userId", userId).eq("provider", "twitch")
+      )
+      .take(2)
+    if (
+      linked.length !== 1 ||
+      linked[0]?.providerAccountId !== row.broadcasterId
+    )
+      return "notConnected" as const
+  }
+  if (
+    dashboard?.broadcasterId &&
+    row?.broadcasterId !== dashboard.broadcasterId
+  )
+    return "notConnected" as const
   return row && chatRevoked(row)
     ? "revoked"
     : (row?.status ?? ("notConnected" as const))
@@ -52,13 +75,14 @@ export function chatEvidence(
 ): string {
   return JSON.stringify([account.user, account.discord, account.twitch])
 }
-export async function runtimeReady(
-  ctx: QueryCtx | MutationCtx
-): Promise<boolean> {
-  const runtime = await ctx.db
+function getRuntime(ctx: QueryCtx | MutationCtx) {
+  return ctx.db
     .query("twitchBotRuntime")
     .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
     .unique()
+}
+
+function isRuntimeReady(runtime: Doc<"twitchBotRuntime"> | null) {
   return (
     !!runtime &&
     runtime.clientId === backendEnv.TWITCH_CLIENT_ID &&
@@ -66,6 +90,10 @@ export async function runtimeReady(
     runtime.updatedAt > Date.now() - 90000
   )
 }
+export async function runtimeReady(ctx: QueryCtx | MutationCtx) {
+  return isRuntimeReady(await getRuntime(ctx))
+}
+
 export const context = internalQuery({
   args: { userId: v.id("users") },
   returns: v.object({
@@ -134,17 +162,29 @@ export const save = internalMutation({
       .query("twitchChatConnections")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .unique()
+    const unavailable = ["unavailable", "configurationUnavailable"].includes(
+      args.authorization
+    )
+    const linked = account.twitch.length === 1 ? account.twitch[0] : undefined
+    const verified =
+      args.authorization === "ready" &&
+      linked &&
+      linked.providerAccountId === args.broadcasterId
+    const checkedAt = Date.now()
     const diagnostic = {
       userId: args.userId,
       authorization: args.authorization,
-      checkedAt: Date.now(),
+      checkedAt,
+      verifiedAccountId: verified ? linked._id : undefined,
+      lastVerifiedAt: verified ? checkedAt : undefined,
+    }
+    if (unavailable && linked && previous?.verifiedAccountId === linked._id) {
+      diagnostic.verifiedAccountId = linked._id
+      diagnostic.lastVerifiedAt = previous.lastVerifiedAt
     }
     if (previous) await ctx.db.patch(previous._id, diagnostic)
     else await ctx.db.insert("twitchChatConnections", diagnostic)
-    if (
-      ["unavailable", "configurationUnavailable"].includes(args.authorization)
-    )
-      return []
+    if (unavailable) return []
     const enabled = !!args.broadcasterId && account.user?.status !== "disabled"
     if (
       enabled &&
@@ -185,6 +225,8 @@ export async function removeTwitchConsumers(
   if (diagnostic)
     await ctx.db.patch(diagnostic._id, {
       authorization: "needsLink",
+      verifiedAccountId: undefined,
+      lastVerifiedAt: undefined,
       checkedAt: Date.now(),
     })
   const account = await chatAccount(ctx, userId)
@@ -319,7 +361,7 @@ export const eligiblePage = internalQuery({
   },
 })
 export const status = query({
-  args: {},
+  args: { broadcasterId: v.optional(v.string()) },
   returns: v.object({
     activated: v.boolean(),
     botReady: v.boolean(),
@@ -327,22 +369,23 @@ export const status = query({
     chat: v.union(subscriptionStatus, v.literal("notConnected")),
     authorization: v.string(),
     checkedAt: v.optional(v.number()),
+    lastVerifiedAt: v.optional(v.number()),
+    clerkUserId: v.string(),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
     const user = await requireCurrentUser(ctx)
     const diagnostic = await ctx.db
       .query("twitchChatConnections")
       .withIndex("by_user", (q) => q.eq("userId", user._id))
       .unique()
-    const runtime = await ctx.db
-      .query("twitchBotRuntime")
-      .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
-      .unique()
+    const runtime = await getRuntime(ctx)
     return {
       activated: backendEnv.TWITCH_CHAT_PRESENCE_ENABLED === "true",
-      botReady: await runtimeReady(ctx),
+      botReady: isRuntimeReady(runtime),
       botValidUntil: runtime ? runtime.updatedAt + 90000 : 0,
-      chat: await chatState(ctx, user._id),
+      clerkUserId: user.clerkUserId,
+      lastVerifiedAt: diagnostic?.lastVerifiedAt,
+      chat: await chatState(ctx, user._id, args),
       authorization: diagnostic?.authorization ?? "unverified",
       checkedAt: diagnostic?.checkedAt,
     }

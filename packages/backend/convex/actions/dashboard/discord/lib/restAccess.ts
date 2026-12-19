@@ -193,7 +193,6 @@ export function buildRestVerifiedGuildInput({
       : {}),
     ...(memberCount !== undefined ? { memberCount } : {}),
     ...(presenceCount !== undefined ? { presenceCount } : {}),
-    botInstallationVerifiedAt: verifiedAt,
     userId: user._id,
     discordUserId: discordAccount.providerAccountId,
     ...(userGuild.isOwner !== undefined ? { isOwner: userGuild.isOwner } : {}),

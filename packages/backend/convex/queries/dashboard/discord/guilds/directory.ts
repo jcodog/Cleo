@@ -8,11 +8,14 @@ import {
   isFreshDiscordMembership,
 } from "../../../../lib/discordGuildMemberships"
 
+const DIRECTORY_LIMIT = 1000
+
 /** Return same-account, nonrevoked display metadata without granting configuration access. */
 export const list = query({
   args: {},
   returns: v.object({
     clerkUserId: v.union(v.string(), v.null()),
+    completeUntil: v.optional(v.number()),
     status: v.union(
       v.literal("ready"),
       v.literal("pending"),
@@ -67,7 +70,7 @@ export const list = query({
               .lte("managementVerifiedAt", now)
           : manageable.gte("managementVerifiedAt", account.createdAt)
       })
-      .take(1000)
+      .take(DIRECTORY_LIMIT)
     const guilds = []
     for (const membership of memberships) {
       if (
@@ -103,10 +106,19 @@ export const list = query({
         verified: isFreshDiscordMembership(membership, account, refresh, now),
       })
     }
+    const directlyVerified = !refresh && guilds.some((guild) => guild.verified)
     return {
       clerkUserId: user.clerkUserId,
-      status,
-      guilds: guilds.sort((a, b) => a.name.localeCompare(b.name)),
+      // Only a complete refresh can confirm absence. Direct checks and capped
+      // results can omit guilds the user still manages.
+      ...(status === "ready" && refresh && memberships.length < DIRECTORY_LIMIT
+        ? { completeUntil: refresh.startedAt + DISCORD_MANAGEMENT_TTL }
+        : {}),
+      status: directlyVerified ? ("ready" as const) : status,
+      guilds: (directlyVerified
+        ? guilds.filter((guild) => guild.verified)
+        : guilds
+      ).sort((a, b) => a.name.localeCompare(b.name)),
     }
   },
 })

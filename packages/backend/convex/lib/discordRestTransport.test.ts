@@ -537,3 +537,17 @@ function jsonResponse(
     headers: { "Content-Type": "application/json", ...headers },
   })
 }
+
+test("Discord transport preserves 404 status with an empty or malformed body", async () => {
+  for (const body of [null, "not JSON"]) {
+    const result = await fetchDiscordJson(
+      "https://discord.test/resource",
+      request,
+      {
+        readNotFoundBody: true,
+        fetch: async () => new Response(body, { status: 404 }),
+      }
+    )
+    assert.deepEqual(result, { ok: false, status: 404 })
+  }
+})

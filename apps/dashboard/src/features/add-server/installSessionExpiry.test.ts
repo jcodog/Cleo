@@ -31,8 +31,19 @@ test("invalidates an already expired pending session immediately", () => {
 
 test("only a pending flow blocks another new install", () => {
   assert.equal(
-    hasPendingInstall([{ state: "pending", installSessionExpiresAt: 101 }]),
+    hasPendingInstall(
+      [{ state: "pending", installSessionExpiresAt: 101 }],
+      100
+    ),
     true
   )
   assert.equal(hasPendingInstall([{ state: "installable" }]), false)
+  assert.equal(hasPendingInstall([{ state: "pending" }]), false)
+  assert.equal(
+    hasPendingInstall(
+      [{ state: "pending", installSessionExpiresAt: 100 }],
+      100
+    ),
+    false
+  )
 })

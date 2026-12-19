@@ -28,7 +28,7 @@ test("landing CTAs follow the loaded Clerk session and configured application or
   const session = { isLoaded: false, isSignedIn: false }
   t.mock.module("@clerk/nextjs", { exports: { useAuth: () => session } })
   const { LandingAuthActions } = await import("./LandingAuthActions")
-  const placements = ["navigation", "hero", "footer"] as const
+  const placements = ["navigation", "hero"] as const
 
   for (const isSignedIn of [false, true]) {
     session.isSignedIn = isSignedIn
@@ -41,9 +41,10 @@ test("landing CTAs follow the loaded Clerk session and configured application or
       assert.deepEqual(links(placeholder), [])
       assert.equal(text(placeholder), "")
       assert.equal(placeholder.props["aria-hidden"], true)
-      if (placement === "footer")
-        assert.match(placeholder.props.className, /w-32/)
-      assert.match(placeholder.props.className, /invisible h-(5|8|11) w-/)
+      const classes = placeholder.props.className.split(" ")
+      assert.ok(classes.includes("invisible"))
+      assert.ok(classes.includes(placement === "navigation" ? "h-9" : "h-12"))
+      assert.ok(classes.includes("w-44"))
     }
     session.isLoaded = true
     for (const origin of [
@@ -53,24 +54,15 @@ test("landing CTAs follow the loaded Clerk session and configured application or
     ]) {
       const signIn = { href: `${origin}/sign-in`, label: "Sign in" }
       const getStarted = { href: `${origin}/sign-up`, label: "Get started" }
-      assert.match(
-        LandingAuthActions({ origin, placement: "footer" }).props.className,
-        /min-w-32/
-      )
+      const servers = { href: `${origin}/dashboard/servers`, label: "Servers" }
       const dashboard = { href: `${origin}/dashboard`, label: "Open dashboard" }
       assert.deepEqual(
         links(LandingAuthActions({ origin, placement: "navigation" })),
-        isSignedIn ? [dashboard] : [signIn, getStarted]
+        isSignedIn ? [servers] : [signIn, getStarted]
       )
       assert.deepEqual(
         links(LandingAuthActions({ origin, placement: "hero" })),
-        isSignedIn
-          ? [dashboard, { href: "#product", label: "Explore product" }]
-          : [getStarted, signIn]
-      )
-      assert.deepEqual(
-        links(LandingAuthActions({ origin, placement: "footer" })),
-        isSignedIn ? [dashboard] : [signIn]
+        [isSignedIn ? dashboard : getStarted]
       )
     }
   }

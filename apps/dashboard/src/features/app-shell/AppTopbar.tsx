@@ -38,7 +38,7 @@ export function AppTopbar({
   const showDashboardReturn =
     area === "account" || area === "billing" || area === "staff"
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur sm:gap-3 sm:px-4">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:gap-3 sm:px-4">
       <SidebarTrigger />
       {showDashboardReturn ? (
         <Tooltip>
@@ -69,6 +69,7 @@ export function AppTopbar({
           <nav aria-label="Breadcrumb" className="text-sm">
             <Link
               href="/dashboard/servers"
+              prefetch={false}
               aria-current={
                 pathname === "/dashboard/servers" ? "page" : undefined
               }
@@ -85,7 +86,9 @@ export function AppTopbar({
                 ? "Billing"
                 : area === "staff"
                   ? "Staff"
-                  : "CleoAI Dashboard"}
+                  : area === "twitch"
+                    ? "Twitch"
+                    : "Cleo"}
           </p>
         )}
       </div>

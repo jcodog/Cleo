@@ -4,7 +4,7 @@ import type { MutationCtx } from "../../../../_generated/server"
 import { mutation } from "../../../../_generated/server"
 import {
   getCurrentUser,
-  requireDiscordGuildManager,
+  requireConfigurableDiscordGuild,
 } from "../../../../lib/auth"
 import { insertDashboardGuildAuditEvent } from "../../../../lib/guildAudit"
 import { guildConfigDoc } from "../../../../lib/validators"
@@ -25,7 +25,10 @@ export const update = mutation({
   },
   returns: guildConfigDoc,
   handler: async (ctx, args) => {
-    const guild = await loadManagedGuild(ctx, args.discordGuildId)
+    const guild = await requireConfigurableDiscordGuild(
+      ctx,
+      args.discordGuildId
+    )
     const existingConfig = await getGuildConfig(ctx, guild._id)
     const now = Date.now()
 
@@ -217,38 +220,8 @@ function getChannelAuditFields(config: Doc<"guildConfigs">) {
   }
 }
 
-async function loadManagedGuild(
-  ctx: Parameters<typeof requireDiscordGuildManager>[0],
-  discordGuildId: string
-): Promise<Doc<"guilds">> {
-  const guild = await ctx.db
-    .query("guilds")
-    .withIndex("by_discord_guild_id", (q) =>
-      q.eq("discordGuildId", discordGuildId)
-    )
-    .unique()
-
-  if (!guild) {
-    throw new ConvexError({
-      code: "GUILD_NOT_FOUND",
-      message: "Discord server was not found.",
-    })
-  }
-
-  await requireDiscordGuildManager(ctx, guild._id)
-
-  if (guild.botLeftAt !== undefined) {
-    throw new ConvexError({
-      code: "BOT_LEFT",
-      message: "Cleo is not currently in this Discord server.",
-    })
-  }
-
-  return guild
-}
-
 async function getGuildConfig(
-  ctx: Parameters<typeof requireDiscordGuildManager>[0],
+  ctx: MutationCtx,
   guildId: Doc<"guilds">["_id"]
 ): Promise<Doc<"guildConfigs"> | null> {
   return await ctx.db

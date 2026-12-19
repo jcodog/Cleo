@@ -239,3 +239,67 @@
     animation: none;
   }
 }
+
+@layer utilities {
+  .btn-premium {
+    --iridescence: linear-gradient(
+      90deg,
+      #6ddcff,
+      #69efec 12.5%,
+      #83afff 37.5%,
+      #c2a4ff 56%,
+      #ffb2d9 72%,
+      #71c9ff 87.5%,
+      #6ddcff
+    );
+    position: relative;
+    background: var(--iridescence) 0 50% / 200% 100% border-box;
+    box-shadow: 0 3px 14px #589dff24;
+    transition-property: box-shadow, translate;
+  }
+
+  .btn-premium.btn-premium-outline {
+    border-width: 2px;
+    border-radius: 0.7rem;
+    box-shadow: none;
+    background-color: transparent;
+    background-image: none;
+  }
+
+  .btn-premium-outline::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    padding: 2px;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      linear-gradient(color-mix(in srgb, var(--foreground) 20%, transparent) 0 0),
+      var(--iridescence);
+    mask:
+      linear-gradient(black 0 0) content-box,
+      linear-gradient(black 0 0);
+    mask-composite: exclude;
+  }
+
+  .btn-premium-outline:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
+    background-image: var(--iridescence);
+    color: #101932;
+    &::after {
+      opacity: 0;
+    }
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .btn-premium:not(:disabled, [aria-disabled="true"]):hover {
+      animation: premium-palette 4s linear infinite;
+    }
+
+    /* Move by exactly one tile, independent of button width. */
+    @keyframes premium-palette {
+      to {
+        background-position-x: 200%;
+      }
+    }
+  }
+}

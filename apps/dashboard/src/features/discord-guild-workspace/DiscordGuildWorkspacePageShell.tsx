@@ -1,6 +1,7 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useExpired } from "../app-shell/useExpired"
+import { useContext, useEffect, useRef } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { usePathname, useRouter } from "next/navigation"
 import { api } from "@workspace/backend/convex/_generated/api.js"
@@ -10,16 +11,10 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@workspace/ui/components/alert"
-import {
-  type Preloaded,
-  useConvexAuth,
-  useMutation,
-  usePreloadedQuery,
-  useQuery,
-} from "convex/react"
+import { useConvexAuth, useMutation, useQuery } from "convex/react"
 
 import { getRouteDiscordGuildId } from "@/features/app-shell/routes"
-import { getConvexAuthHydrationResult } from "@/features/app-shell/convexAuthHydration"
+import { useDiscordSyncPending } from "../app-shell/discordSync"
 
 import {
   BotStatusBadge,
@@ -30,6 +25,7 @@ import {
   WorkspaceState,
 } from "./components/workspace-ui"
 import { LogsSection } from "./sections/LogsSection"
+import { ModerationDrafts } from "./ModerationDrafts"
 import { ModerationSection } from "./sections/ModerationSection"
 import { OverviewSection } from "./sections/OverviewSection"
 import { SettingsSection } from "./sections/SettingsSection"
@@ -44,42 +40,31 @@ import {
 import type { GuildOverview } from "./types"
 
 type DiscordGuildWorkspacePageShellProps = {
-  preloadedOverview: Preloaded<
-    typeof api.queries.dashboard.discord.guilds.overview.get
-  >
+  discordGuildId: string
   section?: DiscordGuildSection
 }
 
 /** Gate protected server sections on backend authority without bouncing a guild deep link. */
 export function DiscordGuildWorkspacePageShell({
-  preloadedOverview,
+  discordGuildId,
   section = "overview",
 }: DiscordGuildWorkspacePageShellProps) {
-  const { sessionId, userId } = useAuth()
+  const setDrafts = useContext(ModerationDrafts)?.[1]
+  const pending = useDiscordSyncPending()
+  const { isLoaded, sessionId, userId } = useAuth()
   const pathname = usePathname()
   const router = useRouter()
   const { isAuthenticated, isLoading } = useConvexAuth()
-  const liveOverviewResult = usePreloadedQuery(preloadedOverview)
+  const authenticated =
+    isLoaded && userId && sessionId && isAuthenticated && !isLoading
+  const overviewResult = useQuery(
+    api.queries.dashboard.discord.guilds.overview.get,
+    authenticated ? { discordGuildId } : "skip"
+  )
   const directory = useQuery(
     api.queries.dashboard.discord.guilds.directory.list,
-    isAuthenticated ? {} : "skip"
+    authenticated ? {} : "skip"
   )
-
-  const [initialClerkSessionId] = useState(sessionId)
-  const [initialOverviewResult] = useState(liveOverviewResult)
-
-  const preloadBelongsToCurrentSession = sessionId === initialClerkSessionId
-
-  const hasAuthenticationResolved =
-    !isLoading || !preloadBelongsToCurrentSession
-
-  const overviewResult = getConvexAuthHydrationResult({
-    hasAuthenticationResolved,
-    isAuthenticated,
-    isLoading,
-    liveResult: liveOverviewResult,
-    preloadedResult: initialOverviewResult,
-  })
 
   const markOpened = useMutation(
     api.mutations.dashboard.discord.guilds.markOpened.markOpened
@@ -89,46 +74,82 @@ export function DiscordGuildWorkspacePageShell({
   const routeGuildId = getRouteDiscordGuildId(pathname)
   const currentDirectory =
     userId && directory?.clerkUserId === userId ? directory : undefined
+  const completeUntil = currentDirectory?.completeUntil
+  const directoryExpired = useExpired(completeUntil)
+  const completeDirectory = !!completeUntil && !directoryExpired
   const displayGuild = currentDirectory?.guilds.find(
     (guild) => guild.discordGuildId === routeGuildId
   )
+  const verifiedAt =
+    overviewResult && "overview" in overviewResult
+      ? overviewResult.overview.membership.managementVerifiedAt
+      : undefined
+  const expiresAt = verifiedAt ? verifiedAt + 300000 : 0
+  const expired = useExpired(expiresAt)
   const shownOverview =
-    (overviewResult?.status === "ready" ||
-      overviewResult?.status === "botLeft") &&
-    overviewResult.overview.discordGuildId !== routeGuildId
-      ? undefined
-      : overviewResult
+    authenticated &&
+    discordGuildId === routeGuildId &&
+    directory &&
+    (directory.clerkUserId === userId || directory.clerkUserId === null) &&
+    overviewResult &&
+    (!("overview" in overviewResult) ||
+      (currentDirectory &&
+        expiresAt &&
+        !expired &&
+        (overviewResult.status === "botLeft" || displayGuild?.verified) &&
+        overviewResult.overview.discordGuildId === routeGuildId))
+      ? overviewResult
+      : undefined
   const accessKey =
     userId && sessionId && routeGuildId
       ? `${userId}:${sessionId}:${routeGuildId}`
       : null
   const hasVerifiedAccess =
-    ((overviewResult?.status === "ready" ||
-      overviewResult?.status === "botLeft") &&
-      overviewResult.overview.discordGuildId === routeGuildId) ||
-    (currentDirectory?.status === "ready" && displayGuild?.verified === true)
+    shownOverview?.status === "ready" || shownOverview?.status === "botLeft"
+  const confirmedDeparture =
+    shownOverview?.status === "botLeft" && shownOverview.gatewayConfirmed
   const verifiedAccess = useRef<string | null>(null)
   useEffect(() => {
     if (verifiedAccess.current !== accessKey) verifiedAccess.current = null
     if (!isAuthenticated || !accessKey) return
 
-    if (hasVerifiedAccess) {
+    const clearDraft = () =>
+      setDrafts?.((drafts) =>
+        drafts[discordGuildId] === undefined
+          ? drafts
+          : { ...drafts, [discordGuildId]: undefined }
+      )
+    if (confirmedDeparture) clearDraft()
+
+    if (
+      hasVerifiedAccess ||
+      (currentDirectory?.status === "ready" && displayGuild?.verified)
+    ) {
       verifiedAccess.current = accessKey
     } else if (
-      verifiedAccess.current === accessKey &&
+      !pending &&
       currentDirectory?.status === "ready" &&
-      (overviewResult?.status === "forbidden" ||
-        overviewResult?.status === "notFound")
+      (shownOverview?.status === "forbidden" ||
+        shownOverview?.status === "notFound")
     ) {
-      verifiedAccess.current = null
-      router.replace("/dashboard/servers?notice=access-changed")
+      if (completeDirectory) clearDraft()
+      if (verifiedAccess.current === accessKey) {
+        verifiedAccess.current = null
+        router.replace("/dashboard/servers?notice=access-changed")
+      }
     }
   }, [
+    pending,
+    setDrafts,
+    discordGuildId,
     accessKey,
+    completeDirectory,
     currentDirectory?.status,
+    displayGuild?.verified,
+    confirmedDeparture,
     hasVerifiedAccess,
     isAuthenticated,
-    overviewResult?.status,
+    shownOverview?.status,
     router,
   ])
 
@@ -150,11 +171,42 @@ export function DiscordGuildWorkspacePageShell({
     })
   }, [isAuthenticated, markOpened, shownOverview])
 
+  const resolved =
+    authenticated &&
+    discordGuildId === routeGuildId &&
+    directory &&
+    (currentDirectory || directory.clerkUserId === null) &&
+    !pending &&
+    directory.status !== "pending"
+  if (resolved && expired) {
+    return (
+      <WorkspaceState
+        icon={IconAlertTriangle}
+        title="Verification expired"
+        description="Refresh this page to verify Discord access again."
+      />
+    )
+  }
+
+  if (
+    resolved &&
+    !shownOverview &&
+    overviewResult &&
+    "overview" in overviewResult &&
+    overviewResult.overview.discordGuildId === routeGuildId
+  ) {
+    return (
+      <WorkspaceState
+        icon={IconAlertTriangle}
+        title="Verification unavailable"
+        description="Cleo couldn’t confirm this server in your Discord directory. Refresh the page to verify access again."
+      />
+    )
+  }
+
   if (
     !shownOverview ||
-    (shownOverview.status === "forbidden" &&
-      (currentDirectory?.status === "pending" ||
-        (!directory && (isAuthenticated || isLoading))))
+    (!hasVerifiedAccess && (pending || currentDirectory?.status === "pending"))
   ) {
     return (
       <WorkspaceSkeleton
@@ -181,7 +233,7 @@ export function DiscordGuildWorkspacePageShell({
         ? "unavailable"
         : (currentDirectory?.status ?? "ready")
     const titles = {
-      pending: "Access not available",
+      pending: "Checking Discord access",
       expired: "Verification expired",
       unavailable: "Verification unavailable",
       missingDiscord: "Connect Discord",
@@ -229,11 +281,12 @@ function WorkspaceReadyView({
   const pageTitle = DISCORD_GUILD_SECTION_TITLES[section]
 
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
+    <main className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8">
       <WorkspaceHeader
         isBotLeft={isBotLeft}
         overview={overview}
         title={pageTitle}
+        guildFirst={section !== "moderation" && section !== "logs"}
       />
 
       {isBotLeft ? (
@@ -261,7 +314,9 @@ function WorkspaceHeader({
   isBotLeft,
   overview,
   title,
+  guildFirst,
 }: {
+  guildFirst: boolean
   isBotLeft: boolean
   overview: GuildOverview
   title: string
@@ -271,10 +326,12 @@ function WorkspaceHeader({
       <div className="flex min-w-0 items-center gap-3">
         <GuildIcon iconUrl={overview.iconUrl} name={overview.name} />
         <div className="min-w-0">
-          <h1 className="truncate font-heading text-2xl font-medium">
-            {overview.name}
+          <h1 className="font-heading text-3xl font-semibold">
+            {guildFirst ? overview.name : title}
           </h1>
-          <p className="truncate text-sm text-muted-foreground">{title}</p>
+          <p className="text-sm text-muted-foreground">
+            {guildFirst ? title : overview.name}
+          </p>
         </div>
       </div>
       <BotStatusBadge isBotLeft={isBotLeft} overview={overview} />

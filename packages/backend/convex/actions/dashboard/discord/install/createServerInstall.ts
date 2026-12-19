@@ -73,7 +73,7 @@ export const create = action({
     }
 
     if (botGuildResult.status === "ready") {
-      await ctx.runMutation(
+      const guild = await ctx.runMutation(
         internal.mutations.dashboard.discord.guilds.upsertRestVerified.upsert,
         buildRestVerifiedGuildInput({
           botGuild: botGuildResult.guild,
@@ -83,6 +83,12 @@ export const create = action({
           verifiedAt: Date.now(),
         })
       )
+
+      if (!guild)
+        return {
+          status: "pendingBotSync" as const,
+          discordGuildId: installContextResult.discordGuildId,
+        }
 
       return {
         status: "alreadyInstalled" as const,

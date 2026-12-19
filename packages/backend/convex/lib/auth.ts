@@ -120,3 +120,43 @@ function throwForbiddenGuildAccess(): never {
       "Verified Discord guild management access is required. Refresh your Discord server permissions.",
   })
 }
+
+export async function requireConfigurableDiscordGuild(
+  ctx: MutationCtx,
+  discordGuildId: string
+): Promise<Doc<"guilds">> {
+  const guild = await ctx.db
+    .query("guilds")
+    .withIndex("by_discord_guild_id", (q) =>
+      q.eq("discordGuildId", discordGuildId)
+    )
+    .unique()
+
+  if (!guild) {
+    throw new ConvexError({
+      code: "GUILD_NOT_FOUND",
+      message: "Discord server was not found.",
+    })
+  }
+
+  await requireDiscordGuildManager(ctx, guild._id)
+
+  if (guild.botLeftAt !== undefined) {
+    throw new ConvexError({
+      code: "BOT_LEFT",
+      message: "Cleo is not currently in this Discord server.",
+    })
+  }
+
+  if (
+    guild.botJoinedAt === undefined &&
+    guild.botInstallationVerifiedAt === undefined
+  ) {
+    throw new ConvexError({
+      code: "BOT_SYNC_PENDING",
+      message: "Wait for Cleo to finish syncing this server.",
+    })
+  }
+
+  return guild
+}

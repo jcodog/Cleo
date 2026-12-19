@@ -45,6 +45,18 @@ test("guildCreate syncs the joined guild snapshot", async (t) => {
   assert.ok(Number.isSafeInteger((calls[0] as { syncedAt: number }).syncedAt))
 })
 
+test("guildCreate retries the original event without advancing its timestamp", async (t) => {
+  t.mock.method(console, "log", () => undefined)
+  t.mock.method(console, "error", () => undefined)
+  const sync = t.mock.method(convexBotClient, "syncGuildJoined", async () => {})
+  sync.mock.mockImplementationOnce(async () => {
+    throw new Error("timeout")
+  })
+  await guildCreate.execute(createGuild())
+  assert.equal(sync.mock.callCount(), 2)
+  assert.deepEqual(sync.mock.calls[1]?.arguments, sync.mock.calls[0]?.arguments)
+})
+
 test("guildCreate catches backend sync failures", async (t) => {
   const originalSync = convexBotClient.syncGuildJoined
   const errorLines: string[] = []

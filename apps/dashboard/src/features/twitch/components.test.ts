@@ -36,6 +36,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
       verification: { status: "verified" },
     },
   ]
+  let sessionId = "session"
   let hasUser = true
   let params = new URLSearchParams()
   let events: string[] = []
@@ -47,6 +48,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
   const scopes: string[][] = []
   let connection:
     | {
+        clerkUserId: string
         providerAccountId: string
         hasBootstrapPermission: boolean
         displayName: string
@@ -65,6 +67,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
     }
   }
   const user = {
+    id: "test",
     get externalAccounts() {
       return accounts.map((account) => ({
         ...account,
@@ -84,6 +87,8 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
   t.mock.module("react", {
     exports: {
       ...React,
+      useSyncExternalStore: (_subscribe: unknown, read: () => unknown) =>
+        read(),
       useState: (initial: unknown) => {
         const slot = index++
         if (!(slot in slots)) slots[slot] = initial
@@ -107,6 +112,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
   })
   t.mock.module("@clerk/nextjs", {
     exports: {
+      useAuth: () => ({ sessionId }),
       useUser: () => ({ user: hasUser ? user : null, isLoaded: loaded }),
       useClerk: () => ({ openUserProfile: () => events.push("manageAccount") }),
       useReverification: (action: () => Promise<string>) => action,
@@ -120,6 +126,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
         if (syncFailure) throw new Error("private sync error")
         return { status: syncStatus }
       },
+      useConvexAuth: () => ({ isAuthenticated: true }),
       useQuery: () => connection,
     },
   })
@@ -276,6 +283,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
     async () => {
       reset()
       connection = {
+        clerkUserId: "test",
         providerAccountId: "222",
         hasBootstrapPermission: true,
         displayName: "Broadcaster",
@@ -299,13 +307,49 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
           )
         )
       }
+      function assertLoading(reason?: string) {
+        const view = render(TwitchWorkspace)
+        assert.deepEqual(
+          elements(view).map((element) => element.type),
+          [React.Fragment, "h1", "Skeleton"],
+          reason
+        )
+        assert.equal(text(view).trim(), "Twitch overview", reason)
+      }
+      const confirmed = connection
+      const linked = accounts
+      for (const change of ["user", "session", "unlink", "permission"]) {
+        connection = confirmed
+        render(TwitchWorkspace)
+        effects.forEach((effect) => effect())
+        connection = undefined
+        assert.match(
+          text(render(TwitchWorkspace)),
+          /Linked account synchronized/
+        )
+        if (change === "user") user.id = "other"
+        if (change === "session") sessionId = "new"
+        if (change === "unlink") accounts = []
+        if (change === "permission")
+          accounts = linked.map((account) => ({
+            ...account,
+            approvedScopes: "",
+          }))
+        assertLoading(change)
+        effects.forEach((effect) => effect())
+        user.id = "test"
+        sessionId = "session"
+        accounts = linked
+        assertLoading()
+      }
+      connection = confirmed
       connection.providerAccountId = "333"
       assert.match(text(render(TwitchWorkspace)), /Sync required/)
       connection = undefined
-      assert.equal(elements(render(TwitchWorkspace))[0]?.type, "Skeleton")
+      assertLoading()
       connection = null
       hasUser = false
-      assert.match(text(render(TwitchWorkspace)), /Sign in/)
+      assert.match(text(render(TwitchWorkspace)), /Twitch overview Sign in/)
     }
   )
   await t.test(
@@ -384,6 +428,7 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
     async () => {
       reset()
       connection = {
+        clerkUserId: "test",
         providerAccountId: "222",
         hasBootstrapPermission: true,
         displayName: "Owner",

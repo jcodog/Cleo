@@ -3,7 +3,7 @@
 import { v } from "convex/values"
 
 import { internal } from "../../../../_generated/api"
-import { action, type ActionCtx } from "../../../../_generated/server"
+import { action } from "../../../../_generated/server"
 import type { ReadyGuildInput } from "../../../../mutations/bot/discord/guilds/syncReadyBatch"
 import { assertValidBotSecret } from "../lib/auth"
 import {
@@ -21,16 +21,6 @@ import {
 // READY can contain thousands of guilds during reconnects. A batch size of 100
 // keeps each Convex mutation bounded while avoiding an uncontrolled write burst.
 export const READY_GUILD_BATCH_SIZE = 100
-const RECONCILIATION_PAGE_SIZE = 100
-
-type ReadyShardReconciliationPage = {
-  continueCursor: string
-  isDone: boolean
-  scanned: number
-  markedLeft: number
-  skipped: number
-}
-
 export const sync = action({
   args: {
     secret: v.string(),
@@ -64,50 +54,9 @@ export const sync = action({
       )
     }
 
-    await reconcileAbsentReadyGuilds({
-      ctx,
-      shardScope: args.shardScope,
-      syncedAt,
-    })
-
     return null
   },
 })
-
-export async function reconcileAbsentReadyGuilds({
-  ctx,
-  shardScope,
-  syncedAt,
-}: {
-  ctx: ActionCtx
-  shardScope: GatewayShardScope
-  syncedAt: number
-}) {
-  let cursor: string | null = null
-
-  while (true) {
-    const page: ReadyShardReconciliationPage = await ctx.runMutation(
-      internal.mutations.bot.discord.guilds.markBotLeftBatch
-        .markAbsentForReadyScopePage,
-      {
-        shardIds: shardScope.shardIds,
-        shardCount: shardScope.shardCount,
-        leftAt: syncedAt,
-        paginationOpts: {
-          cursor,
-          numItems: RECONCILIATION_PAGE_SIZE,
-          maximumRowsRead: RECONCILIATION_PAGE_SIZE,
-        },
-      }
-    )
-
-    if (page.isDone) {
-      break
-    }
-
-    cursor = page.continueCursor
-  }
-}
 
 export function createReadyGuildInputs(
   guilds: GatewayGuild[],
@@ -157,7 +106,5 @@ export function createReadyShardKey(
   shardCount: number,
   shardId: number
 ): string {
-  // Include shardCount so reconciliation only marks absences for the topology
-  // represented by the current READY snapshot.
   return `${shardCount}:${shardId}`
 }

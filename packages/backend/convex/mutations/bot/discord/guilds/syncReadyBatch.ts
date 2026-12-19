@@ -147,9 +147,6 @@ export const sync = internalMutation({
           ...(guild.presenceCount !== undefined
             ? { presenceCount: guild.presenceCount }
             : {}),
-          ...(guild.botJoinedAt !== undefined
-            ? { botJoinedAt: guild.botJoinedAt }
-            : {}),
           staffMetricsTracked: true,
           lastSyncedAt: args.lastSyncedAt,
           readyShardId: guild.readyShardId,
@@ -202,12 +199,8 @@ export function getReadyGuildPatch(
     now: number
   }
 ): ReadyGuildPatch | "stale" | null {
-  if (
-    existing.botLeftAt !== undefined &&
-    options.lastSyncedAt <= existing.botLeftAt
-  ) {
-    return "stale"
-  }
+  // A snapshot cannot override a GuildDelete. Only GuildCreate can reopen it.
+  if (existing.botLeftAt !== undefined) return "stale"
 
   if (
     existing.lastSyncedAt !== undefined &&
@@ -238,17 +231,9 @@ export function getReadyGuildPatch(
     assignIfChanged(patch, existing, "presenceCount", incoming.presenceCount)
   }
 
-  if (incoming.botJoinedAt !== undefined) {
-    assignIfChanged(patch, existing, "botJoinedAt", incoming.botJoinedAt)
-  }
-
   assignIfChanged(patch, existing, "readyShardId", incoming.readyShardId)
   assignIfChanged(patch, existing, "readyShardCount", incoming.readyShardCount)
   assignIfChanged(patch, existing, "readyShardKey", incoming.readyShardKey)
-
-  if (existing.botLeftAt !== undefined) {
-    patch.botLeftAt = undefined
-  }
 
   if (existing.staffMetricsTracked !== true) {
     patch.staffMetricsTracked = true

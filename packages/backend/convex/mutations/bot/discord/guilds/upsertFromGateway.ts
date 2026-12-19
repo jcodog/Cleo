@@ -16,8 +16,8 @@ export const upsert = internalMutation({
     botJoinedAt: v.optional(v.number()),
     lastSyncedAt: v.number(),
   },
-  returns: v.id("guilds"),
-  handler: async (ctx, args): Promise<Id<"guilds">> => {
+  returns: v.union(v.id("guilds"), v.null()),
+  handler: async (ctx, args): Promise<Id<"guilds"> | null> => {
     const now = Date.now()
     const incomingSyncedAt = args.lastSyncedAt
 
@@ -29,12 +29,30 @@ export const upsert = internalMutation({
       .unique()
 
     if (existing) {
-      const latestSyncedAt = Math.max(
-        existing.lastSyncedAt ?? 0,
-        existing.botLeftAt ?? 0
-      )
+      if (
+        incomingSyncedAt <=
+        Math.max(
+          existing.botLeftAt ?? 0,
+          existing.botInstallationVerifiedAt ?? 0
+        )
+      ) {
+        return null
+      }
 
-      if (incomingSyncedAt <= latestSyncedAt) {
+      // READY can deliver newer metadata before GuildCreate finishes the install.
+      if (
+        existing.lastSyncedAt !== undefined &&
+        incomingSyncedAt <= existing.lastSyncedAt
+      ) {
+        if (existing.botLeftAt !== undefined) return null
+        await ctx.db.patch(existing._id, {
+          botInstallationVerifiedAt: incomingSyncedAt,
+          ...(existing.botJoinedAt === undefined &&
+          args.botJoinedAt !== undefined
+            ? { botJoinedAt: args.botJoinedAt }
+            : {}),
+          updatedAt: now,
+        })
         return existing._id
       }
 
@@ -66,7 +84,10 @@ export const upsert = internalMutation({
           ? { botJoinedAt: args.botJoinedAt }
           : {}),
         botLeftAt: undefined,
+        pendingCleanupAt: undefined,
+        cleanedUpForLeftAt: undefined,
         staffMetricsTracked: true,
+        botInstallationVerifiedAt: incomingSyncedAt,
         lastSyncedAt: incomingSyncedAt,
         updatedAt: now,
       })
@@ -95,6 +116,7 @@ export const upsert = internalMutation({
         ? { botJoinedAt: args.botJoinedAt }
         : {}),
       staffMetricsTracked: true,
+      botInstallationVerifiedAt: incomingSyncedAt,
       lastSyncedAt: incomingSyncedAt,
       createdAt: now,
       updatedAt: now,

@@ -8,7 +8,6 @@ import {
 import { dashboardDiscordGuildSystemLogsResult } from "../../../../lib/validators"
 
 const LOG_SOURCES = ["dashboard", "backend", "discord-bot"] as const
-const LOG_SOURCE_LIMIT = 75
 const LOG_RETURN_LIMIT = 25
 const SAFE_LOG_MESSAGE = "Operational log details are hidden for this view."
 
@@ -41,6 +40,7 @@ export const list = query({
       return { status: "forbidden" as const }
     }
 
+    // Each index contains distinct rows. Its 26th row cannot enter the merged top 25.
     const logsBySource = await Promise.all(
       LOG_SOURCES.map(async (source) => {
         const [byGuildId, byDiscordGuildId] = await Promise.all([
@@ -50,14 +50,14 @@ export const list = query({
               q.eq("source", source).eq("guildId", guild._id)
             )
             .order("desc")
-            .take(LOG_SOURCE_LIMIT),
+            .take(LOG_RETURN_LIMIT),
           ctx.db
             .query("errorLogs")
             .withIndex("by_source_and_discord_guild_id_and_created_at", (q) =>
               q.eq("source", source).eq("discordGuildId", guild.discordGuildId)
             )
             .order("desc")
-            .take(LOG_SOURCE_LIMIT),
+            .take(LOG_RETURN_LIMIT),
         ])
 
         return dedupeLogs([...byGuildId, ...byDiscordGuildId])

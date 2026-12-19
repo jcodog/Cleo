@@ -36,11 +36,13 @@ test("chat status separates authoritative subscription and bot readiness from OA
   })
   let status:
     | {
+        clerkUserId: string
         activated: boolean
         botReady: boolean
         botValidUntil: number
-        chat: string
+        chat: "ready" | "revoked" | "notConnected"
         authorization: string
+        lastVerifiedAt?: number
       }
     | undefined
   let slots: unknown[] = []
@@ -52,6 +54,8 @@ test("chat status separates authoritative subscription and bot readiness from OA
   t.mock.module("react", {
     exports: {
       ...React,
+      useSyncExternalStore: (_subscribe: unknown, read: () => unknown) =>
+        read(),
       useState: (initial: unknown) => {
         const slot = index++
         if (!(slot in slots))
@@ -69,7 +73,6 @@ test("chat status separates authoritative subscription and bot readiness from OA
   })
   t.mock.module("convex/react", {
     exports: {
-      useQuery: () => status,
       useAction: () => async () => {
         calls++
         if (fail) throw new Error("private secret")
@@ -78,12 +81,13 @@ test("chat status separates authoritative subscription and bot readiness from OA
     },
   })
   const { ChatConnection } = await import("./ChatConnection")
-  const render = () => {
+  const render = (refreshing = false) => {
     index = 0
-    return ChatConnection()
+    return ChatConnection({ status, refreshing })
   }
   assert.match(text(render()), /Loading chatbot status/)
   status = {
+    clerkUserId: "test",
     activated: false,
     botReady: false,
     botValidUntil: 0,
@@ -101,6 +105,16 @@ test("chat status separates authoritative subscription and bot readiness from OA
     chat: "ready",
   }
   assert.match(text(render()), /Chat connected/)
+  status = {
+    ...status,
+    authorization: "unavailable",
+    lastVerifiedAt: Date.now() - 1000,
+  }
+  assert.match(
+    text(render()),
+    /Provider unavailable.*Last verified.*stale.*Chat connected/
+  )
+  status = { ...status, authorization: "ready" }
   const click = async () => {
     await nodes(render())
       .find((node) => node.props.onClick)
@@ -125,6 +139,14 @@ test("chat status separates authoritative subscription and bot readiness from OA
   outcome = "https://id.twitch.tv/oauth2/authorize?state=server-state"
   const consent = nodes(render()).find(
     (node) => node.props.onClick && text(node).includes("Authorize chatbot")
+  )
+  const refreshing = render(true)
+  assert.match(text(refreshing), /Refreshing chatbot status/)
+  assert.deepEqual(
+    nodes(refreshing)
+      .filter((node) => node.props.onClick)
+      .map((node) => node.props.disabled),
+    [true, true]
   )
   assert.equal(consent?.props.disabled, false)
   await consent?.props.onClick?.()

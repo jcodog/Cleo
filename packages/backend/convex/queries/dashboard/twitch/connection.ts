@@ -7,6 +7,7 @@ export const get = query({
   returns: v.union(
     v.null(),
     v.object({
+      clerkUserId: v.string(),
       providerAccountId: v.string(),
       username: v.optional(v.string()),
       displayName: v.optional(v.string()),
@@ -25,6 +26,7 @@ export const get = query({
     if (!account) return null
     // Public metadata is a display projection, never a runtime authorization grant.
     return {
+      clerkUserId: user.clerkUserId,
       providerAccountId: account.providerAccountId,
       ...(account.username ? { username: account.username } : {}),
       ...(account.displayName ? { displayName: account.displayName } : {}),

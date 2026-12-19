@@ -83,12 +83,6 @@ test("Twitch shell renders account settings navigation through the shared sideba
   const shell = () => {
     const element = DashboardShellClient({
       children: null,
-      preloadedManageableGuilds: {
-        __type: api.queries.dashboard.discord.guilds.manageable.list,
-        _name: "test",
-        _argsJSON: "{}",
-        _valueJSON: "[]",
-      },
       preloadedStaffAccess: {
         __type: api.queries.dashboard.staff.access.get,
         _name: "test",
@@ -107,12 +101,6 @@ test("Twitch shell renders account settings navigation through the shared sideba
   const items = props.navSections.flatMap((section) => section.items)
   assert.equal(items.length, 4)
   assert.equal(items[3]?.href, "/twitch/moderation")
-  assert.deepEqual(
-    props.footerNavSections
-      ?.flatMap((section) => section.items)
-      .map((item) => item.href),
-    []
-  )
   assert.equal(items[0]?.title, "Overview")
   assert.equal(items[0]?.href, "/twitch")
   assert.equal(items[0]?.isActive, true)
@@ -144,7 +132,6 @@ test("Twitch shell renders account settings navigation through the shared sideba
   assert.equal(account.showPlatformSelector, false)
   assert.equal(account.showDiscordGuildSelect, false)
   assert.equal(account.navSections[0]?.items[0]?.href, "/billing")
-  assert.deepEqual(account.footerNavSections, [])
   pathname = "/billing/payment-details"
   const billing = shell()
   assert.equal(billing.showLinkedRoles, false)

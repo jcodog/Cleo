@@ -74,16 +74,21 @@ if (locked || expiry || failure === "entitlement")
     name: "Subscriber reminders",
     locked,
   })
+let refreshing = new URLSearchParams(location.search).has("refreshing")
+const legacy = new URLSearchParams(location.search).has("legacy")
 let health = {
+  ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   activated: true,
   botReady: true,
   botValidUntil: Date.now() + (staleHealth ? 5000 : 90000),
   authorization: "ready",
   chat: "ready",
   checkedAt: Date.now(),
+  lastVerifiedAt: Date.now(),
 }
 const settings = { configs: [], subscriptions: [] }
 const connection = {
+  ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   providerAccountId: "222",
   displayName: "Example broadcaster",
   username: "example",
@@ -117,13 +122,19 @@ const useFixtureAuth = () => ({
 })
 client.watchQuery = (...[reference, args]) => ({
   localQueryResult: () => {
-    if (communityFixtureMode)
+    if (
+      communityFixtureMode &&
+      !getFunctionName(reference).startsWith("twitch") &&
+      !getFunctionName(reference).startsWith("queries/dashboard/twitch/")
+    )
       return communityQuery(getFunctionName(reference), args)
     switch (getFunctionName(reference)) {
       case "twitchTimers:list":
         return view
       case "twitchChat:status":
-        return health
+        if (legacy && Object.keys(args ?? {}).length)
+          throw new Error("Legacy status takes no arguments")
+        return refreshing ? undefined : health
       case "queries/dashboard/discord/guilds/manageable:list":
         return staleGuild ? [] : guilds
       case "queries/dashboard/discord/guilds/directory:list":
@@ -132,10 +143,14 @@ client.watchQuery = (...[reference, args]) => ({
           status: "ready",
           guilds: staleGuild
             ? []
-            : guilds.map((guild) => ({ ...guild, verified: true })),
+            : guilds.map((guild) => ({
+                ...guild,
+                verified: true,
+                verifiedAt: connection.syncedAt,
+              })),
         }
       case "queries/dashboard/twitch/connection:get":
-        return connection
+        return refreshing ? undefined : connection
       case "twitchEventSub:settings":
         return settings
       default:
@@ -152,7 +167,10 @@ client.watchQuery = (...[reference, args]) => ({
   journal: () => undefined,
 })
 client.mutation = async (reference, args) => {
-  if (communityFixtureMode)
+  if (
+    communityFixtureMode &&
+    !getFunctionName(reference).startsWith("twitchTimers:")
+  )
     return communityWrite(getFunctionName(reference), args, () =>
       listeners.forEach((callback) => callback())
     )
@@ -292,6 +310,11 @@ window.addEventListener("timer-fixture", (event) => {
         diagnosticAt: Date.now(),
       })),
     }
+  if ("refreshing" in detail) refreshing = detail.refreshing === true
+  if ("verificationFailed" in detail && detail.verificationFailed === true)
+    health = { ...health, authorization: "unavailable", checkedAt: Date.now() }
+  if ("chatRevoked" in detail && detail.chatRevoked === true)
+    health = { ...health, chat: "revoked" }
   if ("revoked" in detail && detail.revoked === true)
     health = { ...health, authorization: "stale" }
   if ("restore" in detail && detail.restore === true)

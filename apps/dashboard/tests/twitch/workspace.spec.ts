@@ -300,7 +300,10 @@ for (const operation of ["create", "edit", "delete"] as const) {
           : "Community links"
     )
     await expect(button).toBeEnabled()
-    await button.click()
+    if (operation === "create") {
+      await button.focus()
+      await page.keyboard.press("Enter")
+    } else await button.click()
     if (operation === "delete")
       await expect(
         page.getByRole("button", { name: /Community links/ })
@@ -311,6 +314,9 @@ for (const operation of ["create", "edit", "delete"] as const) {
       ).toBeVisible()
     if (operation === "create") {
       await expect(page.getByText("2 / 3 timer groups")).toBeVisible()
+      await expect(
+        page.getByRole("heading", { name: "New rotation" })
+      ).toBeFocused()
       await page.getByRole("button", { name: /Community links/ }).click()
       await expect(page.getByText("Group saved.", { exact: true })).toHaveCount(
         0
@@ -360,6 +366,127 @@ test("lost entitlement preserves the draft, allows saved edits and restores elig
   await expect(
     page.getByText(/saved enablement are preserved/)
   ).not.toBeVisible()
+})
+
+test("Twitch retains confirmed display only across refresh and navigation", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/twitch?staleHealth")
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: true } })
+    )
+  )
+  await expect(page.getByText("Refreshing chatbot status…")).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toBeDisabled()
+  await page.getByRole("link", { name: "Chatbot timers", exact: true }).click()
+  await page.getByRole("link", { name: "Overview", exact: true }).click()
+  await expect(page.getByText("Linked account synchronized")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.clock.fastForward(6000)
+  await expect(page.getByText("Readiness unavailable")).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", {
+        detail: { refreshing: false, chatRevoked: true },
+      })
+    )
+  )
+  await expect(page.getByText(/Authorization revoked/)).toBeVisible()
+  await expect(page.getByText("Chat connected")).toHaveCount(0)
+})
+
+test("legacy chat status is never restored under a broadcaster after reload", async ({
+  page,
+}) => {
+  await page.goto("/twitch?legacy")
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.evaluate(() =>
+    history.replaceState(null, "", "/twitch?legacy&refreshing")
+  )
+  await page.reload()
+  await expect(page.getByText("Refreshing Twitch connection…")).toBeVisible()
+  await expect(page.getByText("Loading chatbot status…")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toHaveCount(0)
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toHaveCount(0)
+  for (const name of ["Manage account", "Reconnect Twitch", "Sync connection"])
+    await expect(page.getByRole("button", { name, exact: true })).toBeDisabled()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", {
+        detail: { refreshing: false, chatRevoked: false },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toBeEnabled()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+})
+
+test("a failed Twitch verification after reload cannot extend cached bot readiness", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/twitch")
+  const bot = page.getByRole("region", { name: "Chatbot connection" })
+  const ready = bot.getByText("Ready", { exact: true })
+  await expect(ready).toBeVisible()
+  await page.evaluate(() =>
+    history.replaceState(null, "", "/twitch?refreshing")
+  )
+  await page.reload()
+  await expect(ready).toBeVisible()
+  await expect(
+    bot.getByRole("button", { name: "Retry chat connection" })
+  ).toBeDisabled()
+  await page.clock.fastForward(60000)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", {
+        detail: { refreshing: false, verificationFailed: true },
+      })
+    )
+  )
+  await expect(
+    bot.getByText(/Provider unavailable.*Last verified.*stale/)
+  ).toBeVisible()
+  await expect(ready).toBeVisible()
+  await page.clock.fastForward(31000)
+  await expect(bot.getByText("Readiness unavailable")).toBeVisible()
+})
+
+test("alerts refreshes the connection without renewing old chat evidence", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto("/twitch")
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await page.clock.fastForward(60000)
+  await page.getByRole("link", { name: "Chat alerts", exact: true }).click()
+  await expect(
+    page.getByRole("heading", { name: "Chat alerts", level: 1 })
+  ).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: true } })
+    )
+  )
+  await page.getByRole("link", { name: "Overview", exact: true }).click()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Retry chat connection" })
+  ).toBeDisabled()
+  await page.clock.fastForward(31000)
+  await expect(page.getByText("Linked account synchronized")).toBeVisible()
+  await expect(page.getByText("Loading chatbot status…")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 
 test("health expires without another query and live lifecycle labels preserve message-zero rotation", async ({
@@ -547,3 +674,45 @@ test("mobile sidebar, dedicated editor and nine expandable alerts fit without ho
     fullPage: true,
   })
 })
+
+for (const width of [390, 820]) {
+  test(`timer keyboard focus follows selection and confirmed return at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto("/twitch/timers")
+    const group = page.getByRole("button", { name: /^Community links/ })
+    if (width === 820) {
+      await group.evaluate((button) =>
+        button.addEventListener(
+          "mousedown",
+          (event) => event.preventDefault(),
+          { once: true }
+        )
+      )
+      await group.click()
+    } else {
+      await group.focus()
+      await page.keyboard.press("Enter")
+    }
+    await expect(
+      page.getByRole("heading", { name: "Community links" })
+    ).toBeFocused()
+    const name = page.getByLabel("Group name")
+    await name.fill("Changed name")
+    const back = page.getByRole("button", { name: "Back to groups" })
+    await back.focus()
+    page.once("dialog", (dialog) => dialog.dismiss())
+    await page.keyboard.press("Enter")
+    await expect(back).toBeFocused()
+    await expect(name).toHaveValue("Changed name")
+    page.once("dialog", (dialog) => dialog.accept())
+    await page.keyboard.press("Enter")
+    await expect(group).toBeFocused()
+    await page.keyboard.press("Enter")
+    await page
+      .getByRole("button", { name: "Restore draft", exact: true })
+      .click()
+    await expect(name).toHaveValue("Changed name")
+  })
+}

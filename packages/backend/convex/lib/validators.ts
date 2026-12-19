@@ -381,6 +381,10 @@ export const dashboardDiscordInstallableGuildsResult = v.union(
 
 export const dashboardDiscordCreateServerInstallResult = v.union(
   v.object({
+    status: v.literal("pendingBotSync"),
+    discordGuildId: v.string(),
+  }),
+  v.object({
     status: v.literal("missingDiscordIdentity"),
   }),
   v.object({
@@ -537,6 +541,7 @@ export const dashboardDiscordGuildOverviewViewModel = v.object({
   botJoinedAt: v.optional(v.number()),
   botInstallationVerifiedAt: v.optional(v.number()),
   botLeftAt: v.optional(v.number()),
+  pendingCleanupAt: v.optional(v.number()),
   lastOpenedAt: v.optional(v.number()),
   lastSyncedAt: v.optional(v.number()),
   membership: dashboardDiscordGuildOverviewMembershipViewModel,
@@ -552,6 +557,7 @@ export const dashboardDiscordGuildOverviewResult = v.union(
   }),
   v.object({
     status: v.literal("botLeft"),
+    gatewayConfirmed: v.boolean(),
     overview: dashboardDiscordGuildOverviewViewModel,
   }),
   v.object({
@@ -663,6 +669,10 @@ export const dashboardDiscordAuditLogSyncResult = v.union(
 )
 
 export const dashboardDiscordVerifyInstalledGuildResult = v.union(
+  v.object({
+    status: v.literal("pendingBotSync"),
+    discordGuildId: v.string(),
+  }),
   v.object({
     status: v.literal("missingDiscordIdentity"),
   }),

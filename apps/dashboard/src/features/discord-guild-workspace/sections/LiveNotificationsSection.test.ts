@@ -78,6 +78,7 @@ test("live notification form fixes owner source, handles linking, destinations, 
   t.mock.module("react", {
     exports: {
       ...React,
+      useId: () => "channel-select",
       useState: (initial: unknown) => {
         if (
           initial &&

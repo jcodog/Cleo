@@ -1,3 +1,4 @@
+import type { FunctionArgs } from "convex/server"
 import React, {
   StrictMode,
   useEffect,
@@ -18,6 +19,8 @@ import { LinkedRoleTesting } from "../../src/features/staff/LinkedRoleTesting"
 import { DashboardDiscordHydrator } from "../../src/features/app-shell/DashboardDiscordHydrator"
 import { DashboardShellClient } from "../../src/features/app-shell/DashboardShellClient"
 import { DiscordGuildWorkspacePageShell } from "../../src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell"
+import { ChatTimers } from "../../src/features/twitch/ChatTimers"
+import { TwitchWorkspace } from "../../src/features/twitch/TwitchWorkspace"
 import { DashboardEntry } from "../../src/features/dashboard/DashboardEntry"
 import { SessionRecovery } from "../../src/features/auth/SessionRecovery"
 import { useAppShellStore } from "../../src/components/stores/app-shell-store"
@@ -64,6 +67,7 @@ const directoryGuilds = [
   },
 ]
 let directory = {
+  completeUntil: (verifiedAt + 300000) as number | undefined,
   clerkUserId: "fixture-clerk" as string | null,
   status: "ready",
   guilds: directoryGuilds,
@@ -73,16 +77,35 @@ if (params.has("savedServer"))
     selectionClerkUserId: "fixture-clerk",
     selectedDiscordGuildId: params.get("savedServer") ?? undefined,
   })
+if (params.has("unverifiedGuild"))
+  directory.guilds = directoryGuilds.map((guild) => ({
+    ...guild,
+    verified: false,
+  }))
 if (params.has("emptyDirectory")) directory.guilds = []
 if (params.has("pendingDirectory")) directory.status = "pending"
+const guildConfigs = new Map<string, Record<string, unknown>>()
+let installJoined = false
+let gatewayConfirmed: boolean | undefined
 let overviewStatus = params.get("overview")
 window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
+  if (event.detail.installJoined) installJoined = true
+  gatewayConfirmed = event.detail.gatewayConfirmed
   if (event.detail.overview) overviewStatus = event.detail.overview
   directory = {
+    completeUntil: event.detail.partial
+      ? undefined
+      : event.detail.expired
+        ? verifiedAt - 1
+        : verifiedAt + 300000,
     clerkUserId: event.detail.unavailableAccount ? null : "fixture-clerk",
     status: event.detail.status,
-    guilds: event.detail.removed ? directoryGuilds.slice(1) : directoryGuilds,
+    guilds: event.detail.empty
+      ? []
+      : event.detail.removed
+        ? directoryGuilds.slice(1)
+        : directoryGuilds,
   }
   window.dispatchEvent(new Event("fixture-update"))
 })
@@ -117,6 +140,45 @@ let purchaseView = {
     : [],
 }
 export function communityQuery(path: string, args?: unknown) {
+  if (
+    path === "queries/dashboard/discord/install/context:getInstallSessionStatus"
+  ) {
+    if (params.has("sessionExpired")) return { status: "notFound" }
+    return {
+      status: "ready",
+      session: { status: installJoined ? "bot_joined" : "pending" },
+    }
+  }
+  if (path === "queries/dashboard/discord/guilds/auditEvents:list") {
+    if (params.has("legacyAudit") && args && typeof args === "object") {
+      if ("limit" in args) throw new Error("Unexpected field limit")
+      if ("source" in args && args.source === "dashboard")
+        return {
+          status: "ready",
+          syncState: null,
+          events: Array.from({ length: 50 }, (_, index) => ({
+            auditEventId: String(index),
+            summary: `Change ${50 - index}`,
+            source: "dashboard",
+            eventType: "edit",
+            details: [],
+            occurredAt: 1700000000000 - index,
+          })),
+        }
+    }
+    return params.has("auditDenied")
+      ? { status: "forbidden" }
+      : { status: "ready", events: [], syncState: null }
+  }
+  if (path === "queries/dashboard/discord/guilds/systemLogs:list")
+    return { status: "ready", logs: [] }
+  if (path === "queries/dashboard/discord/guilds/support:get")
+    return { status: "ready", config: null }
+  if (path === "queries/dashboard/discord/guilds/moderationActions:list")
+    return { status: "ready", actions: [] }
+  if (path === "moderationPolicies:get")
+    return { status: "unavailable", message: "No policy configured." }
+  if (path === "liveNotifications:projection") return undefined
   if (path === "queries/dashboard/discord/guilds/overview:get") {
     const guildId =
       args && typeof args === "object" && "discordGuildId" in args
@@ -129,7 +191,19 @@ export function communityQuery(path: string, args?: unknown) {
     return (overviewStatus === "ready" || overviewStatus === "botLeft") && guild
       ? {
           status: overviewStatus,
-          overview: { discordGuildId: guild.discordGuildId, name: guild.name },
+          gatewayConfirmed,
+          overview: {
+            guildConfig: guildConfigs.get(guild.discordGuildId),
+            discordGuildId: guild.discordGuildId,
+            name: guild.name,
+            iconUrl: "iconUrl" in guild ? guild.iconUrl : undefined,
+            botJoinedAt: verifiedAt,
+            membership: {
+              managementVerifiedAt: params.has("olderEvidence")
+                ? verifiedAt - 60000
+                : verifiedAt,
+            },
+          },
         }
       : { status: overviewStatus === "notFound" ? "notFound" : "forbidden" }
   }
@@ -312,6 +386,36 @@ export async function communityWrite(
       intervalCount: 1,
     }
   calls.push({ path, args })
+  if (
+    path ===
+    "mutations/dashboard/discord/guildConfigs/updateWorkspaceSection:update"
+  ) {
+    const { discordGuildId, channels, modules, logging, welcome } =
+      args as FunctionArgs<
+        typeof api.mutations.dashboard.discord.guildConfigs.updateWorkspaceSection.update
+      >
+    const config = { ...guildConfigs.get(discordGuildId) }
+    const patch = {
+      ...channels,
+      ...modules,
+      logLevel: logging?.level,
+      welcomeStyle: welcome?.style,
+      welcomeSubtext: welcome?.subtext,
+    }
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null) delete config[key]
+      else if (value !== undefined) config[key] = value
+    }
+    guildConfigs.set(discordGuildId, config)
+    notify()
+    return null
+  }
+  if (path === "actions/dashboard/discord/guilds/configOptions:get")
+    return {
+      status: "ready",
+      channels: [{ id: "555555555555555555", type: "text", name: "mod-log" }],
+      roles: [],
+    }
   if (path === "billingCatalogueActions:change") {
     notify()
     if (params.has("uncertainCatalogue")) {
@@ -364,10 +468,48 @@ export async function communityWrite(
         : "consentRequired"
   if (path === "communityActions:installAccount")
     return "https://discord.com/oauth2/authorize?integration_type=1&scope=applications.commands"
+  if (
+    path === "actions/dashboard/discord/install/completeServerInstall:complete"
+  )
+    return installJoined
+      ? { status: "completed", targetPath: "/dashboard/444444444444444444" }
+      : { status: "notInstalled" }
+  if (path === "actions/dashboard/discord/install/createServerInstall:create") {
+    if (params.has("installSession"))
+      return {
+        status: "created",
+        discordGuildId: "444444444444444444",
+        installSessionId: "fixture-session",
+        expiresAt: Date.now() + 60000,
+        installUrl: "about:blank",
+      }
+    return {
+      status: "pendingBotSync",
+      discordGuildId: (args as { discordGuildId: string }).discordGuildId,
+    }
+  }
+  if (path === "actions/dashboard/discord/guilds/verifyInstalled:verify") {
+    const { discordGuildId } = args as { discordGuildId: string }
+    const status = params.get("recheck")
+    if (status === "installed")
+      return {
+        status,
+        discordGuildId,
+        targetPath: "/dashboard/" + discordGuildId,
+      }
+    if (status === "forbidden")
+      return { status, discordGuildId, reason: "missingManageGuildPermission" }
+    if (status === "botVerificationUnavailable")
+      return { status, discordGuildId, reason: "discordApiUnavailable" }
+    return { status, discordGuildId }
+  }
   if (path === "actions/dashboard/discord/install/listInstallableGuilds:list") {
     discoveryRequests++
     if (params.has("discoveryFailure")) throw new Error("Provider unavailable")
-    if (discoveryRequests <= 2 || params.has("discoveryPending"))
+    if (
+      !params.has("recheck") &&
+      (discoveryRequests <= 2 || params.has("discoveryPending"))
+    )
       return { status: "verificationPending", guilds: [] }
     return {
       status: "ready",
@@ -384,6 +526,15 @@ export async function communityWrite(
           name: "Available community",
           state: "installable",
         },
+        ...(params.has("secondInstall")
+          ? [
+              {
+                discordGuildId: "555555555555555555",
+                name: "Another community",
+                state: "installable",
+              },
+            ]
+          : []),
       ],
     }
   }
@@ -533,83 +684,76 @@ export function CommunityFixture() {
 function NavigationFixture() {
   const pathname = usePathname()
   const guildId = getRouteDiscordGuildId(pathname)
-  const [preloads, setPreloads] = useState<{
-    guilds: Preloaded<
-      typeof api.queries.dashboard.discord.guilds.manageable.list
-    >
-    staff: Preloaded<typeof api.queries.dashboard.staff.access.get>
-    overview: Preloaded<
-      typeof api.queries.dashboard.discord.guilds.overview.get
-    >
-  }>()
+  const [staff, setStaff] =
+    useState<Preloaded<typeof api.queries.dashboard.staff.access.get>>()
   useEffect(() => {
     let active = true
     const options = { url: location.origin, skipConvexDeploymentUrlCheck: true }
-    void Promise.all([
-      preloadQuery(
-        api.queries.dashboard.discord.guilds.manageable.list,
-        {},
-        options
-      ),
-      preloadQuery(api.queries.dashboard.staff.access.get, {}, options),
-      preloadQuery(
-        api.queries.dashboard.discord.guilds.overview.get,
-        { discordGuildId: guildId ?? cleoCommunity.discordGuildId },
-        options
-      ),
-    ]).then(([guilds, staff, overview]) => {
-      if (active) setPreloads({ guilds, staff, overview })
-    })
+    void preloadQuery(api.queries.dashboard.staff.access.get, {}, options).then(
+      (value) => {
+        if (active) setStaff(value)
+      }
+    )
     return () => {
       active = false
     }
   }, [guildId])
-  if (!preloads) return <p>Loading fixture</p>
+  if (!staff) return <p>Loading fixture</p>
   return (
-    <DashboardShellClient
-      preloadedManageableGuilds={preloads.guilds}
-      preloadedStaffAccess={preloads.staff}
-    >
+    <DashboardShellClient preloadedStaffAccess={staff}>
       <div className="w-full min-w-0">
-        <DashboardDiscordHydrator />
-        {pathname === "/dashboard" ? (
-          <DashboardEntry />
-        ) : pathname === "/dashboard/servers" ? (
-          <DiscordDashboardPageShell />
-        ) : pathname.startsWith("/billing") ||
-          pathname === "/account/billing" ? (
-          params.has("accountUI") ? (
-            <PersonalBilling
-              view={
-                pathname.endsWith("/invoices")
-                  ? "invoices"
-                  : pathname === "/account/billing" ||
-                      pathname.endsWith("/subscriptions")
-                    ? "subscriptions"
-                    : "payment-details"
+        <DashboardDiscordHydrator>
+          {pathname === "/twitch" ? (
+            <TwitchWorkspace />
+          ) : pathname === "/twitch/timers" ? (
+            <ChatTimers />
+          ) : pathname === "/dashboard" ? (
+            <DashboardEntry />
+          ) : pathname === "/dashboard/servers" ? (
+            <DiscordDashboardPageShell />
+          ) : pathname.startsWith("/billing") ||
+            pathname === "/account/billing" ? (
+            params.has("accountUI") ? (
+              <PersonalBilling
+                view={
+                  pathname.endsWith("/invoices")
+                    ? "invoices"
+                    : pathname === "/account/billing" ||
+                        pathname.endsWith("/subscriptions")
+                      ? "subscriptions"
+                      : "payment-details"
+                }
+              />
+            ) : (
+              <PremiumPurchases />
+            )
+          ) : pathname === "/account/connections" ? (
+            <AccountConnections />
+          ) : pathname.startsWith("/staff/billing/products") ? (
+            <BillingProducts productId={pathname.split("/")[4]} />
+          ) : params.has("workspaceGate") ? (
+            <DiscordGuildWorkspacePageShell
+              discordGuildId={guildId ?? ""}
+              section={
+                pathname.endsWith("/settings")
+                  ? "settings"
+                  : pathname.endsWith("/moderation")
+                    ? "moderation"
+                    : pathname.endsWith("/logs")
+                      ? "logs"
+                      : undefined
               }
             />
+          ) : pathname.endsWith("/premium") ? (
+            <div className="mx-auto w-full max-w-4xl">
+              <PremiumPurchases key={guildId} discordGuildId={guildId} />
+            </div>
+          ) : pathname.endsWith("/settings") ? (
+            <SettingsSection discordGuildId={guildId ?? ""} />
           ) : (
-            <PremiumPurchases />
-          )
-        ) : pathname === "/account/connections" ? (
-          <AccountConnections />
-        ) : pathname.startsWith("/staff/billing/products") ? (
-          <BillingProducts productId={pathname.split("/")[4]} />
-        ) : params.has("workspaceGate") ? (
-          <DiscordGuildWorkspacePageShell
-            preloadedOverview={preloads.overview}
-            section={pathname.endsWith("/settings") ? "settings" : undefined}
-          />
-        ) : pathname.endsWith("/premium") ? (
-          <div className="mx-auto w-full max-w-4xl">
-            <PremiumPurchases key={guildId} discordGuildId={guildId} />
-          </div>
-        ) : pathname.endsWith("/settings") ? (
-          <SettingsSection discordGuildId={guildId ?? ""} />
-        ) : (
-          <h1>Server overview</h1>
-        )}
+            <h1>Server overview</h1>
+          )}
+        </DashboardDiscordHydrator>
       </div>
     </DashboardShellClient>
   )

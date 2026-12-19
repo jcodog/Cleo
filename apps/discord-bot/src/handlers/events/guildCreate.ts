@@ -15,10 +15,15 @@ export default new Event({
       "success"
     )
 
-    try {
-      await convexBotClient.syncGuildJoined(snapshot, syncedAt)
-    } catch (error) {
-      botLogError("Unexpected Convex guild join sync failure.", error)
+    // Replay only this Gateway event. A later departure must still win.
+    for (const delay of [0, 1000, 3000]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      try {
+        await convexBotClient.syncGuildJoined(snapshot, syncedAt)
+        return
+      } catch (error) {
+        botLogError("Unexpected Convex guild join sync failure.", error)
+      }
     }
   },
 })

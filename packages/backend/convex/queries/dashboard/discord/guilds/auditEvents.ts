@@ -13,6 +13,7 @@ const RETURN_LIMIT = 50
 export const list = query({
   args: {
     discordGuildId: v.string(),
+    limit: v.optional(v.literal(5)),
     source: v.optional(
       v.union(
         v.literal("dashboard"),
@@ -46,7 +47,7 @@ export const list = query({
       return { status: "forbidden" as const }
     }
 
-    const events = await loadAuditEvents(ctx, guild, args.source)
+    const events = await loadAuditEvents(ctx, guild, args.source, args.limit)
     const syncState = await ctx.db
       .query("guildAuditLogSyncStates")
       .withIndex("by_guild_id", (q) => q.eq("guildId", guild._id))
@@ -106,7 +107,8 @@ export const list = query({
 async function loadAuditEvents(
   ctx: Parameters<typeof requireDiscordGuildManager>[0],
   guild: Doc<"guilds">,
-  source: "dashboard" | "discord-audit-log" | "bot-action" | undefined
+  source: "dashboard" | "discord-audit-log" | "bot-action" | undefined,
+  limit = RETURN_LIMIT
 ) {
   if (source === undefined) {
     return await ctx.db
@@ -115,7 +117,7 @@ async function loadAuditEvents(
         q.eq("guildId", guild._id)
       )
       .order("desc")
-      .take(RETURN_LIMIT)
+      .take(limit)
   }
 
   return await ctx.db
@@ -124,7 +126,7 @@ async function loadAuditEvents(
       q.eq("guildId", guild._id).eq("source", source)
     )
     .order("desc")
-    .take(RETURN_LIMIT)
+    .take(limit)
 }
 
 function getAuditEventDetails(event: Doc<"guildAuditEvents">): string[] {

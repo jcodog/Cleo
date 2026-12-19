@@ -18,7 +18,8 @@ export const complete = action({
   returns: dashboardDiscordCompleteServerInstallResult,
   handler: async (ctx, args) => {
     const context = await ctx.runQuery(
-      internal.queries.dashboard.discord.install.context.getInstallSessionContext,
+      internal.queries.dashboard.discord.install.context
+        .getInstallSessionContext,
       { installSessionId: args.installSessionId }
     )
 
@@ -88,6 +89,12 @@ export const complete = action({
         verifiedAt,
       })
     )
+
+    if (!guild)
+      return {
+        status: "pendingBotSync" as const,
+        discordGuildId: context.session.discordGuildId,
+      }
 
     await ctx.runMutation(
       internal.mutations.dashboard.discord.installSessions.upsert.configured,

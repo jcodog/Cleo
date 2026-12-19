@@ -118,7 +118,7 @@ export declare const api: {
               {
                 guild: {
                   discordGuildId: string;
-                  leftAt?: number;
+                  leftAt: number;
                   name?: string;
                 };
                 secret: string;
@@ -1393,6 +1393,7 @@ export declare const api: {
               "action",
               "public",
               { discordGuildId: string },
+              | { discordGuildId: string; status: "pendingBotSync" }
               | { status: "missingDiscordIdentity" }
               | {
                   discordGuildId: string;
@@ -1468,6 +1469,7 @@ export declare const api: {
               "action",
               "public",
               { discordGuildId: string },
+              | { discordGuildId: string; status: "pendingBotSync" }
               | { status: "missingDiscordIdentity" }
               | {
                   discordGuildId: string;
@@ -2688,6 +2690,7 @@ export declare const api: {
               "public",
               {
                 discordGuildId: string;
+                limit?: 5;
                 source?: "dashboard" | "discord-audit-log" | "bot-action";
               },
               | { status: "notFound" }
@@ -2734,6 +2737,7 @@ export declare const api: {
                 botInstallationVerifiedAt?: number;
                 botJoinedAt?: number;
                 botLeftAt?: number;
+                cleanedUpForLeftAt?: number;
                 createdAt: number;
                 description?: string;
                 discordGuildId: string;
@@ -2744,6 +2748,7 @@ export declare const api: {
                 memberCount?: number;
                 name: string;
                 ownerDiscordId?: string;
+                pendingCleanupAt?: number;
                 presenceCount?: number;
                 readyShardCount?: number;
                 readyShardId?: number;
@@ -2760,6 +2765,7 @@ export declare const api: {
               {},
               {
                 clerkUserId: string | null;
+                completeUntil?: number;
                 guilds: Array<{
                   discordGuildId: string;
                   iconUrl?: string;
@@ -2831,6 +2837,7 @@ export declare const api: {
               | { status: "notFound" }
               | { status: "forbidden" }
               | {
+                  gatewayConfirmed: boolean;
                   overview: {
                     botInstallationVerifiedAt?: number;
                     botJoinedAt?: number;
@@ -2880,6 +2887,7 @@ export declare const api: {
                       userId?: Id<"users">;
                     };
                     name: string;
+                    pendingCleanupAt?: number;
                     presenceCount?: number;
                     welcomeCardStudioAvailable: boolean;
                   };
@@ -2935,6 +2943,7 @@ export declare const api: {
                       userId?: Id<"users">;
                     };
                     name: string;
+                    pendingCleanupAt?: number;
                     presenceCount?: number;
                     welcomeCardStudioAvailable: boolean;
                   };
@@ -3472,6 +3481,7 @@ export declare const api: {
             {},
             null | {
               avatarUrl?: string;
+              clerkUserId: string;
               displayName?: string;
               hasBootstrapPermission: boolean;
               providerAccountId: string;
@@ -3495,7 +3505,7 @@ export declare const api: {
     status: FunctionReference<
       "query",
       "public",
-      {},
+      { broadcasterId?: string },
       {
         activated: boolean;
         authorization: string;
@@ -3510,6 +3520,8 @@ export declare const api: {
           | "revoked"
           | "notConnected";
         checkedAt?: number;
+        clerkUserId: string;
+        lastVerifiedAt?: number;
       }
     >;
   };
@@ -4473,6 +4485,7 @@ export declare const internal: {
               botInstallationVerifiedAt?: number;
               botJoinedAt?: number;
               botLeftAt?: number;
+              cleanedUpForLeftAt?: number;
               createdAt: number;
               description?: string;
               discordGuildId: string;
@@ -4483,6 +4496,7 @@ export declare const internal: {
               memberCount?: number;
               name: string;
               ownerDiscordId?: string;
+              pendingCleanupAt?: number;
               presenceCount?: number;
               readyShardCount?: number;
               readyShardId?: number;
@@ -4696,6 +4710,7 @@ export declare const internal: {
           botInstallationVerifiedAt?: number;
           botJoinedAt?: number;
           botLeftAt?: number;
+          cleanedUpForLeftAt?: number;
           createdAt: number;
           description?: string;
           discordGuildId: string;
@@ -4706,6 +4721,7 @@ export declare const internal: {
           memberCount?: number;
           name: string;
           ownerDiscordId?: string;
+          pendingCleanupAt?: number;
           presenceCount?: number;
           readyShardCount?: number;
           readyShardId?: number;
@@ -4739,6 +4755,7 @@ export declare const internal: {
                 botInstallationVerifiedAt?: number;
                 botJoinedAt?: number;
                 botLeftAt?: number;
+                cleanedUpForLeftAt?: number;
                 createdAt: number;
                 description?: string;
                 discordGuildId: string;
@@ -4749,6 +4766,7 @@ export declare const internal: {
                 memberCount?: number;
                 name: string;
                 ownerDiscordId?: string;
+                pendingCleanupAt?: number;
                 presenceCount?: number;
                 readyShardCount?: number;
                 readyShardId?: number;
@@ -4860,6 +4878,7 @@ export declare const internal: {
             botInstallationVerifiedAt?: number;
             botJoinedAt?: number;
             botLeftAt?: number;
+            cleanedUpForLeftAt?: number;
             createdAt: number;
             description?: string;
             discordGuildId: string;
@@ -4870,6 +4889,7 @@ export declare const internal: {
             memberCount?: number;
             name: string;
             ownerDiscordId?: string;
+            pendingCleanupAt?: number;
             presenceCount?: number;
             readyShardCount?: number;
             readyShardId?: number;
@@ -5397,66 +5417,42 @@ export declare const internal: {
         };
         guilds: {
           markBotLeft: {
-            mark: FunctionReference<
+            due: FunctionReference<
+              "query",
+              "internal",
+              { cursor: string | null; cutoff: number },
+              {
+                departures: Array<{
+                  discordGuildId: string;
+                  guildId: Id<"guilds">;
+                  leftAt: number;
+                  pendingCleanupAt: number;
+                }>;
+                next: string | null;
+              }
+            >;
+            finish: FunctionReference<
               "mutation",
               "internal",
-              { discordGuildId: string; leftAt?: number; name?: string },
+              {
+                discordGuildId: string;
+                guildId: Id<"guilds">;
+                leftAt: number;
+                pendingCleanupAt: number;
+              },
               null
             >;
-          };
-          markBotLeftBatch: {
             mark: FunctionReference<
               "mutation",
               "internal",
-              { discordGuildIds: Array<string>; leftAt: number },
-              { markedLeft: number; requested: number; skipped: number }
+              { discordGuildId: string; leftAt: number; name?: string },
+              null
             >;
-            markAbsentForReadyScopePage: FunctionReference<
-              "mutation",
+            sweep: FunctionReference<
+              "action",
               "internal",
-              {
-                leftAt: number;
-                paginationOpts: {
-                  cursor: string | null;
-                  endCursor?: string | null;
-                  id?: number;
-                  maximumBytesRead?: number;
-                  maximumRowsRead?: number;
-                  numItems: number;
-                };
-                shardCount: number;
-                shardIds: Array<number>;
-              },
-              {
-                continueCursor: string;
-                isDone: boolean;
-                markedLeft: number;
-                scanned: number;
-                skipped: number;
-              }
-            >;
-            markAbsentForReadyShardPage: FunctionReference<
-              "mutation",
-              "internal",
-              {
-                leftAt: number;
-                paginationOpts: {
-                  cursor: string | null;
-                  endCursor?: string | null;
-                  id?: number;
-                  maximumBytesRead?: number;
-                  maximumRowsRead?: number;
-                  numItems: number;
-                };
-                readyShardKey: string;
-              },
-              {
-                continueCursor: string;
-                isDone: boolean;
-                markedLeft: number;
-                scanned: number;
-                skipped: number;
-              }
+              { cursor?: string; cutoff?: number },
+              null
             >;
           };
           syncReadyBatch: {
@@ -5506,7 +5502,7 @@ export declare const internal: {
                 ownerDiscordId?: string;
                 presenceCount?: number;
               },
-              Id<"guilds">
+              Id<"guilds"> | null
             >;
           };
         };
@@ -7097,20 +7093,11 @@ export declare const internal: {
           };
         };
         guilds: {
-          markBotMissing: {
-            mark: FunctionReference<
-              "mutation",
-              "internal",
-              { discordGuildId: string; verifiedAt: number },
-              null
-            >;
-          };
           upsertRestVerified: {
             upsert: FunctionReference<
               "mutation",
               "internal",
               {
-                botInstallationVerifiedAt: number;
                 canManage: boolean;
                 description?: string;
                 discordGuildId: string;
@@ -7135,6 +7122,7 @@ export declare const internal: {
                 botInstallationVerifiedAt?: number;
                 botJoinedAt?: number;
                 botLeftAt?: number;
+                cleanedUpForLeftAt?: number;
                 createdAt: number;
                 description?: string;
                 discordGuildId: string;
@@ -7145,13 +7133,14 @@ export declare const internal: {
                 memberCount?: number;
                 name: string;
                 ownerDiscordId?: string;
+                pendingCleanupAt?: number;
                 presenceCount?: number;
                 readyShardCount?: number;
                 readyShardId?: number;
                 readyShardKey?: string;
                 staffMetricsTracked?: boolean;
                 updatedAt: number;
-              }
+              } | null
             >;
           };
         };
@@ -7871,6 +7860,7 @@ export declare const internal: {
           botInstallationVerifiedAt?: number;
           botJoinedAt?: number;
           botLeftAt?: number;
+          cleanedUpForLeftAt?: number;
           createdAt: number;
           description?: string;
           discordGuildId: string;
@@ -7881,6 +7871,7 @@ export declare const internal: {
           memberCount?: number;
           name: string;
           ownerDiscordId?: string;
+          pendingCleanupAt?: number;
           presenceCount?: number;
           readyShardCount?: number;
           readyShardId?: number;
@@ -8023,6 +8014,7 @@ export declare const internal: {
                     botInstallationVerifiedAt?: number;
                     botJoinedAt?: number;
                     botLeftAt?: number;
+                    cleanedUpForLeftAt?: number;
                     createdAt: number;
                     description?: string;
                     discordGuildId: string;
@@ -8033,6 +8025,7 @@ export declare const internal: {
                     memberCount?: number;
                     name: string;
                     ownerDiscordId?: string;
+                    pendingCleanupAt?: number;
                     presenceCount?: number;
                     readyShardCount?: number;
                     readyShardId?: number;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test, beforeEach, afterEach, mock } from "node:test"
 import { convexTest } from "convex-test"
 import schema from "./schema"
+import { setEventConsumer } from "./lib/twitchConsumers"
 import { api, internal } from "./_generated/api"
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }))
@@ -71,6 +72,37 @@ function catalogueFixture(url: string) {
   return undefined
 }
 const modules = {
+  "./queries/dashboard/discord/guilds/overview.ts": () =>
+    import("./queries/dashboard/discord/guilds/overview"),
+  "./actions/dashboard/discord/install/createServerInstall.ts": () =>
+    import("./actions/dashboard/discord/install/createServerInstall"),
+  "./actions/dashboard/discord/install/completeServerInstall.ts": () =>
+    import("./actions/dashboard/discord/install/completeServerInstall"),
+  "./actions/dashboard/discord/guilds/verifyInstalled.ts": () =>
+    import("./actions/dashboard/discord/guilds/verifyInstalled"),
+  "./queries/dashboard/discord/install/context.ts": () =>
+    import("./queries/dashboard/discord/install/context"),
+  "./mutations/dashboard/discord/guilds/upsertRestVerified.ts": () =>
+    import("./mutations/dashboard/discord/guilds/upsertRestVerified"),
+  "./mutations/dashboard/discord/installSessions/upsert.ts": () =>
+    import("./mutations/dashboard/discord/installSessions/upsert"),
+  "./mutations/dashboard/discord/guildAuditEvents/upsertDiscordAuditLogs.ts":
+    () =>
+      import("./mutations/dashboard/discord/guildAuditEvents/upsertDiscordAuditLogs"),
+  "./actions/bot/discord/gateway/syncReady.ts": () =>
+    import("./actions/bot/discord/gateway/syncReady"),
+  "./actions/bot/discord/gateway/guildJoined.ts": () =>
+    import("./actions/bot/discord/gateway/guildJoined"),
+  "./actions/bot/discord/gateway/guildLeft.ts": () =>
+    import("./actions/bot/discord/gateway/guildLeft"),
+  "./mutations/bot/discord/guildConfigs/ensure.ts": () =>
+    import("./mutations/bot/discord/guildConfigs/ensure"),
+  "./mutations/bot/discord/guilds/markBotLeft.ts": () =>
+    import("./mutations/bot/discord/guilds/markBotLeft"),
+  "./mutations/bot/discord/guilds/syncReadyBatch.ts": () =>
+    import("./mutations/bot/discord/guilds/syncReadyBatch"),
+  "./mutations/bot/discord/guilds/upsertFromGateway.ts": () =>
+    import("./mutations/bot/discord/guilds/upsertFromGateway"),
   "./_generated/server.js": () => import("./_generated/server.js"),
   "./moderationPolicies.ts": () => import("./moderationPolicies"),
   "./moderationActions.ts": () => import("./moderationActions"),
@@ -167,6 +199,482 @@ async function fixture() {
 }
 const discordUserId = "111111111111111111"
 const discordGuildId = "333333333333333333"
+
+const gateway = internal.mutations.bot.discord.guilds
+const day = 86_400_000
+
+async function savedServer() {
+  const f = await fixture()
+  const guildId = f.guildId
+  const saved = await f.t.run(async (ctx) => {
+    const times = { createdAt: 1, updatedAt: 1 }
+    const config = {
+      guildId,
+      aiEnabled: false,
+      moderationEnabled: false,
+      welcomeEnabled: true,
+      loggingEnabled: false,
+      ...times,
+    }
+    const other = await ctx.db.insert("guilds", {
+      discordGuildId: "444444444444444444",
+      name: "Historical",
+      botLeftAt: 1,
+      ...times,
+    })
+    const preserved = [
+      await ctx.db.insert("guildConfigs", { ...config, guildId: other }),
+      await ctx.db.insert("guildAuditEvents", {
+        guildId,
+        discordGuildId,
+        source: "dashboard",
+        eventType: "edit",
+        summary: "saved",
+        occurredAt: 1,
+        createdAt: 1,
+      }),
+      f.guildId,
+      f.membershipId,
+      f.userId,
+      f.linkId,
+    ]
+    const settings = [
+      await ctx.db.insert("guildConfigs", config),
+      await ctx.db.insert("guildSupportConfigs", {
+        guildId,
+        enabled: true,
+        staffRoleIds: [],
+        targetType: "channel",
+        transcriptPolicy: "metadata-only",
+        escalationPolicy: "none",
+        ...times,
+      }),
+      await ctx.db.insert("guildLiveNotificationConfigs", {
+        guildId,
+        liveNotificationsEnabled: true,
+        liveNotificationMentionMode: "none",
+        ...times,
+      }),
+      await ctx.db.insert("discordModerationPolicies", {
+        scopeId: discordGuildId,
+        userId: f.userId,
+        policyJSON: "{}",
+        revision: 1,
+        enforcement: false,
+        updatedAt: 1,
+      }),
+      await ctx.db.insert("communityPreferences", {
+        guildId,
+        publishIdentity: true,
+        revision: 1,
+        updatedAt: 1,
+      }),
+    ]
+    for (const id of [guildId, other]) {
+      await setEventConsumer(ctx, {
+        consumer: `guild:${id}`,
+        key: "streamOnline",
+        broadcasterId: "222",
+        callback: "https://example.com/webhook",
+        botId: "111",
+        enabled: true,
+      })
+    }
+    return { settings, preserved, other }
+  })
+  const check = async (retained: boolean) =>
+    f.t.run(async (ctx) => {
+      const shared = await ctx.db.query("twitchEventSubscriptions").unique()
+      assert.deepEqual(
+        shared?.consumers,
+        retained
+          ? [`guild:${guildId}`, `guild:${saved.other}`]
+          : [`guild:${saved.other}`]
+      )
+      for (const id of saved.settings)
+        assert.equal(!!(await ctx.db.get(id)), retained)
+      for (const id of saved.preserved) assert.ok(await ctx.db.get(id))
+      assert.ok(await ctx.db.query("billingCustomers").unique())
+    })
+  return { ...f, check }
+}
+
+test("Discord install actions wait for Gateway confirmation and never reinstall on REST presence", async (t) => {
+  const f = await fixture()
+  const { install, guilds } = api.actions.dashboard.discord
+  const { guildJoined, guildLeft } = api.actions.bot.discord.gateway
+  const secret = "fixture-bot-secret"
+  const leftAt = Date.now() + 1
+  await f.t.action(guildLeft.sync, {
+    secret,
+    guild: { discordGuildId, leftAt },
+  })
+  const departed = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  const guild = { id: discordGuildId, name: "Discord server" }
+  let present = true
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes("oauth_access_tokens"))
+      return Response.json([{ token: "fixture" }])
+    if (url.includes("/users/@me/guilds"))
+      return Response.json([{ ...guild, permissions: "32" }])
+    if (url.includes("/guilds/" + discordGuildId))
+      return present
+        ? Response.json(guild)
+        : Response.json({ code: 10004 }, { status: 404 })
+    assert.fail("Unexpected provider request")
+  }
+  const create = () =>
+    f.alice.action(install.createServerInstall.create, { discordGuildId })
+  const verify = () =>
+    f.alice.action(guilds.verifyInstalled.verify, { discordGuildId })
+  const sessions = () =>
+    f.t.run((ctx) => ctx.db.query("discordGuildInstallSessions").take(2))
+  assert.equal((await create()).status, "pendingBotSync")
+  assert.deepEqual(await sessions(), [])
+  present = false
+  const started = await create()
+  assert.equal(started.status, "created")
+  const complete = () =>
+    f.alice.action(install.completeServerInstall.complete, {
+      installSessionId: started.installSessionId,
+    })
+  assert.equal((await verify()).status, "notInstalled")
+  assert.equal((await complete()).status, "notInstalled")
+  present = true
+  await f.t.action(guildJoined.sync, {
+    secret,
+    guild: { discordGuildId, name: "Stale" },
+    syncedAt: leftAt - 1,
+  })
+  for (const action of [create, verify, complete])
+    assert.equal((await action()).status, "pendingBotSync")
+  assert.deepEqual(
+    (await sessions()).map((row) => row.status),
+    ["pending"]
+  )
+  assert.deepEqual(await f.t.run((ctx) => ctx.db.get(f.guildId)), departed)
+  await assert.rejects(
+    f.alice.mutation(
+      api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+      { discordGuildId, modules: { welcomeEnabled: true } }
+    ),
+    /BOT_LEFT/
+  )
+  await f.t.action(guildJoined.sync, {
+    secret,
+    guild: { discordGuildId, name: "Back" },
+    syncedAt: leftAt + 1,
+  })
+  assert.equal((await sessions())[0]?.status, "bot_joined")
+  assert.equal((await complete()).status, "completed")
+  assert.equal((await verify()).status, "installed")
+  assert.equal((await create()).status, "alreadyInstalled")
+  assert.deepEqual(
+    (await sessions()).map((row) => row.status),
+    ["configured"]
+  )
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.botInstallationVerifiedAt,
+    leftAt + 1
+  )
+})
+
+test("a newer leave fences a delayed join and gets its full retention window", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  const overview = api.queries.dashboard.discord.guilds.overview.get
+  await f.t.run((ctx) => ctx.db.patch(f.guildId, { botLeftAt: now }))
+  const legacy = await f.alice.query(overview, { discordGuildId })
+  assert.ok(legacy.status === "botLeft" && !legacy.gatewayConfirmed)
+  const first = ++now
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: first,
+  })
+  now += 1000
+  const latest = now
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: latest,
+  })
+  await f.t.action(api.actions.bot.discord.gateway.guildJoined.sync, {
+    secret: "fixture-bot-secret",
+    guild: { discordGuildId, name: "Delayed join" },
+    syncedAt: first + 1,
+  })
+  const departed = await f.alice.query(overview, { discordGuildId })
+  assert.ok(departed.status === "botLeft" && departed.gatewayConfirmed)
+  const guild = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(guild?.botLeftAt, latest)
+  assert.equal(guild?.pendingCleanupAt, latest + day)
+  now = first + day
+  await f.t.mutation(gateway.markBotLeft.finish, {
+    guildId: f.guildId,
+    discordGuildId,
+    leftAt: first,
+    pendingCleanupAt: now,
+  })
+  await f.check(true)
+})
+
+test("guild departure blocks edits immediately and purges only saved settings after 24 hours", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  const leftAt = ++now
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  let calls = 0
+  globalThis.fetch = async (input) => {
+    calls++
+    assert.equal(
+      String(input),
+      `https://discord.com/api/v10/guilds/${discordGuildId}`
+    )
+    return Response.json({ code: 10004 }, { status: 404 })
+  }
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  await assert.rejects(
+    f.alice.mutation(
+      api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+      { discordGuildId, modules: { welcomeEnabled: false } }
+    ),
+    /BOT_LEFT/
+  )
+  await assert.rejects(
+    f.t.mutation(internal.premiumPurchases.communityConsent, {
+      discordGuildId,
+      publishIdentity: false,
+    }),
+    /Community unavailable/
+  )
+  now += day - 1
+  // A redelivery carries the original Gateway timestamp.
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 0)
+  await f.t.mutation(gateway.markBotLeft.finish, {
+    pendingCleanupAt: leftAt + day,
+    guildId: f.guildId,
+    discordGuildId,
+    leftAt,
+  })
+  await f.check(true)
+  now++
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 1)
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 1)
+  await f.check(false)
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.membershipId, { managementVerifiedAt: now })
+  )
+  const departed = await f.alice.query(
+    api.queries.dashboard.discord.guilds.overview.get,
+    { discordGuildId }
+  )
+  assert.ok(departed.status === "botLeft" && departed.gatewayConfirmed)
+  await f.t.run(async (ctx) => {
+    const shared = await ctx.db.query("twitchEventSubscriptions").unique()
+    const jobs = await ctx.db.system.query("_scheduled_functions").collect()
+    assert.ok(
+      jobs.some(
+        (job) =>
+          job.name.endsWith("twitchEventSubActions:reconcile") &&
+          job.args[0].subscription === shared?._id
+      )
+    )
+  })
+
+  await f.t.mutation(gateway.upsertFromGateway.upsert, {
+    discordGuildId,
+    name: "Back after cleanup",
+    lastSyncedAt: ++now,
+  })
+  const rejoined = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.ok(rejoined)
+  assert.equal(rejoined.botLeftAt, undefined)
+  assert.equal(rejoined.cleanedUpForLeftAt, undefined)
+})
+
+test("guild departure arriving before the first join fences its delayed delivery", async () => {
+  const t = convexTest({ schema, modules })
+  await t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: 20 })
+  const join = (lastSyncedAt: number) =>
+    t.mutation(gateway.upsertFromGateway.upsert, {
+      discordGuildId,
+      name: "Guild",
+      lastSyncedAt,
+    })
+  assert.equal(await join(10), null)
+  assert.equal(await join(20), null)
+  const id = await join(30)
+  assert.ok(id)
+  await t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: 25 })
+  assert.equal((await t.run((ctx) => ctx.db.get(id)))?.botLeftAt, undefined)
+})
+
+test("guild departure cleanup ignores a rejoin and a newer departure", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  const leftAt = ++now
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  assert.equal(
+    await f.t.mutation(gateway.upsertFromGateway.upsert, {
+      discordGuildId,
+      name: "Stale",
+      lastSyncedAt: leftAt - 1,
+    }),
+    null
+  )
+  await f.t.mutation(gateway.syncReadyBatch.sync, {
+    guilds: [
+      {
+        discordGuildId,
+        name: "Snapshot",
+        readyShardId: 0,
+        readyShardCount: 1,
+        readyShardKey: "1:0",
+      },
+    ],
+    lastSyncedAt: ++now,
+  })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.pendingCleanupAt,
+    leftAt + day
+  )
+  await f.t.mutation(gateway.upsertFromGateway.upsert, {
+    discordGuildId,
+    name: "Back",
+    lastSyncedAt: ++now,
+  })
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  const back = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(back?.botLeftAt, undefined)
+  assert.equal(back?.pendingCleanupAt, undefined)
+  const stale = {
+    guildId: f.guildId,
+    discordGuildId,
+    leftAt,
+    pendingCleanupAt: leftAt + day,
+  }
+  now += day
+  await f.t.mutation(gateway.markBotLeft.finish, stale)
+  await f.check(true)
+  const secondLeave = now
+  now += 1000 // Delayed delivery still gets a full day from receipt.
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: secondLeave,
+  })
+  const departedAgain = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(departedAgain?.botLeftAt, secondLeave)
+  assert.equal(departedAgain?.pendingCleanupAt, now + day)
+  now += day
+  await f.t.mutation(gateway.markBotLeft.finish, stale)
+  await f.check(true)
+})
+
+test("guild departure cleanup never infers confirmed absence from READY or failed Discord checks", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  const leftAt = ++now
+  await f.t.action(api.actions.bot.discord.gateway.syncReady.sync, {
+    secret: "fixture-bot-secret",
+    guilds: [],
+    syncedAt: leftAt,
+    shardScope: { shardIds: [0], shardCount: 1 },
+  })
+  const inferred = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(inferred?.botLeftAt, undefined)
+  assert.equal(inferred?.pendingCleanupAt, undefined)
+  now += day
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls++
+    return Response.json({ code: 10004 }, { status: 404 })
+  }
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  assert.equal(calls, 0)
+  // The grace period starts when the delayed GuildDelete is recorded.
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.guildId)))?.pendingCleanupAt,
+    now + day
+  )
+  now += day
+  for (const response of [
+    () =>
+      Response.json({ id: discordGuildId, name: "Guild", unavailable: true }),
+    () => Response.json({ code: 50001 }, { status: 403 }),
+    () => Response.json({ code: 10007 }, { status: 404 }),
+    () => new Response(null, { status: 404 }),
+    () => new Response(null, { status: 503 }),
+  ]) {
+    globalThis.fetch = async () => response()
+    await f.t.action(gateway.markBotLeft.sweep, {})
+    await f.check(true)
+    now += day / 2
+  }
+  globalThis.fetch = async () => Response.json({ code: 10004 }, { status: 404 })
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  await f.check(false)
+})
+
+test("guild departure sweep advances past unresolved rows without reopening a guild on REST success", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  await f.t.run(async (ctx) => {
+    for (let i = 0; i < 20; i++)
+      await ctx.db.insert("guilds", {
+        discordGuildId: String(100000000000000000n + BigInt(i)),
+        name: "Unresolved",
+        createdAt: 1,
+        updatedAt: 1,
+        botLeftAt: 1,
+        pendingCleanupAt: 1 + day,
+      })
+  })
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: ++now,
+  })
+  now += day
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  let checked = false
+  globalThis.fetch = async (input) => {
+    if (!String(input).endsWith("/" + discordGuildId))
+      return Response.json({ code: 50001 }, { status: 403 })
+    checked = true
+    return Response.json({ id: discordGuildId, name: "Back" })
+  }
+  await f.t.action(gateway.markBotLeft.sweep, {})
+  mock.timers.tick(5)
+  await f.t.finishInProgressScheduledFunctions()
+  const back = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(checked, true)
+  assert.equal(back?.pendingCleanupAt, now)
+  assert.equal(back?.botLeftAt, now - day)
+  await f.check(true)
+})
 
 test("Premium offer reads approved Stripe pricing only for a currently manageable community", async (t) => {
   const f = await fixture()

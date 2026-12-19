@@ -133,6 +133,104 @@ test("server discovery stays pending then recovers installed and installable ser
   ).toHaveLength(3)
 })
 
+test("an expired Discord session offers a fresh install", async ({ page }) => {
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=notInstalled&installSession&sessionExpired"
+  )
+  const install = page.getByRole("button", { name: "Install", exact: true })
+  await install.click()
+  await expect(page.getByText("Install session unavailable")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Recheck" })).toHaveCount(0)
+  await expect(install).toBeEnabled()
+})
+
+test("the local install deadline releases the session", async ({ page }) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=notInstalled&installSession"
+  )
+  const install = page.getByRole("button", { name: "Install", exact: true })
+  await install.click()
+  await expect(page.getByRole("button", { name: "Recheck" })).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(page.getByText("Install session unavailable")).toBeVisible()
+  await expect(install).toBeEnabled()
+})
+
+test("early recheck keeps watching the original Discord install", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=notInstalled&installSession"
+  )
+  await page.getByRole("button", { name: "Install", exact: true }).click()
+  await page.getByRole("button", { name: "Recheck" }).click()
+  await expect(page.getByText("Waiting for Discord approval")).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", installJoined: true },
+      })
+    )
+  )
+  await expect(page).toHaveURL(/\/dashboard\/444444444444444444$/)
+})
+
+test("sessionless sync leaves other servers installable", async ({ page }) => {
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=pendingBotSync&secondInstall"
+  )
+  const install = page.getByRole("button", { name: "Install", exact: true })
+  await install.first().click()
+  await page.getByRole("button", { name: "Recheck" }).click()
+  await expect(page.getByText("Finishing", { exact: true })).toBeVisible()
+  await expect(install).toBeEnabled()
+})
+
+for (const outcome of [
+  "installed",
+  "notInstalled",
+  "forbidden",
+  "botVerificationUnavailable",
+]) {
+  test("pending server sync rechecks " + outcome, async ({ page }) => {
+    await page.goto(
+      "/dashboard/add-server?community&discovery&recheck=" + outcome
+    )
+    const install = page.getByRole("button", { name: "Install", exact: true })
+    const recheck = page.getByRole("button", { name: "Recheck" })
+    const finishing = page.getByText("Finishing", { exact: true })
+    await install.click()
+    await expect(finishing).toBeVisible()
+    await expect(install).toHaveCount(0)
+    await recheck.click()
+    if (outcome === "installed") {
+      await expect(page).toHaveURL(/\/dashboard\/444444444444444444$/)
+      return
+    }
+    await expect(page).toHaveURL(/\/dashboard\/add-server/)
+    if (outcome === "botVerificationUnavailable") {
+      await expect(
+        page.getByText("Bot verification unavailable", { exact: true })
+      ).toBeVisible()
+      await expect(recheck).toBeEnabled()
+      await expect(install).toHaveCount(0)
+      return
+    }
+    await expect(finishing).toHaveCount(0)
+    await expect(recheck).toHaveCount(0)
+    if (outcome === "notInstalled") {
+      await expect(install).toBeEnabled()
+    } else {
+      await expect(page.getByText("Server access unavailable")).toBeVisible()
+      await expect(install).toHaveCount(0)
+    }
+    await expect(
+      page.getByText("Installed community", { exact: true })
+    ).toBeVisible()
+  })
+}
+
 test("discovery failures are unavailable rather than successful empty server lists", async ({
   page,
 }) => {

@@ -1,7 +1,7 @@
 "use client"
 import { pollDiscordDiscovery } from "./pollDiscordDiscovery"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   IconAlertCircle,
   IconBrandDiscord,
@@ -67,6 +67,7 @@ type InstallableGuild = {
     | "discordBotTokenUnavailable"
     | "discordApiUnavailable"
     | "discordRestDeniedAccess"
+  pendingBotSync?: boolean
   installSessionId?: Id<"discordGuildInstallSessions">
   installSessionStatus?: "pending" | "bot_joined" | "configured" | "expired"
   installSessionExpiresAt?: number
@@ -105,6 +106,10 @@ type ActiveInstall = {
   expiresAt: number
 }
 
+function canInstall(guild: InstallableGuild) {
+  return guild.state === "installable" || guild.state === "pending"
+}
+
 function DiscordAddServerState() {
   const router = useRouter()
   const { isLoading: isConvexAuthLoading, isAuthenticated } = useConvexAuth()
@@ -118,11 +123,14 @@ function DiscordAddServerState() {
   const completeServerInstall = useAction(
     api.actions.dashboard.discord.install.completeServerInstall.complete
   )
+  const verifyInstalled = useAction(
+    api.actions.dashboard.discord.guilds.verifyInstalled.verify
+  )
   const [guildResult, setGuildResult] =
     useState<InstallableGuildsResult | null>(null)
   const [activeGuildId, setActiveGuildId] = useState<string | null>(null)
   const [activeInstall, setActiveInstall] = useState<ActiveInstall | null>(null)
-  const [notice, setNotice] = useState<FlowNotice | null>(null)
+  const [flowNotice, setNotice] = useState<FlowNotice | null>(null)
 
   const activeInstallSession = useQuery(
     api.queries.dashboard.discord.install.context.getInstallSessionStatus,
@@ -132,6 +140,12 @@ function DiscordAddServerState() {
           installSessionId: activeInstall.installSessionId,
         }
   )
+
+  const sessionUnavailable = activeInstallSession?.status === "notFound"
+  const notice =
+    sessionUnavailable && activeGuildId === null
+      ? toCompleteNotice("notFound", undefined)
+      : flowNotice
 
   const autoCompletingInstallSessionRef =
     useRef<Id<"discordGuildInstallSessions"> | null>(null)
@@ -188,62 +202,125 @@ function DiscordAddServerState() {
     }
   }, [discoveryAuthState, listInstallableGuilds])
 
-  useEffect(() => {
-    if (
-      activeInstall === null ||
-      activeInstallSession === undefined ||
-      activeInstallSession.status !== "ready" ||
-      activeInstallSession.session.status !== "bot_joined"
-    ) {
-      return
-    }
+  const discoveredGuilds =
+    guildResult !== null && "guilds" in guildResult ? guildResult.guilds : []
 
-    const installSessionId = activeInstall.installSessionId
+  const updateInstall = useCallback(
+    (
+      discordGuildId: string,
+      status:
+        | "pendingBotSync"
+        | "notInstalled"
+        | "notFound"
+        | "forbidden"
+        | "missingDiscordIdentity"
+        | "installed"
+    ) => {
+      if (status !== "pendingBotSync") {
+        setActiveInstall((current) =>
+          current?.discordGuildId === discordGuildId ? null : current
+        )
+      }
+      setGuildResult((current) => {
+        if (!current || !("guilds" in current)) return current
+        if (status === "missingDiscordIdentity") return { status }
+        return {
+          ...current,
+          guilds: current.guilds.map((guild) => {
+            if (guild.discordGuildId !== discordGuildId || !canInstall(guild))
+              return guild
+            if (status === "pendingBotSync")
+              return { ...guild, pendingBotSync: true }
+            return {
+              ...guild,
+              pendingBotSync: false,
+              state:
+                status === "notFound" || status === "notInstalled"
+                  ? ("installable" as const)
+                  : status,
+            }
+          }),
+        }
+      })
+    },
+    []
+  )
 
-    if (autoCompletingInstallSessionRef.current === installSessionId) {
-      return
-    }
-
-    autoCompletingInstallSessionRef.current = installSessionId
-
-    setActiveGuildId(activeInstall.discordGuildId)
-    setNotice(null)
-
-    void completeServerInstall({
+  const checkInstall = useCallback(
+    async ({
+      discordGuildId,
       installSessionId,
-    })
-      .then((result) => {
-        if (result.status === "completed") {
+    }: Pick<InstallableGuild, "discordGuildId" | "installSessionId">) => {
+      setActiveGuildId(discordGuildId)
+      setNotice(null)
+      try {
+        const result = installSessionId
+          ? await completeServerInstall({ installSessionId })
+          : await verifyInstalled({ discordGuildId })
+        if (result.status === "completed" || result.status === "installed") {
+          updateInstall(discordGuildId, "installed")
           router.push(result.targetPath)
           return
         }
-
+        if (installSessionId && result.status === "notInstalled") {
+          setNotice({
+            tone: "default",
+            title: "Waiting for Discord approval",
+            description: "Finish authorising Cleo in Discord to continue.",
+          })
+          return
+        }
+        if (
+          result.status !== "botVerificationUnavailable" &&
+          result.status !== "userGuildDiscoveryUnavailable"
+        ) {
+          updateInstall(discordGuildId, result.status)
+        }
         setNotice(
           toCompleteNotice(
             result.status,
             "reason" in result ? result.reason : undefined
           )
         )
-      })
-      .catch(() => {
+      } catch {
         setNotice({
           tone: "destructive",
-          title: "Server install could not be completed",
-          description:
-            "Cleo could not finish verifying this server. Use Recheck to try again.",
+          title: "Could not check installation",
+          description: "Try again in a moment.",
         })
-      })
-      .finally(() => {
-        setActiveGuildId((currentGuildId) =>
-          currentGuildId === activeInstall.discordGuildId
-            ? null
-            : currentGuildId
-        )
-      })
-  }, [activeInstall, activeInstallSession, completeServerInstall, router])
+      } finally {
+        setActiveGuildId(null)
+      }
+    },
+    [completeServerInstall, verifyInstalled, router, updateInstall]
+  )
 
-  const discoveredGuilds =
-    guildResult !== null && "guilds" in guildResult ? guildResult.guilds : []
+  const canCompleteInstall = discoveredGuilds.some(
+    (guild) =>
+      guild.discordGuildId === activeInstall?.discordGuildId &&
+      canInstall(guild)
+  )
+
+  useEffect(() => {
+    if (
+      activeGuildId !== null ||
+      !canCompleteInstall ||
+      !activeInstall ||
+      activeInstallSession?.status !== "ready" ||
+      activeInstallSession.session.status !== "bot_joined" ||
+      autoCompletingInstallSessionRef.current === activeInstall.installSessionId
+    )
+      return
+
+    autoCompletingInstallSessionRef.current = activeInstall.installSessionId
+    void checkInstall(activeInstall)
+  }, [
+    activeGuildId,
+    activeInstall,
+    activeInstallSession,
+    checkInstall,
+    canCompleteInstall,
+  ])
 
   const nextInstallSessionExpiry = getNextInstallSessionExpiry({
     activeInstallExpiresAt: activeInstall?.expiresAt,
@@ -259,9 +336,10 @@ function DiscordAddServerState() {
       () => {
         const now = Date.now()
 
-        setActiveInstall((current) =>
-          current !== null && current.expiresAt <= now ? null : current
-        )
+        if (activeInstall && activeInstall.expiresAt <= now) {
+          setActiveInstall(null)
+          setNotice(toCompleteNotice("notFound", undefined))
+        }
         setGuildResult((current) => {
           if (current === null || !("guilds" in current)) {
             return current
@@ -273,7 +351,11 @@ function DiscordAddServerState() {
               guild.state === "pending" &&
               guild.installSessionExpiresAt !== undefined &&
               guild.installSessionExpiresAt <= now
-                ? { ...guild, state: "installable" as const }
+                ? {
+                    ...guild,
+                    state: "installable" as const,
+                    installSessionExpiresAt: undefined,
+                  }
                 : guild
             ),
           }
@@ -283,9 +365,10 @@ function DiscordAddServerState() {
     )
 
     return () => window.clearTimeout(timeoutId)
-  }, [nextInstallSessionExpiry])
+  }, [activeInstall, nextInstallSessionExpiry])
 
   async function startOrReopenInstall(guild: InstallableGuild) {
+    if (sessionUnavailable) setActiveInstall(null)
     setActiveGuildId(guild.discordGuildId)
     setNotice(null)
 
@@ -324,9 +407,22 @@ function DiscordAddServerState() {
       discordWindow?.close()
 
       if (result.status === "alreadyInstalled") {
+        updateInstall(guild.discordGuildId, "installed")
         router.push(result.targetPath)
         return
       }
+
+      if (result.status === "pendingBotSync") {
+        updateInstall(guild.discordGuildId, result.status)
+        setNotice(pendingSyncNotice)
+        return
+      }
+
+      if (
+        result.status === "forbidden" ||
+        result.status === "missingDiscordIdentity"
+      )
+        updateInstall(guild.discordGuildId, result.status)
 
       setNotice(
         toCreateNotice(
@@ -392,38 +488,34 @@ function DiscordAddServerState() {
   }
 
   const guilds = guildResult.guilds.map((guild) => {
-    if (
-      activeInstall !== null &&
-      guild.discordGuildId === activeInstall.discordGuildId &&
-      activeInstallSession?.status === "notFound"
-    ) {
-      return { ...guild, state: "installable" as const }
+    if (!canInstall(guild)) return guild
+    const active = activeInstall?.discordGuildId === guild.discordGuildId
+    if (active && !sessionUnavailable) {
+      return {
+        ...guild,
+        state: "pending" as const,
+        installSessionId: activeInstall.installSessionId,
+        installSessionStatus:
+          activeInstallSession?.status === "ready"
+            ? activeInstallSession.session.status
+            : ("pending" as const),
+        installSessionExpiresAt: activeInstall.expiresAt,
+      }
     }
-
-    if (
-      activeInstall === null ||
-      guild.discordGuildId !== activeInstall.discordGuildId ||
-      guild.state === "installed"
-    ) {
-      return guild
-    }
-
-    return {
-      ...guild,
-      state: "pending" as const,
-      installSessionId: activeInstall.installSessionId,
-      installSessionStatus:
-        activeInstallSession?.status === "ready"
-          ? activeInstallSession.session.status
-          : ("pending" as const),
-      installSessionExpiresAt: activeInstall.expiresAt,
-    }
+    if (guild.pendingBotSync)
+      return {
+        ...guild,
+        state: "pending" as const,
+        installSessionId:
+          guild.state === "pending" && !active
+            ? guild.installSessionId
+            : undefined,
+      }
+    return active ? { ...guild, state: "installable" as const } : guild
   })
-  const installFlowGuilds = guilds.filter(
-    (guild) => guild.state === "installable" || guild.state === "pending"
-  )
+  const installFlowGuilds = guilds.filter(canInstall)
   const installedGuilds = guilds.filter((guild) => guild.state === "installed")
-  const newInstallDisabled = hasPendingInstall(guilds)
+  const newInstallDisabled = activeGuildId !== null || hasPendingInstall(guilds)
 
   return (
     <div className="flex flex-col gap-4">
@@ -450,34 +542,7 @@ function DiscordAddServerState() {
           activeGuildId={activeGuildId}
           guilds={installFlowGuilds}
           newInstallDisabled={newInstallDisabled}
-          onCheckInstall={async (guild) => {
-            if (!guild.installSessionId) {
-              return
-            }
-
-            setActiveGuildId(guild.discordGuildId)
-            setNotice(null)
-
-            try {
-              const result = await completeServerInstall({
-                installSessionId: guild.installSessionId,
-              })
-
-              if (result.status === "completed") {
-                router.push(result.targetPath)
-                return
-              }
-
-              setNotice(
-                toCompleteNotice(
-                  result.status,
-                  "reason" in result ? result.reason : undefined
-                )
-              )
-            } finally {
-              setActiveGuildId(null)
-            }
-          }}
+          onCheckInstall={checkInstall}
           onCreateInstall={startOrReopenInstall}
           onOpenInstalled={(guild) => {
             router.push(
@@ -630,6 +695,7 @@ function GuildStateBadge({ guild }: { guild: InstallableGuild }) {
 
   if (guild.state === "pending") {
     if (
+      guild.pendingBotSync ||
       guild.installSessionStatus === "bot_joined" ||
       guild.installSessionStatus === "configured"
     ) {
@@ -732,18 +798,26 @@ function GuildAction({
     )
   }
 
-  if (guild.state === "pending" && guild.installSessionId) {
+  if (
+    guild.state === "pending" &&
+    (guild.installSessionId || guild.pendingBotSync)
+  ) {
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {onOpenInstall ? (
-          <Button onClick={onOpenInstall} size="sm" variant="outline">
+        {onOpenInstall && !guild.pendingBotSync ? (
+          <Button
+            disabled={activeGuildId !== null}
+            onClick={onOpenInstall}
+            size="sm"
+            variant="outline"
+          >
             <IconExternalLink aria-hidden data-icon="inline-start" />
             Open Discord again
           </Button>
         ) : null}
 
         <Button
-          disabled={isActive}
+          disabled={activeGuildId !== null}
           onClick={onCheckInstall}
           size="sm"
           variant="outline"
@@ -800,7 +874,7 @@ function toCreateNotice(
   if (status === "forbidden") {
     return {
       tone: "default",
-      title: "Server access not verified",
+      title: "Server access unavailable",
       description: getForbiddenReasonCopy(reason),
     }
   }
@@ -812,16 +886,26 @@ function toCreateNotice(
   }
 }
 
+const pendingSyncNotice: FlowNotice = {
+  tone: "default",
+  title: "Cleo is syncing",
+  description:
+    "Discord shows Cleo in this server. Recheck in a moment to open the dashboard.",
+}
+
 function toCompleteNotice(
   status: string,
   reason: string | undefined
 ): FlowNotice {
+  if (status === "pendingBotSync") return pendingSyncNotice
+  if (status === "forbidden" || status === "missingDiscordIdentity")
+    return toCreateNotice(status, reason)
+
   if (status === "notInstalled") {
     return {
       tone: "default",
       title: "Cleo is not installed yet",
-      description:
-        "Discord REST does not show Cleo in this server. Complete the Discord install prompt, then recheck.",
+      description: "Select Install to add Cleo to this server through Discord.",
     }
   }
 
@@ -871,10 +955,10 @@ function getGuildDiscoveryUnavailableCopy(
 
 function getForbiddenReasonCopy(reason: string | undefined) {
   if (reason === "missingManageGuildPermission") {
-    return "Discord REST shows that this identity does not currently have the required permission for that server."
+    return "You need the Manage Server permission to add Cleo to this server."
   }
 
-  return "Discord REST did not return that server for this signed-in Discord identity."
+  return "This server is no longer available to your Discord account."
 }
 
 function getGuildDiscoveryReasonCopy(reason: string | undefined) {

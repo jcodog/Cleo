@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack --port 3001",
+    "dev": "next dev --turbopack --experimental-https --port 3001",
     "build": "next build",
     "start": "next start",
     "lint": "bunx --no-install oxlint -c ../../.oxlintrc.json . --deny-warnings",
@@ -14,12 +14,12 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.10.10",
-    "@tabler/icons-react": "^3.53.0",
+    "@clerk/nextjs": "^7.15.2",
+    "@tabler/icons-react": "^3.59.0",
     "@workspace/env": "workspace:*",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",
-    "next": "16.4.6",
+    "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

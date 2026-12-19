@@ -33,7 +33,7 @@ export function WorkspaceSkeleton({
   title,
 }: { name?: string; iconUrl?: string; title?: string } = {}): JSX.Element {
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
+    <div className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8">
       <div className="flex items-center gap-3 border-b pb-5">
         {name ? (
           <GuildIcon name={name} iconUrl={iconUrl} />
@@ -42,7 +42,7 @@ export function WorkspaceSkeleton({
         )}
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {name || title ? (
-            <h1 className="font-heading text-2xl font-medium">
+            <h1 className="font-heading text-3xl font-semibold">
               {name ?? title}
             </h1>
           ) : null}
@@ -159,18 +159,18 @@ export function BotStatusBadge({
   overview: GuildOverview
 }): JSX.Element {
   if (isBotLeft) {
-    return <Badge variant="destructive">Bot Left</Badge>
+    return <Badge variant="destructive">Bot absent</Badge>
   }
 
   if (overview.botJoinedAt !== undefined) {
-    return <Badge variant="secondary">Gateway Synced</Badge>
+    return <Badge variant="secondary">Bot synced</Badge>
   }
 
   if (overview.botInstallationVerifiedAt !== undefined) {
-    return <Badge variant="secondary">REST Verified</Badge>
+    return <Badge variant="secondary">Installation verified</Badge>
   }
 
-  return <Badge variant="outline">Verification Needed</Badge>
+  return <Badge variant="outline">Verification needed</Badge>
 }
 
 export function SaveStatus({
@@ -182,10 +182,10 @@ export function SaveStatus({
 }): JSX.Element | null {
   if (state === "success") {
     return (
-      <Alert>
+      <Alert role="status">
         <IconCircleCheck aria-hidden />
         <AlertTitle>Saved</AlertTitle>
-        <AlertDescription>Configuration changes were saved.</AlertDescription>
+        <AlertDescription>Your changes were saved.</AlertDescription>
       </Alert>
     )
   }
@@ -194,7 +194,7 @@ export function SaveStatus({
     return (
       <Alert variant="destructive">
         <IconAlertTriangle aria-hidden />
-        <AlertTitle>Save Failed</AlertTitle>
+        <AlertTitle>Save failed</AlertTitle>
         <AlertDescription>
           {errorMessage ?? "Try again or refresh this workspace."}
         </AlertDescription>
@@ -281,7 +281,7 @@ export function BotStatusFields({
         value={formatDateTime(overview.botInstallationVerifiedAt)}
       />
       <OverviewField
-        label="Bot Left"
+        label="Bot absent"
         value={formatDateTime(overview.botLeftAt)}
       />
     </>

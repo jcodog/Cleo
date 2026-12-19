@@ -18,7 +18,7 @@ export const guildSnapshotSchema = z.object({
 export const guildLeftSnapshotSchema = z.object({
   discordGuildId: discordSnowflakeSchema,
   name: z.string().trim().min(1).max(100).optional(),
-  leftAt: z.int().nonnegative().optional(),
+  leftAt: z.int().nonnegative(),
 })
 
 export type GuildSnapshot = z.infer<typeof guildSnapshotSchema>

@@ -2565,6 +2565,7 @@ export type DataModel = {
       botInstallationVerifiedAt?: number;
       botJoinedAt?: number;
       botLeftAt?: number;
+      cleanedUpForLeftAt?: number;
       createdAt: number;
       description?: string;
       discordGuildId: string;
@@ -2575,6 +2576,7 @@ export type DataModel = {
       memberCount?: number;
       name: string;
       ownerDiscordId?: string;
+      pendingCleanupAt?: number;
       presenceCount?: number;
       readyShardCount?: number;
       readyShardId?: number;
@@ -2590,6 +2592,7 @@ export type DataModel = {
       | "botInstallationVerifiedAt"
       | "botJoinedAt"
       | "botLeftAt"
+      | "cleanedUpForLeftAt"
       | "createdAt"
       | "description"
       | "discordGuildId"
@@ -2600,6 +2603,7 @@ export type DataModel = {
       | "memberCount"
       | "name"
       | "ownerDiscordId"
+      | "pendingCleanupAt"
       | "presenceCount"
       | "readyShardCount"
       | "readyShardId"
@@ -2621,6 +2625,7 @@ export type DataModel = {
         "_creationTime",
       ];
       by_discord_guild_id: ["discordGuildId", "_creationTime"];
+      by_pending_cleanup: ["pendingCleanupAt", "_creationTime"];
       by_ready_shard_key: ["readyShardKey", "_creationTime"];
     };
     searchIndexes: {};
@@ -3091,12 +3096,20 @@ export type DataModel = {
     document: {
       authorization: string;
       checkedAt: number;
+      lastVerifiedAt?: number;
       userId: Id<"users">;
+      verifiedAccountId?: Id<"linkedAccounts">;
       _id: Id<"twitchChatConnections">;
       _creationTime: number;
     };
     fieldPaths:
-      "_creationTime" | "_id" | "authorization" | "checkedAt" | "userId";
+      | "_creationTime"
+      | "_id"
+      | "authorization"
+      | "checkedAt"
+      | "lastVerifiedAt"
+      | "userId"
+      | "verifiedAccountId";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];

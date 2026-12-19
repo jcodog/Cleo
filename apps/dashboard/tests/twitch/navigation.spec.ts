@@ -1,4 +1,92 @@
+import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
+import { readFile } from "node:fs/promises"
+import { fileURLToPath } from "node:url"
 import { test, expect } from "@playwright/test"
+
+test("slow sign-in and reload never paint a denial before verified access", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const sample = () => {
+      if (
+        document.body &&
+        /Access not available|Verification unavailable|Verification expired|couldn’t verify Discord|Connect Discord in your account/.test(
+          document.body.innerText
+        )
+      )
+        document.body.dataset.denial = "true"
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&workspacePending"
+  )
+  for (const reload of [false, true]) {
+    if (reload) await page.reload()
+    await expect(
+      page.getByRole("region", { name: "Server overview" })
+    ).toBeVisible()
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("resolve-workspace-auth"))
+    )
+    for (const status of ["unavailable", "expired", "pending", "ready"]) {
+      await page.evaluate(async (status) => {
+        window.dispatchEvent(
+          new CustomEvent("directory-fixture", {
+            detail: {
+              status,
+              overview: status === "ready" ? "ready" : "forbidden",
+            },
+          })
+        )
+        await new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        )
+      }, status)
+    }
+    await expect(
+      page.getByRole("heading", { name: "Cleo community", level: 1 })
+    ).toBeVisible()
+    await expect(page.locator("body")).not.toHaveAttribute(
+      "data-denial",
+      "true"
+    )
+  }
+})
+
+test("elapsed membership expiry removes protected settings without a directory change", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=ready&olderEvidence"
+  )
+  const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
+  await expect(server).toBeVisible()
+  await page.clock.fastForward(241000)
+  await expect(server).toHaveCount(0)
+  await expect(
+    page.getByText("Verification expired", { exact: true })
+  ).toBeVisible()
+})
+
+test("a ready overview without directory proof settles without protected access", async ({
+  page,
+}) => {
+  for (const state of ["emptyDirectory", "unverifiedGuild"]) {
+    await page.goto(
+      `/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=ready&${state}`
+    )
+    await expect(
+      page.getByText("Verification unavailable", { exact: true })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("heading", { name: "Cleo community", level: 1 })
+    ).toHaveCount(0)
+  }
+})
 
 test("permission gaps stay on the workspace and confirmed loss redirects with a toast", async ({
   page,
@@ -51,21 +139,43 @@ test("permission gaps stay on the workspace and confirmed loss redirects with a 
   })
 })
 
-test("a preloaded forbidden workspace stays loading until authentication resolves", async ({
+test("partial directory loss redirects a previously verified manager but preserves the draft", async ({
   page,
 }) => {
-  const overviewRequest = page.waitForRequest(
-    (request) =>
-      request.method() === "POST" &&
-      request.url().endsWith("/api/query") &&
-      request.postDataJSON()?.path ===
-        "queries/dashboard/discord/guilds/overview:get"
+  await page.goto(
+    "/dashboard/333333333333333333/moderation?community&navigation&workspaceGate&overview=ready"
   )
+  const destination = page.getByRole("combobox", {
+    name: /Moderation log destination/,
+  })
+  await destination.click()
+  await page.getByRole("option", { name: /mod-log/ }).click()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          status: "ready",
+          removed: true,
+          partial: true,
+          overview: "forbidden",
+        },
+      })
+    )
+  )
+  await expect(page).toHaveURL(/\/dashboard\/servers/)
+  await expect(destination).toHaveCount(0)
+  expect(
+    await page.evaluate(
+      () => !dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    )
+  ).toBe(true)
+})
+
+test("a forbidden workspace stays loading until authentication resolves", async ({
+  page,
+}) => {
   await page.goto(
     "/dashboard/444444444444444444/settings?community&navigation&workspaceGate&workspacePending"
-  )
-  expect((await overviewRequest).postData()).toContain(
-    '"discordGuildId":"444444444444444444"'
   )
   await expect(
     page.getByRole("heading", { name: "Cleo status", exact: true })
@@ -411,11 +521,421 @@ test("already-consented Linked Roles does not start OAuth again", async ({
   ).toHaveLength(0)
 })
 
-test("the server selector opens the directory from a guild", async ({
+for (const width of [390, 1440]) {
+  test(`the server selector opens the directory from a guild at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto("/dashboard/333333333333333333?community&navigation")
+    if (width < 768)
+      await page.getByRole("button", { name: "Toggle Sidebar" }).click()
+    const selector = page.getByRole("button", { name: "Select Discord guild" })
+    const box = await selector.boundingBox()
+    if (!box) throw new Error("Missing guild selector")
+    await selector.click({ position: { x: box.width - 2, y: box.height / 2 } })
+    await page.getByRole("menuitem", { name: "View all servers" }).click()
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page).toHaveURL(/\/dashboard\/servers$/)
+  })
+}
+
+test("legacy audit arguments show five changes on overview and all 50 in logs", async ({
   page,
 }) => {
-  await page.goto("/dashboard/333333333333333333?community&navigation")
-  await page.getByRole("button", { name: "Select Discord guild" }).click()
-  await page.getByRole("menuitem", { name: "View all servers" }).click()
+  const server = "/dashboard/333333333333333333"
+  const query = "?community&navigation&workspaceGate&overview=ready&legacyAudit"
+  await page.goto(server + query)
+  const changes = page.getByText(/^Change \d+$/)
+  await expect(changes).toHaveText([
+    "Change 50",
+    "Change 49",
+    "Change 48",
+    "Change 47",
+    "Change 46",
+  ])
+  await page.goto(server + "/logs" + query)
+  await expect(changes).toHaveCount(50)
+})
+
+test("server tools keep rollout, audit access and bot departure distinct", async ({
+  page,
+}) => {
+  const server = "/dashboard/333333333333333333"
+  const query = "?community&navigation&workspaceGate&overview="
+  await page.goto(server + query + "ready&auditDenied")
+  await expect(
+    page.getByText("Dashboard changes are unavailable.")
+  ).toBeVisible()
+  await expect(page.getByText("Locked", { exact: true })).toBeVisible()
+  await page.goto(server + "/moderation" + query + "ready")
+  await expect(
+    page.getByRole("switch", { name: "Moderation", exact: true })
+  ).toBeDisabled()
+  await expect(
+    page.getByRole("button", { name: "Save moderation" })
+  ).toBeEnabled()
+  await page.getByRole("link", { name: "Server logs" }).click()
+  await expect(
+    page.getByRole("button", { name: "Sync audit log" })
+  ).toBeEnabled()
+  await page.goto(server + "/logs" + query + "botLeft")
+  await expect(
+    page.getByRole("button", { name: "Sync audit log" })
+  ).toBeDisabled()
+  await expect(
+    page.getByRole("button", { name: "Save logging" })
+  ).toBeDisabled()
+})
+
+test("creator entry opens timers without a server choice and explains the edited rule", async ({
+  page,
+}) => {
+  await page.goto("/twitch?community&navigation&refreshing")
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Twitch overview" })
+  ).toHaveCount(1)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: false } })
+    )
+  )
+  await expect(
+    page.getByRole("heading", { name: "Example broadcaster" })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: "Staff", exact: true })
+  ).toHaveCount(0)
+  await page.getByRole("link", { name: /Configure chatbot timers/ }).click()
+  await expect(page).toHaveURL(/\/twitch\/timers$/)
+  await page.getByRole("button", { name: /Community links/ }).click()
+  await page.getByLabel("Interval in minutes").fill("25")
+  await page.getByLabel("Minimum chat messages").fill("1")
+  await expect(
+    page.getByText("While live, wait at least 25 minutes and 1 chat message.")
+  ).toBeVisible()
+})
+
+test("mobile menu restores focus and the directory searches Discord IDs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto("/dashboard/servers?community&navigation")
+  await page.keyboard.press("Tab")
+  await expect(
+    page.getByRole("link", { name: "Skip to content" })
+  ).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page.locator("#dashboard-page")).toBeFocused()
+  const trigger = page.getByRole("button", { name: "Toggle Sidebar" })
+  await trigger.focus()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(trigger).toBeFocused()
+  const search = page.getByRole("searchbox", { name: "Find a server" })
+  await search.fill("444444444444444444")
+  await expect(page.getByRole("link", { name: /Second server/ })).toBeVisible()
+  await expect(page.getByRole("link", { name: /Cleo community/ })).toHaveCount(
+    0
+  )
+  await search.fill("missing")
+  await expect(page.getByText("No matching servers")).toBeVisible()
+  await trigger.click()
+  const menu = page.getByRole("dialog")
+  await expect(
+    menu.getByRole("link", { name: "Servers", exact: true })
+  ).toHaveAttribute("aria-current", "page")
+  await expect(
+    menu.getByRole("link", { name: /^(Account|Billing|Staff)$/ })
+  ).toHaveCount(0)
+  await menu.getByRole("link", { name: "Servers", exact: true }).click()
+  await expect(menu).toBeHidden()
   await expect(page).toHaveURL(/\/dashboard\/servers$/)
 })
+
+test("moderation keeps unsaved destinations across routes and clears the unload warning on save", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"))
+  const path = "/dashboard/333333333333333333/moderation"
+  await page.goto(path + "?community&navigation&workspaceGate&overview=ready")
+  const warns = () =>
+    page.evaluate(
+      () =>
+        !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+    )
+  const destination = page.getByRole("combobox", {
+    name: /Moderation log destination/,
+  })
+  await destination.click()
+  const option = page.getByRole("option", { name: /mod-log/ })
+  await expect(option).toBeVisible()
+  const primary = (el: Element) =>
+    getComputedStyle(el).getPropertyValue("--primary")
+  expect(await destination.evaluate(primary)).toBe(
+    await destination.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue("--cleo-cyan")
+    )
+  )
+  expect(await option.evaluate(primary)).toBe(
+    await destination.evaluate(primary)
+  )
+  await option.click()
+  const warning = page.getByText(/Unsaved destination/)
+  await expect(warning).toBeVisible()
+  expect(await warns()).toBe(true)
+  await page.getByRole("link", { name: "Server logs" }).click()
+  await expect(
+    page.getByText("Sync to import entries from Discord’s audit log.")
+  ).toBeVisible()
+  await page.goBack()
+  await expect(destination).toContainText("mod-log")
+  await expect(warning).toBeVisible()
+  await page.getByRole("button", { name: "Save moderation" }).click()
+  await expect(warning).toBeHidden()
+  await expect(destination).toBeEnabled()
+  await expect(destination).toContainText("mod-log")
+  expect(await warns()).toBe(false)
+  await page.getByRole("link", { name: "Server logs" }).click()
+  const logging = page.getByRole("switch", { name: "Discord logging" })
+  await logging.click()
+  await page.getByRole("button", { name: "Save logging" }).click()
+  await expect(logging).toBeEnabled()
+  await page.goBack()
+  await expect(destination).toContainText("mod-log")
+  await page.goForward()
+  await expect(logging).toBeChecked()
+  await page.goBack()
+  await expect(destination).toBeVisible()
+  await page.reload()
+  await destination.click()
+  await option.click()
+  await expect(warning).toBeVisible()
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", removed: true, overview: "forbidden" },
+      })
+    )
+  )
+  await expect(page).toHaveURL(/\/dashboard\/servers$/)
+  await expect(
+    page.getByText("You no longer have access to this server.", { exact: true })
+  ).toBeVisible()
+  expect(await warns()).toBe(false)
+})
+
+test("landing skip link focuses main and platform links open the intended tasks", async ({
+  page,
+}) => {
+  const landing = new URL("../../../landing/", import.meta.url)
+  const artifact = new URL(".next/server/app/index.html", landing)
+  if (!existsSync(artifact)) {
+    test.slow()
+    execFileSync("bun", ["run", "build"], { cwd: landing, stdio: "inherit" })
+  }
+  const html = await readFile(artifact, "utf8")
+  await page.route("**/*", (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname.startsWith("/_next/static/"))
+      return route.fulfill({
+        path: fileURLToPath(
+          new URL(".next/" + pathname.slice("/_next/".length), landing)
+        ),
+      })
+    return route.fulfill({
+      contentType: "text/html",
+      body:
+        route.request().isNavigationRequest() &&
+        route.request().url().endsWith("/landing")
+          ? html
+          : "",
+    })
+  })
+  await page.goto("/landing")
+  await page.keyboard.press("Tab")
+  await expect(
+    page.getByRole("link", { name: "Skip to content" })
+  ).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("main")).toBeFocused()
+  const root = page.locator("html")
+  const previous = await root.getAttribute("class")
+  await page.getByRole("button", { name: "Toggle color theme" }).click()
+  await expect(root).not.toHaveAttribute("class", previous ?? "")
+  const nav = page.getByRole("banner").getByRole("navigation")
+  await nav.getByRole("link", { name: "Discord", exact: true }).click()
+  await expect(page).toHaveURL(/#product$/)
+  await nav.getByRole("link", { name: "Twitch", exact: true }).click()
+  await expect(page).toHaveURL(/#twitch$/)
+  await expect(page.getByRole("contentinfo")).toBeVisible()
+})
+
+test("failed sync stops the pending directory skeleton without claiming the server list is empty", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/servers?community&navigation&emptyDirectory&pendingDirectory&syncAccountsUnavailable"
+  )
+  await expect(
+    page.getByRole("button", { name: "Retry verification" })
+  ).toBeVisible()
+  await expect(page.locator('main [data-slot="skeleton"]')).toHaveCount(0)
+  await expect(page.getByText("Checking Discord access…")).toHaveCount(0)
+  await expect(page.getByText("No servers yet")).toHaveCount(0)
+})
+
+test("directory keeps only available rows during verification and identity gaps", async ({
+  page,
+}) => {
+  await page.goto("/dashboard/servers?community&navigation")
+  const row = page.getByRole("link", { name: /Cleo community/ })
+  await expect(row).toBeVisible()
+  for (const empty of [true, false]) {
+    for (const [status, message] of [
+      ["pending", "Checking Discord access"],
+      ["unavailable", "Refresh the page to verify Discord access"],
+      ["missingDiscord", "Connect Discord in your account"],
+    ] as const) {
+      await page.evaluate(
+        (detail) =>
+          dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+        { status, empty }
+      )
+      if (empty && status === "pending")
+        await expect(
+          page.locator('main [data-slot="skeleton"]').first()
+        ).toBeVisible()
+      await expect(page.getByText(message)).toBeVisible()
+      await expect(row).toHaveCount(empty ? 0 : 1)
+      await expect(page.getByRole("searchbox")).toHaveCount(empty ? 0 : 1)
+      await expect(page.getByText("No servers yet")).toHaveCount(0)
+    }
+  }
+})
+
+test("confirmed bot departure discards the active moderation draft and blocks saving", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/moderation?community&navigation&workspaceGate&overview=ready"
+  )
+  const destination = page.getByRole("combobox", {
+    name: /Moderation log destination/,
+  })
+  await destination.click()
+  await page.getByRole("option", { name: /mod-log/ }).click()
+  await expect(page.getByText(/Unsaved destination/)).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", removed: true, overview: "botLeft" },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Save moderation" })
+  ).toBeDisabled()
+  // A legacy backend may infer departure from READY omission alone.
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready" },
+      })
+    )
+  )
+  await expect(page.getByText(/Unsaved destination/)).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          status: "ready",
+          removed: true,
+          overview: "botLeft",
+          gatewayConfirmed: true,
+        },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Save moderation" })
+  ).toBeDisabled()
+  await expect(page.getByText(/Unsaved destination/)).toHaveCount(0)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready" },
+      })
+    )
+  )
+  await expect(destination).toContainText("Select a channel")
+})
+
+for (const away of [true, false]) {
+  test(`moderation clears revoked drafts ${away ? "while on Twitch" : "on a forbidden revisit"}`, async ({
+    page,
+  }) => {
+    await page.goto(
+      "/dashboard/333333333333333333/moderation?community&navigation&workspaceGate&overview=ready"
+    )
+    const destination = page.getByRole("combobox", {
+      name: /Moderation log destination/,
+    })
+    await destination.click()
+    await page.getByRole("option", { name: /mod-log/ }).click()
+    await page.getByRole("button", { name: "Twitch", exact: true }).click()
+    await expect(page).toHaveURL(/\/twitch$/)
+    const warns = () =>
+      page.evaluate(
+        () => !dispatchEvent(new Event("beforeunload", { cancelable: true }))
+      )
+    const update = (status: string, removed = true) =>
+      page.evaluate(
+        (detail) =>
+          dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+        { status, removed, overview: removed ? "forbidden" : "ready" }
+      )
+    for (const status of ["pending", "expired", "unavailable"]) {
+      await update(status)
+      expect(await warns()).toBe(true)
+    }
+    for (const evidence of [{ partial: true }, { expired: true }]) {
+      await page.evaluate(
+        (detail) =>
+          dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+        { status: "ready", removed: true, ...evidence }
+      )
+      expect(await warns()).toBe(true)
+    }
+    await update("unavailable")
+    if (!away) {
+      await page.goBack()
+      await expect(
+        page.getByText("Verification unavailable", { exact: true })
+      ).toBeVisible()
+      expect(await warns()).toBe(true)
+      for (const evidence of [{ partial: true }, { expired: true }]) {
+        await page.evaluate(
+          (detail) =>
+            dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+          { status: "ready", removed: true, overview: "forbidden", ...evidence }
+        )
+        await expect(
+          page.getByText("Access not available", { exact: true })
+        ).toBeVisible()
+        await expect(destination).toHaveCount(0)
+        expect(await warns()).toBe(true)
+      }
+    }
+    await update("ready")
+    await expect.poll(warns).toBe(false)
+    if (!away)
+      await expect(
+        page.getByText("Access not available", { exact: true })
+      ).toBeVisible()
+    await update("ready", false)
+    if (away) await page.goBack()
+    await expect(destination).toContainText("Select a channel")
+    await expect(page.getByText(/Unsaved destination/)).toHaveCount(0)
+  })
+}

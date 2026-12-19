@@ -1,5 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
+import type { JSX } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -9,6 +10,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
+        premium: "btn-premium text-[#101932] motion-reduce:transition-none",
+        "premium-outline":
+          "btn-premium btn-premium-outline text-foreground motion-reduce:transition-none",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
@@ -45,7 +49,7 @@ function Button({
   variant = "default",
   size = "default",
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>): JSX.Element {
   return (
     <ButtonPrimitive
       data-slot="button"

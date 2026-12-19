@@ -40,10 +40,7 @@ const readyGuild = {
 test("READY patch updates changed present guild metadata", () => {
   assert.deepEqual(
     getReadyGuildPatch(
-      {
-        ...existingGuild,
-        botLeftAt: 2_100,
-      },
+      existingGuild,
       {
         ...readyGuild,
         name: "Cleo Support",
@@ -54,7 +51,6 @@ test("READY patch updates changed present guild metadata", () => {
     {
       name: "Cleo Support",
       memberCount: 12,
-      botLeftAt: undefined,
       lastSyncedAt: 2_200,
       updatedAt: 3_000,
     }
@@ -71,7 +67,7 @@ test("READY patch skips unchanged repeated snapshots", () => {
   )
 })
 
-test("READY patch does not resurrect a later guild leave", () => {
+test("READY patch cannot resurrect a departed guild even with a newer snapshot", () => {
   assert.equal(
     getReadyGuildPatch(
       {
@@ -80,7 +76,7 @@ test("READY patch does not resurrect a later guild leave", () => {
         lastSyncedAt: 2_500,
       },
       readyGuild,
-      { lastSyncedAt: 2_500, now: 3_000 }
+      { lastSyncedAt: 2_600, now: 3_000 }
     ),
     "stale"
   )
@@ -137,7 +133,6 @@ test("READY patch type remains aligned with the guild document", () => {
     updatedAt: 3_000,
   } satisfies Partial<Doc<"guilds">>)
 })
-
 
 test("READY patch initializes staff metrics tracking for legacy active guilds", () => {
   const { staffMetricsTracked: _tracked, ...legacyGuild } = existingGuild

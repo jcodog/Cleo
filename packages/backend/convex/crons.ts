@@ -3,6 +3,12 @@ import { internal } from "./_generated/api"
 
 const crons = cronJobs()
 crons.interval(
+  "Departed Discord guild configuration retention",
+  { hours: 12 },
+  internal.mutations.bot.discord.guilds.markBotLeft.sweep,
+  {}
+)
+crons.interval(
   "Guild Premium Stripe reconciliation",
   { minutes: 5 },
   internal.premiumActions.reconcileKnown,

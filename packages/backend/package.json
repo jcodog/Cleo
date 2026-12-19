@@ -17,16 +17,16 @@
     "@workspace/env": "workspace:*",
     "@workspace/logger": "workspace:*",
     "@workspace/shared": "workspace:*",
-    "convex": "^1.51.0",
+    "convex": "^1.52.0",
     "discord.js": "^14.28.1",
-    "jose": "6.2.18",
-    "svix": "^2.11.1",
+    "jose": "6.3.1",
+    "svix": "^2.11.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@workspace/typescript-config": "workspace:*",
-    "convex-test": "^0.0.75",
+    "convex-test": "^0.0.76",
     "typescript": "catalog:"
   },
   "exports": {
