@@ -1,0 +1,31 @@
+apps/landing/src/features/landing/ChapterScroll.test.ts
+  s_48ed4133045460::t_dbb00abc644b96 58
+apps/landing/src/features/landing/ChapterScroll.tsx
+  s_48ed4133045460::t_dbb00abc644b96 11
+  s_48ed4133045460::t_4092562590f82f 74-77,174
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_48ed4133045460::t_dbb00abc644b96 771
+apps/landing/src/app/landing.css
+  s_48ed4133045460::t_dbb00abc644b96 71-72,340-341,343,440-444
+  s_48ed4133045460::t_4092562590f82f 451,454,463
+  s_48ed4133045460::t_5f1cee4b8e2b21 3-4,342,418,455,480,486
+  s_48ed4133045460::t_93b54769dab341 445
+apps/landing/src/features/landing/LandingPage.tsx
+  s_48ed4133045460::t_dbb00abc644b96 144-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47bf539a8dd29d518f688746a9a2ad2e8d399e15",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
