@@ -26,6 +26,9 @@ export function ChapterScroll() {
       if (thumbPointer !== null) return
       if (frame && "deltaY" in event && direction * event.deltaY < 0) {
         disarm()
+        // Wait for the reverse tick to move the viewport before choosing a target.
+        armed = true
+        return
       }
       if (frame) return
       armed = true
@@ -60,15 +63,22 @@ export function ChapterScroll() {
       frame = requestAnimationFrame(step)
     }
 
-    const update = (released = false) => {
-      const available = window.innerHeight + 1
-      const fits = desktop.matches && twitch.offsetHeight <= available
-      const active = twitch.getBoundingClientRect().top <= 0.5
+    const updatePill = (focused: EventTarget | null) => {
+      const fits =
+        desktop.matches && twitch.offsetHeight <= window.innerHeight + 1
+      const active =
+        twitch.getBoundingClientRect().top <= 0.5 ||
+        (focused instanceof Node && footer.contains(focused))
       const state = !fits ? "flow" : active ? "open" : "closed"
       if (footer.dataset.pill !== state) {
         footer.inert = state === "closed"
         footer.dataset.pill = state
       }
+    }
+
+    const update = (released = false) => {
+      updatePill(document.activeElement)
+      const available = window.innerHeight + 1
       window.clearTimeout(returnTimer)
       if (!desktop.matches || reduced.matches) return
       const offset = (panel: HTMLElement) => panel.getBoundingClientRect().top
@@ -127,6 +137,11 @@ export function ChapterScroll() {
 
     const controller = new AbortController()
     const options = { signal: controller.signal, passive: true }
+    footer.addEventListener(
+      "focusout",
+      (event) => updatePill(event.relatedTarget),
+      options
+    )
     window.addEventListener("wheel", arm, options)
     window.addEventListener("touchmove", arm, options)
     window.addEventListener("keydown", disarm, options)

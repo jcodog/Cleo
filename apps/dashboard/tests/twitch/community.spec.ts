@@ -133,6 +133,36 @@ test("server discovery stays pending then recovers installed and installable ser
   ).toHaveLength(3)
 })
 
+test("early recheck keeps watching the original Discord install", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=notInstalled&installSession"
+  )
+  await page.getByRole("button", { name: "Install", exact: true }).click()
+  await page.getByRole("button", { name: "Recheck" }).click()
+  await expect(page.getByText("Waiting for Discord approval")).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", installJoined: true },
+      })
+    )
+  )
+  await expect(page).toHaveURL(/\/dashboard\/444444444444444444$/)
+})
+
+test("sessionless sync leaves other servers installable", async ({ page }) => {
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=pendingBotSync&secondInstall"
+  )
+  const install = page.getByRole("button", { name: "Install", exact: true })
+  await install.first().click()
+  await page.getByRole("button", { name: "Recheck" }).click()
+  await expect(page.getByText("Finishing", { exact: true })).toBeVisible()
+  await expect(install).toBeEnabled()
+})
+
 for (const outcome of [
   "installed",
   "notInstalled",

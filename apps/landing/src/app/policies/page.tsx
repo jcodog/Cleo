@@ -1,10 +1,14 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { ThemeToggle } from "@/components/ThemeToggle"
+import { socialMetadata } from "@/lib/siteMetadata"
+
+const description = "Cleo account access, privacy requests and browser storage."
 
 export const metadata: Metadata = {
   title: "Policies",
-  description: "Cleo account access, privacy requests and browser storage.",
+  description,
+  ...socialMetadata("Policies | Cleo", description, "/policies"),
   alternates: { canonical: "/policies" },
 }
 

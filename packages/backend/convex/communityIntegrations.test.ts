@@ -72,6 +72,8 @@ function catalogueFixture(url: string) {
   return undefined
 }
 const modules = {
+  "./queries/dashboard/discord/guilds/overview.ts": () =>
+    import("./queries/dashboard/discord/guilds/overview"),
   "./actions/dashboard/discord/install/createServerInstall.ts": () =>
     import("./actions/dashboard/discord/install/createServerInstall"),
   "./actions/dashboard/discord/install/completeServerInstall.ts": () =>
@@ -382,6 +384,45 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
   )
 })
 
+test("a newer leave fences a delayed join and gets its full retention window", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await savedServer()
+  const overview = api.queries.dashboard.discord.guilds.overview.get
+  await f.t.run((ctx) => ctx.db.patch(f.guildId, { botLeftAt: now }))
+  const legacy = await f.alice.query(overview, { discordGuildId })
+  assert.ok(legacy.status === "botLeft" && !legacy.gatewayConfirmed)
+  const first = ++now
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: first,
+  })
+  now += 1000
+  const latest = now
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: latest,
+  })
+  await f.t.action(api.actions.bot.discord.gateway.guildJoined.sync, {
+    secret: "fixture-bot-secret",
+    guild: { discordGuildId, name: "Delayed join" },
+    syncedAt: first + 1,
+  })
+  const departed = await f.alice.query(overview, { discordGuildId })
+  assert.ok(departed.status === "botLeft" && departed.gatewayConfirmed)
+  const guild = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(guild?.botLeftAt, latest)
+  assert.equal(guild?.pendingCleanupAt, latest + day)
+  now = first + day
+  await f.t.mutation(gateway.markBotLeft.finish, {
+    guildId: f.guildId,
+    discordGuildId,
+    leftAt: first,
+    pendingCleanupAt: now,
+  })
+  await f.check(true)
+})
+
 test("guild departure blocks edits immediately and purges only saved settings after 24 hours", async (t) => {
   let now = Date.now()
   t.mock.method(Date, "now", () => now)
@@ -416,7 +457,8 @@ test("guild departure blocks edits immediately and purges only saved settings af
     /Community unavailable/
   )
   now += day - 1
-  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: now })
+  // A redelivery carries the original Gateway timestamp.
+  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 0)
   await f.t.mutation(gateway.markBotLeft.finish, {
@@ -432,6 +474,17 @@ test("guild departure blocks edits immediately and purges only saved settings af
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 1)
   await f.check(false)
+  await f.t.run(async (ctx) => {
+    const shared = await ctx.db.query("twitchEventSubscriptions").unique()
+    const jobs = await ctx.db.system.query("_scheduled_functions").collect()
+    assert.ok(
+      jobs.some(
+        (job) =>
+          job.name.endsWith("twitchEventSubActions:reconcile") &&
+          job.args[0].subscription === shared?._id
+      )
+    )
+  })
 })
 
 test("guild departure arriving before the first join fences its delayed delivery", async () => {

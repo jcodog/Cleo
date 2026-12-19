@@ -8,7 +8,10 @@ export function siteOrigin(): string {
     vercelUrl: landingEnv.VERCEL_URL,
     vercelEnv: landingEnv.VERCEL_ENV,
     variableName: "NEXT_PUBLIC_SITE_URL",
-    localOrigin: "https://localhost:3001",
+    localOrigin:
+      landingEnv.NODE_ENV === "development"
+        ? "https://localhost:3001"
+        : "http://localhost:3001",
   })
 }
 
@@ -24,6 +27,36 @@ export function appOrigin(): string {
         ? "https://localhost:3000"
         : "http://localhost:3000",
   })
+}
+
+export function socialMetadata(
+  title: string,
+  description: string,
+  url: string
+): Metadata {
+  return {
+    openGraph: {
+      type: "website",
+      siteName: "Cleo",
+      title,
+      description,
+      url,
+      images: [
+        {
+          url: "/android-chrome-512x512.png",
+          width: 512,
+          height: 512,
+          alt: "Cleo, the community assistant",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+      images: ["/android-chrome-512x512.png"],
+    },
+  }
 }
 
 export function siteMetadata(): Metadata {
@@ -53,27 +86,7 @@ export function siteMetadata(): Metadata {
         { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
       ],
     },
-    openGraph: {
-      type: "website",
-      siteName: "Cleo",
-      title,
-      description,
-      url: "/",
-      images: [
-        {
-          url: "/android-chrome-512x512.png",
-          width: 512,
-          height: 512,
-          alt: "Cleo, the community assistant",
-        },
-      ],
-    },
-    twitter: {
-      card: "summary",
-      title,
-      description,
-      images: ["/android-chrome-512x512.png"],
-    },
+    ...socialMetadata(title, description, "/"),
     robots: {
       index: landingEnv.VERCEL_ENV !== "preview",
       follow: landingEnv.VERCEL_ENV !== "preview",

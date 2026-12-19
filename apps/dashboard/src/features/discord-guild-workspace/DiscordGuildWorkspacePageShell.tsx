@@ -106,6 +106,8 @@ export function DiscordGuildWorkspacePageShell({
       : null
   const hasVerifiedAccess =
     shownOverview?.status === "ready" || shownOverview?.status === "botLeft"
+  const confirmedDeparture =
+    shownOverview?.status === "botLeft" && shownOverview.gatewayConfirmed
   const verifiedAccess = useRef<string | null>(null)
   useEffect(() => {
     if (verifiedAccess.current !== accessKey) verifiedAccess.current = null
@@ -117,7 +119,7 @@ export function DiscordGuildWorkspacePageShell({
           ? drafts
           : { ...drafts, [discordGuildId]: undefined }
       )
-    if (shownOverview?.status === "botLeft") clearDraft()
+    if (confirmedDeparture) clearDraft()
 
     if (
       hasVerifiedAccess ||
@@ -144,6 +146,7 @@ export function DiscordGuildWorkspacePageShell({
     completeDirectory,
     currentDirectory?.status,
     displayGuild?.verified,
+    confirmedDeparture,
     hasVerifiedAccess,
     isAuthenticated,
     shownOverview?.status,

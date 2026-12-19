@@ -256,6 +256,14 @@ function DiscordAddServerState() {
           router.push(result.targetPath)
           return
         }
+        if (installSessionId && result.status === "notInstalled") {
+          setNotice({
+            tone: "default",
+            title: "Waiting for Discord approval",
+            description: "Finish authorising Cleo in Discord to continue.",
+          })
+          return
+        }
         if (
           result.status !== "botVerificationUnavailable" &&
           result.status !== "userGuildDiscoveryUnavailable"
@@ -336,7 +344,11 @@ function DiscordAddServerState() {
               guild.state === "pending" &&
               guild.installSessionExpiresAt !== undefined &&
               guild.installSessionExpiresAt <= now
-                ? { ...guild, state: "installable" as const }
+                ? {
+                    ...guild,
+                    state: "installable" as const,
+                    installSessionExpiresAt: undefined,
+                  }
                 : guild
             ),
           }

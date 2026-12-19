@@ -557,6 +557,7 @@ export const dashboardDiscordGuildOverviewResult = v.union(
   }),
   v.object({
     status: v.literal("botLeft"),
+    gatewayConfirmed: v.boolean(),
     overview: dashboardDiscordGuildOverviewViewModel,
   }),
   v.object({

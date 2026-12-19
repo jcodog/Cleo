@@ -50,11 +50,14 @@ export const mark = internalMutation({
       return null
     }
 
-    // READY metadata may be newer than a delayed leave. Only a join supersedes it.
+    // Redelivery keeps its timestamp. A newer leave may have overtaken a rejoin.
     if (
-      guild.botLeftAt !== undefined ||
       leftAt <=
-        Math.max(guild.botJoinedAt ?? 0, guild.botInstallationVerifiedAt ?? 0)
+      Math.max(
+        guild.botLeftAt ?? 0,
+        guild.botJoinedAt ?? 0,
+        guild.botInstallationVerifiedAt ?? 0
+      )
     )
       return null
 
@@ -175,13 +178,22 @@ export const finish = internalMutation({
       .withIndex("by_guild", (q) => q.eq("guildId", guildId))
       .unique()
     if (preference) await ctx.db.delete(preference._id)
-    await setEventConsumer(ctx, {
+    const subscriptions = await setEventConsumer(ctx, {
       consumer: `guild:${guildId}`,
       key: "streamOnline",
       enabled: false,
       callback: "",
       botId: "",
     })
+    for (const subscription of subscriptions) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.twitchEventSubActions.reconcile,
+        {
+          subscription,
+        }
+      )
+    }
     return null
   },
 })

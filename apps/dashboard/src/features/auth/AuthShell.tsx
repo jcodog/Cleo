@@ -13,7 +13,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
     vercelEnv: dashboardEnv.VERCEL_ENV,
     allowVercelUrl: false,
     variableName: "NEXT_PUBLIC_SITE_URL",
-    localOrigin: "http://localhost:3001",
+    localOrigin: "https://localhost:3001",
   })
   return (
     <main className="dark relative grid min-h-svh overflow-hidden bg-[#07090c] text-foreground lg:grid-cols-[1.04fr_0.96fr]">

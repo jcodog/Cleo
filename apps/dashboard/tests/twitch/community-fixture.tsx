@@ -85,9 +85,13 @@ if (params.has("unverifiedGuild"))
 if (params.has("emptyDirectory")) directory.guilds = []
 if (params.has("pendingDirectory")) directory.status = "pending"
 const guildConfigs = new Map<string, Record<string, unknown>>()
+let installJoined = false
+let gatewayConfirmed: boolean | undefined
 let overviewStatus = params.get("overview")
 window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
+  if (event.detail.installJoined) installJoined = true
+  gatewayConfirmed = event.detail.gatewayConfirmed
   if (event.detail.overview) overviewStatus = event.detail.overview
   directory = {
     completeUntil: event.detail.partial
@@ -136,6 +140,13 @@ let purchaseView = {
     : [],
 }
 export function communityQuery(path: string, args?: unknown) {
+  if (
+    path === "queries/dashboard/discord/install/context:getInstallSessionStatus"
+  )
+    return {
+      status: "ready",
+      session: { status: installJoined ? "bot_joined" : "pending" },
+    }
   if (path === "queries/dashboard/discord/guilds/auditEvents:list") {
     if (params.has("legacyAudit") && args && typeof args === "object") {
       if ("limit" in args) throw new Error("Unexpected field limit")
@@ -178,6 +189,7 @@ export function communityQuery(path: string, args?: unknown) {
     return (overviewStatus === "ready" || overviewStatus === "botLeft") && guild
       ? {
           status: overviewStatus,
+          gatewayConfirmed,
           overview: {
             guildConfig: guildConfigs.get(guild.discordGuildId),
             discordGuildId: guild.discordGuildId,
@@ -454,7 +466,21 @@ export async function communityWrite(
         : "consentRequired"
   if (path === "communityActions:installAccount")
     return "https://discord.com/oauth2/authorize?integration_type=1&scope=applications.commands"
+  if (
+    path === "actions/dashboard/discord/install/completeServerInstall:complete"
+  )
+    return installJoined
+      ? { status: "completed", targetPath: "/dashboard/444444444444444444" }
+      : { status: "notInstalled" }
   if (path === "actions/dashboard/discord/install/createServerInstall:create") {
+    if (params.has("installSession"))
+      return {
+        status: "created",
+        discordGuildId: "444444444444444444",
+        installSessionId: "fixture-session",
+        expiresAt: Date.now() + 60000,
+        installUrl: "about:blank",
+      }
     return {
       status: "pendingBotSync",
       discordGuildId: (args as { discordGuildId: string }).discordGuildId,
@@ -498,6 +524,15 @@ export async function communityWrite(
           name: "Available community",
           state: "installable",
         },
+        ...(params.has("secondInstall")
+          ? [
+              {
+                discordGuildId: "555555555555555555",
+                name: "Another community",
+                state: "installable",
+              },
+            ]
+          : []),
       ],
     }
   }

@@ -72,4 +72,17 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
   assert.equal(siteOrigin(), "https://localhost:3001")
   values.NODE_ENV = "production"
   assert.equal(appOrigin(), "http://localhost:3000")
+  assert.deepEqual(sitemap(), [
+    { url: "http://localhost:3001" },
+    { url: "http://localhost:3001/policies" },
+  ])
+  const { metadata } = await import("../app/policies/page")
+  assert.equal(metadata.openGraph?.url, "/policies")
+  for (const preview of [metadata.openGraph, metadata.twitter]) {
+    assert.equal(preview?.title, "Policies | Cleo")
+    assert.equal(preview?.description, metadata.description)
+  }
+  const home = siteMetadata()
+  assert.deepEqual(metadata.twitter?.images, home.twitter?.images)
+  assert.deepEqual(metadata.openGraph?.images, home.openGraph?.images)
 })

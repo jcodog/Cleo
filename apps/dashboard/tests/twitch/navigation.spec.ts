@@ -835,6 +835,30 @@ test("confirmed bot departure discards the active moderation draft and blocks sa
   await expect(
     page.getByRole("button", { name: "Save moderation" })
   ).toBeDisabled()
+  // A legacy backend may infer departure from READY omission alone.
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready" },
+      })
+    )
+  )
+  await expect(page.getByText(/Unsaved destination/)).toBeVisible()
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          status: "ready",
+          removed: true,
+          overview: "botLeft",
+          gatewayConfirmed: true,
+        },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Save moderation" })
+  ).toBeDisabled()
   await expect(page.getByText(/Unsaved destination/)).toHaveCount(0)
   await page.evaluate(() =>
     dispatchEvent(

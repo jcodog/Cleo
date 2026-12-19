@@ -58,6 +58,7 @@ export const get = query({
     if (guild.botLeftAt !== undefined) {
       return {
         status: "botLeft" as const,
+        gatewayConfirmed: guild.pendingCleanupAt !== undefined,
         overview,
       }
     }

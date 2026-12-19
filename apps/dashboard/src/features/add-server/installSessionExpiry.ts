@@ -3,8 +3,16 @@ type GuildInstallSessionState = {
   installSessionExpiresAt?: number
 }
 
-export function hasPendingInstall(guilds: GuildInstallSessionState[]): boolean {
-  return guilds.some((guild) => guild.state === "pending")
+export function hasPendingInstall(
+  guilds: GuildInstallSessionState[],
+  now = Date.now()
+): boolean {
+  return guilds.some(
+    (guild) =>
+      guild.state === "pending" &&
+      guild.installSessionExpiresAt !== undefined &&
+      guild.installSessionExpiresAt > now
+  )
 }
 
 export function getNextInstallSessionExpiry({

@@ -2836,6 +2836,7 @@ export declare const api: {
               | { status: "notFound" }
               | { status: "forbidden" }
               | {
+                  gatewayConfirmed: boolean;
                   overview: {
                     botInstallationVerifiedAt?: number;
                     botJoinedAt?: number;

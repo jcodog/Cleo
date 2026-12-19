@@ -139,7 +139,7 @@ export function LandingPage() {
               </p>
             </div>
           </section>
-          <footer role="contentinfo" className="container-width colophon">
+          <footer className="container-width colophon">
             <p>© JCoNet LTD {new Date().getFullYear()}</p>
             <nav aria-label="Policies">
               <a href="/policies#terms">Terms of service</a>
