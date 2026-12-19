@@ -1,0 +1,23 @@
+apps/landing/src/features/landing/ChapterScroll.tsx
+  s_48ed4133045460::t_4470b564d5d13a 140-147,150
+  s_48ed4133045460::t_e49bab28172dd4 20,26,37,63,88,103-104,113-127,137-139
+apps/landing/src/app/landing.css
+  s_48ed4133045460::t_2a336e7f453697 634,639-659,663-665,667-668,678-690
+  s_48ed4133045460::t_7b89140bc1138a 691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6bf8cbbd39bb2db7ece29172a521bf4ca65d48d3",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
