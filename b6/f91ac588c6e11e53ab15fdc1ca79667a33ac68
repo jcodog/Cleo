@@ -1,0 +1,82 @@
+apps/discord-bot/src/handlers/events/guildCreate.ts
+  s_48ed4133045460::t_187e0c4a6a7acd 18-26
+apps/landing/src/lib/siteMetadata.ts
+  s_48ed4133045460::t_187e0c4a6a7acd 11-14,32-61,89
+docs/account-billing-environments.md
+  s_48ed4133045460::t_187e0c4a6a7acd 86,92
+  s_48ed4133045460::t_35cbd8686f69ee 93
+packages/backend/convex/lib/validators.ts
+  s_48ed4133045460::t_187e0c4a6a7acd 560
+packages/backend/convex/queries/dashboard/discord/guilds/overview.ts
+  s_48ed4133045460::t_187e0c4a6a7acd 61
+apps/dashboard/src/features/auth/AuthShell.test.ts
+  s_48ed4133045460::t_187e0c4a6a7acd 54-55
+apps/landing/src/app/policies/page.tsx
+  s_48ed4133045460::t_187e0c4a6a7acd 4-6,10-11
+apps/landing/src/features/landing/LandingPage.tsx
+  s_48ed4133045460::t_187e0c4a6a7acd 142
+apps/dashboard/tests/twitch/community-fixture.tsx
+  s_48ed4133045460::t_6afd113a4de0e5 94,143-145,192,469-471,473-474,476-483,527-532,534-535
+  s_48ed4133045460::t_48472c7aa2f8d6 88-89,93,146-147,149,472
+  s_48ed4133045460::t_0019d8f0e5de9e 148,533
+packages/backend/convex/mutations/bot/discord/guilds/markBotLeft.ts
+  s_48ed4133045460::t_187e0c4a6a7acd 181,188-196
+  s_48ed4133045460::t_17f49f2ae37547 53,56-60
+packages/backend/convex/communityIntegrations.test.ts
+  s_48ed4133045460::t_48472c7aa2f8d6 75-76,387-391,393-397,399-403,405-412,414-425,460-461
+  s_48ed4133045460::t_17f49f2ae37547 477-481,483-487
+  s_48ed4133045460::t_c575a7318fd609 392,398,404,413,482
+apps/landing/src/features/landing/ChapterScroll.test.ts
+  s_48ed4133045460::t_a54a4d652146f3 1-21,23-47,49-74,76-91,94-129,131-155
+  s_48ed4133045460::t_bcece887def93c 22,48,75,92-93,130
+apps/dashboard/tests/twitch/community.spec.ts
+  s_48ed4133045460::t_48472c7aa2f8d6 148
+  s_48ed4133045460::t_6afd113a4de0e5 136,138-147,149-165
+  s_48ed4133045460::t_011808ebd905b1 137
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_48ed4133045460::t_6afd113a4de0e5 838-853,855-861
+  s_48ed4133045460::t_1c9d29be8749e6 854
+apps/discord-bot/src/handlers/events/guildCreate.test.ts
+  s_48ed4133045460::t_48472c7aa2f8d6 48-59
+apps/dashboard/src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell.tsx
+  s_48ed4133045460::t_6afd113a4de0e5 109-110,122,149
+apps/landing/src/features/landing/ChapterScroll.tsx
+  s_48ed4133045460::t_187e0c4a6a7acd 29-31,69-70
+  s_48ed4133045460::t_6afd113a4de0e5 66-68,71,77-81,140-144
+apps/dashboard/src/features/add-server/installSessionExpiry.ts
+  s_48ed4133045460::t_7cdbb1b621b7b5 6-9,12-14
+  s_48ed4133045460::t_187e0c4a6a7acd 10-11,15
+apps/dashboard/src/features/add-server/DiscordAddServerPageShell.tsx
+  s_48ed4133045460::t_6afd113a4de0e5 259-266
+  s_48ed4133045460::t_48472c7aa2f8d6 347-349,351
+  s_48ed4133045460::t_70c763357b140f 350
+apps/dashboard/.env.example
+  s_48ed4133045460::t_187e0c4a6a7acd 7
+apps/dashboard/src/features/add-server/installSessionExpiry.test.ts
+  s_48ed4133045460::t_b039cbb2f6d331 42,47-48
+  s_48ed4133045460::t_bab1f9efd89ea4 34-37,43-46
+  s_48ed4133045460::t_187e0c4a6a7acd 41
+apps/dashboard/src/features/auth/AuthShell.tsx
+  s_48ed4133045460::t_187e0c4a6a7acd 16
+apps/landing/src/lib/siteMetadata.test.ts
+  s_48ed4133045460::t_7cdbb1b621b7b5 85-87
+  s_48ed4133045460::t_187e0c4a6a7acd 75-84
+packages/backend/convex/_generated/api.d.ts
+  s_48ed4133045460::t_47eb9be3198ebe 2839
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6f91ac588c6e11e53ab15fdc1ca79667a33ac68",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
