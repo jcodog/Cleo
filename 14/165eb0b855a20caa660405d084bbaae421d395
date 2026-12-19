@@ -1,0 +1,64 @@
+apps/landing/package.json
+  s_48ed4133045460::t_b0d2e7f4e910e5 7
+packages/ui/src/styles/globals.css
+  s_48ed4133045460::t_ae37f22aa5523e 243
+  s_48ed4133045460::t_e4c6be6019558e 261-263
+  s_48ed4133045460::t_88ba2c34b3c68c 242,244-245,254,259-260,264,305
+  s_48ed4133045460::t_a9645f61c03cc2 246-253,255-257,265-266,279-281,285-290,294-295,298-302
+  s_48ed4133045460::t_2759342a4b536a 267-278,282
+  s_48ed4133045460::t_87b95b4d1c0c22 297,303-304
+  s_48ed4133045460::t_a145dad48fdefa 258,291-293,296
+  s_48ed4133045460::t_3d31e003ed93dc 283-284
+apps/landing/src/app/landing.css
+  s_48ed4133045460::t_a3f45764bfc66c 268-269,355-358
+  s_48ed4133045460::t_5d735d1ab99c68 2-6,8-11,15-22,25-27,30-32,35-41,43-47,50-75,78-114,116,118-125,127-145,148-150,153,156-163,165-168,170-176,178-227,229,231-267,270-320,322,324-329,332-335,337-347,353-354,359,361-408,411-421,423-436,438-446,448-453,457-459,461-495,498-499,501-506,508-651,654-690
+  s_48ed4133045460::t_b41799f385a49b 447,454-456,460
+  s_48ed4133045460::t_ff464cab999c1c 348-352
+apps/landing/src/lib/siteMetadata.ts
+  s_48ed4133045460::t_b0d2e7f4e910e5 11
+  s_48ed4133045460::t_18cbbf3ce14376 30,32,36,59,73
+apps/landing/src/features/landing/LandingAuthActions.tsx
+  s_48ed4133045460::t_f36d78de531332 9,16,18,20,22-27,31,34-35,37-47,53-62
+apps/landing/src/app/sitemap.ts
+  s_48ed4133045460::t_6507c2f5f82247 5-6
+apps/landing/src/components/providers/theme-provider.test.ts
+  s_48ed4133045460::t_80aa8698ef5eb0 143
+apps/landing/src/components/providers/theme-provider.tsx
+  s_48ed4133045460::t_80aa8698ef5eb0 60
+apps/landing/src/features/landing/LandingPage.tsx
+  s_48ed4133045460::t_1727b5411a51fd 2-6,8-10,12,14-15,19,21-22,25-42,47,49-51,59-63,65-74,77-89,91-96,99-104,107-112,118-122,124-152
+  s_48ed4133045460::t_18cbbf3ce14376 52,55-57
+packages/ui/src/components/button.tsx
+  s_48ed4133045460::t_88ba2c34b3c68c 13-15
+apps/landing/src/lib/siteMetadata.test.ts
+  s_48ed4133045460::t_6a602bc7c39ba0 22-25,28-33,72
+apps/landing/src/features/landing/ChapterScroll.tsx
+  s_48ed4133045460::t_5d735d1ab99c68 1-27,32-59,62,64-84,86-126
+  s_48ed4133045460::t_120e3a7d7455aa 28-31,61,63
+  s_48ed4133045460::t_e49bab28172dd4 60,85
+  s_48ed4133045460::t_e273d333577c68 127
+apps/landing/src/app/policies/page.tsx
+  s_48ed4133045460::t_6a602bc7c39ba0 1-61
+apps/landing/src/app/layout.tsx
+  s_48ed4133045460::t_80aa8698ef5eb0 12,28-29
+  s_48ed4133045460::t_87b95b4d1c0c22 52
+apps/landing/src/features/landing/LandingAuthActions.test.ts
+  s_48ed4133045460::t_bfe6ee3398adf4 44-47
+  s_48ed4133045460::t_b0d2e7f4e910e5 31,57,61,65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14165eb0b855a20caa660405d084bbaae421d395",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
