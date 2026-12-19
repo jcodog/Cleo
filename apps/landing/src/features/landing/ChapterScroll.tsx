@@ -17,11 +17,13 @@ export function ChapterScroll() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)")
     let current = 0
     let armed = false
+    let thumbPointer: number | null = null
     let frame = 0
     let direction = 0
     let returnTimer = 0
 
     function arm(event: WheelEvent | TouchEvent) {
+      if (thumbPointer !== null) return
       if (frame && "deltaY" in event && direction * event.deltaY < 0) {
         disarm()
       }
@@ -32,6 +34,7 @@ export function ChapterScroll() {
     }
     function disarm() {
       armed = false
+      thumbPointer = null
       window.clearTimeout(returnTimer)
       cancelAnimationFrame(frame)
       frame = 0
@@ -57,7 +60,7 @@ export function ChapterScroll() {
       frame = requestAnimationFrame(step)
     }
 
-    const onScroll = () => {
+    const update = (released = false) => {
       const available = window.innerHeight + 1
       const fits = desktop.matches && twitch.offsetHeight <= available
       const active = twitch.getBoundingClientRect().top <= 0.5
@@ -82,7 +85,7 @@ export function ChapterScroll() {
       if (frame) return
 
       const panel = panels[current]
-      if (!panel || !armed) return
+      if (!panel || (!armed && !released)) return
       const start = offset(panel)
       // Zen can emit a subpixel first frame before the wheel movement arrives.
       if (Math.abs(start) < 0.5) return
@@ -97,12 +100,29 @@ export function ChapterScroll() {
       const progress = Math.abs(start / (offset(next) - start))
       if (progress > 0.25 && progress < 1) {
         handoff(offset(next))
+      } else if (released) {
+        handoff(start)
       } else if (progress <= 0.25) {
         // Wheel ticks can each fire scrollend. Only the return waits for a pause.
         returnTimer = window.setTimeout(() => {
           if (armed && !reduced.matches) handoff(offset(panel))
         }, 150)
       }
+    }
+
+    const onScroll = () => update()
+    // Zen targets the root for native scrollbar input and fires scrollend
+    // between thumb movements, even while the button is still held.
+    function onPointerDown(event: PointerEvent) {
+      disarm()
+      if (event.button === 0 && event.target === document.documentElement) {
+        thumbPointer = event.pointerId
+      }
+    }
+    function onPointerUp(event: PointerEvent) {
+      if (event.pointerId !== thumbPointer) return
+      thumbPointer = null
+      update(true)
     }
 
     const controller = new AbortController()
@@ -114,9 +134,20 @@ export function ChapterScroll() {
     window.addEventListener("scroll", onScroll, options)
     window.addEventListener("resize", disarm, options)
     window.addEventListener("resize", onScroll, options)
-    window.addEventListener("pointerdown", disarm, options)
+    window.addEventListener("pointerdown", onPointerDown, options)
+    window.addEventListener("pointerup", onPointerUp, options)
+    window.addEventListener("pointercancel", disarm, options)
+    // Keep phone content in normal flow, including browsers without view timelines.
+    const visibility = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        entry.target.toggleAttribute("data-in-view", entry.isIntersecting)
+      }
+    })
+    for (const panel of panels.slice(1)) visibility.observe(panel)
+    visibility.observe(footer)
     onScroll()
     return () => {
+      visibility.disconnect()
       disarm()
       controller.abort()
       footer.inert = false

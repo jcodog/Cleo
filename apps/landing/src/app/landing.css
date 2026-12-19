@@ -631,16 +631,41 @@
     grid-column: 2;
   }
   .colophon nav {
-    column-gap: 0.85rem;
+    column-gap: 0.75rem;
   }
   .colophon {
     flex-direction: column-reverse;
     gap: 0.4rem;
+    font-size: 0.875rem;
+    padding-inline: 0.75rem;
+  }
+}
+@media (max-width: 740px) and (prefers-reduced-motion: no-preference) {
+  .colophon[data-in-view]:not(:focus-within) {
+    animation: phone-arrive 380ms ease-out;
+  }
+  @supports not (animation-timeline: view()) {
+    .features[data-in-view] .feature-content {
+      animation: phone-arrive 420ms ease-out;
+    }
+    .features[data-in-view] .atmosphere::before {
+      animation: phone-arrive 650ms ease-out;
+    }
+  }
+  @keyframes phone-arrive {
+    from {
+      opacity: 0.5;
+      transform: translateY(1rem);
+    }
   }
 }
 @media (max-width: 385px) {
+  .hero-links {
+    column-gap: 0.75rem;
+  }
   .intro .hero-links > :first-child {
-    width: 10rem;
+    width: auto;
+    min-width: 8.5rem;
     font-size: 0.87rem;
     padding-inline: 0.4rem;
   }
@@ -648,6 +673,20 @@
   .account {
     column-gap: 0.45rem;
     font-size: 0.82rem;
+  }
+}
+@media (max-width: 359px) {
+  .colophon nav {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+  .intro {
+    padding-block-start: 2rem;
+  }
+  .intro .hero-avatar {
+    width: 7rem;
+    margin-top: 1.5rem;
   }
 }
 
