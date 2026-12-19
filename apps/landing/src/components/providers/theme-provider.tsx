@@ -57,7 +57,7 @@ function ThemeProvider({ children }: { children: ReactNode }) {
     root.classList.toggle("dark", resolvedTheme === "dark")
     root.style.colorScheme = resolvedTheme
     root.style.backgroundColor =
-      resolvedTheme === "dark" ? "#0a0a0b" : "#ffffff"
+      resolvedTheme === "dark" ? "#060c1c" : "#f7f9ff"
   }, [isHydrated, resolvedTheme])
 
   const value = useMemo<ThemeContextValue>(

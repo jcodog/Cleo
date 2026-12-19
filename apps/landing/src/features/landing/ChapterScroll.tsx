@@ -1,0 +1,127 @@
+"use client"
+
+import { useEffect } from "react"
+
+export function ChapterScroll() {
+  useEffect(() => {
+    const panels = Array.from(
+      document.querySelectorAll<HTMLElement>("#main > *")
+    )
+    const twitch = document.getElementById("twitch")
+    const footer = twitch?.querySelector("footer")
+    if (!twitch || !footer) return
+
+    const desktop = window.matchMedia(
+      "(min-width: 741px) and (min-height: 621px)"
+    )
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)")
+    let current = 0
+    let armed = false
+    let frame = 0
+    let direction = 0
+    let returnTimer = 0
+
+    function arm(event: WheelEvent | TouchEvent) {
+      if (frame && "deltaY" in event && direction * event.deltaY < 0) {
+        disarm()
+      }
+      if (frame) return
+      armed = true
+      // A trailing wheel tick may not produce another scroll event.
+      onScroll()
+    }
+    function disarm() {
+      armed = false
+      window.clearTimeout(returnTimer)
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+
+    // Native smooth scroll can be cancelled by the next wheel tick. Advance
+    // only when the gesture hasn't already moved farther than the animation.
+    function handoff(delta: number) {
+      armed = false
+      direction = Math.sign(delta)
+      const start = window.scrollY
+      const began = performance.now()
+      const step = (now: number) => {
+        const progress = reduced.matches
+          ? 1
+          : Math.min(1, Math.max(0, now - began) / 460)
+        const top = start + delta * progress ** 2 * (3 - 2 * progress)
+        if ((top - window.scrollY) * delta > 0) {
+          window.scrollTo({ top, behavior: "instant" })
+        }
+        frame = progress < 1 ? requestAnimationFrame(step) : 0
+      }
+      frame = requestAnimationFrame(step)
+    }
+
+    const onScroll = () => {
+      const available = window.innerHeight + 1
+      const fits = desktop.matches && twitch.offsetHeight <= available
+      const active = twitch.getBoundingClientRect().top <= 0.5
+      const state = !fits ? "flow" : active ? "open" : "closed"
+      if (footer.dataset.pill !== state) {
+        footer.inert = state === "closed"
+        footer.dataset.pill = state
+      }
+      window.clearTimeout(returnTimer)
+      if (!desktop.matches || reduced.matches) return
+      const offset = (panel: HTMLElement) => panel.getBoundingClientRect().top
+      // A wheel tick can cross an anchor without landing exactly on it.
+      const aligned = panels.findIndex((panel) => Math.abs(offset(panel)) < 2)
+      if (aligned >= 0) current = aligned
+      else {
+        const below = panels.findIndex((panel) => offset(panel) > 0)
+        current =
+          below < 0
+            ? panels.length - 1
+            : Math.max(below - 1, Math.min(current, below))
+      }
+      if (frame) return
+
+      const panel = panels[current]
+      if (!panel || !armed) return
+      const start = offset(panel)
+      // Zen can emit a subpixel first frame before the wheel movement arrives.
+      if (Math.abs(start) < 0.5) return
+      const next = panels[current + (start < 0 ? 1 : -1)]
+      if (
+        !next ||
+        panel.offsetHeight > available ||
+        next.offsetHeight > available
+      )
+        return
+
+      const progress = Math.abs(start / (offset(next) - start))
+      if (progress > 0.25 && progress < 1) {
+        handoff(offset(next))
+      } else if (progress <= 0.25) {
+        // Wheel ticks can each fire scrollend. Only the return waits for a pause.
+        returnTimer = window.setTimeout(() => {
+          if (armed && !reduced.matches) handoff(offset(panel))
+        }, 150)
+      }
+    }
+
+    const controller = new AbortController()
+    const options = { signal: controller.signal, passive: true }
+    window.addEventListener("wheel", arm, options)
+    window.addEventListener("touchmove", arm, options)
+    window.addEventListener("keydown", disarm, options)
+    window.addEventListener("click", disarm, options)
+    window.addEventListener("scroll", onScroll, options)
+    window.addEventListener("resize", disarm, options)
+    window.addEventListener("resize", onScroll, options)
+    window.addEventListener("pointerdown", disarm, options)
+    onScroll()
+    return () => {
+      disarm()
+      controller.abort()
+      footer.inert = false
+      delete footer.dataset.pill
+    }
+  }, [])
+  return null
+}

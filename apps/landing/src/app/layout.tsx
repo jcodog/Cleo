@@ -9,7 +9,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider"
 import { cn } from "@workspace/ui/lib/utils"
 
 // Keep the pre-paint resolver aligned with the local ThemeProvider.
-const themeScript = `try{const storedTheme=localStorage.getItem("theme");const isDark=storedTheme==="dark"||(storedTheme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);const root=document.documentElement;root.classList.toggle("dark",isDark);root.style.colorScheme=isDark?"dark":"light";root.style.backgroundColor=isDark?"#0a0a0b":"#ffffff"}catch{}`
+const themeScript = `try{const storedTheme=localStorage.getItem("theme");const isDark=storedTheme==="dark"||(storedTheme!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);const root=document.documentElement;root.classList.toggle("dark",isDark);root.style.colorScheme=isDark?"dark":"light";root.style.backgroundColor=isDark?"#060c1c":"#f7f9ff"}catch{}`
 
 const outfitHeading = Outfit({ subsets: ["latin"], variable: "--font-heading" })
 
@@ -25,8 +25,8 @@ export const metadata: Metadata = siteMetadata()
 export const viewport: Viewport = {
   colorScheme: "dark light",
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" },
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#060c1c" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f9ff" },
   ],
 }
 
@@ -49,7 +49,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="flex h-full min-h-screen w-full min-w-full flex-col bg-background text-foreground antialiased motion-safe:scroll-smooth">
+      <body className="flex min-h-screen w-full min-w-full flex-col bg-background text-foreground antialiased motion-safe:scroll-smooth">
         <ThemeProvider>
           <LandingSessionProvider
             publishableKey={landingEnv.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}

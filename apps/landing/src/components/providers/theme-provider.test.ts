@@ -140,7 +140,7 @@ test("copied landing theme handles click, hotkey, system changes and blocked sto
     assert.equal(style.colorScheme, expected)
     assert.equal(
       style.backgroundColor,
-      expected === "dark" ? "#0a0a0b" : "#ffffff"
+      expected === "dark" ? "#060c1c" : "#f7f9ff"
     )
   }
   function press(overrides: object = {}) {

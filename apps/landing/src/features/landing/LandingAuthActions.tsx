@@ -1,123 +1,64 @@
 "use client"
 
-import type { JSX } from "react"
 import { useAuth } from "@clerk/nextjs"
 import { IconArrowRight } from "@tabler/icons-react"
 import { buttonVariants } from "@workspace/ui/components/button"
-import { cn } from "@workspace/ui/lib/utils"
 import Link from "next/link"
 
 type LandingAuthActionsProps = {
-  placement: "footer" | "navigation" | "hero"
+  placement: "navigation" | "hero"
   origin: string
 }
 
 export function LandingAuthActions({
   placement,
   origin,
-}: LandingAuthActionsProps): JSX.Element {
+}: LandingAuthActionsProps) {
   const { isLoaded, isSignedIn } = useAuth()
+  const navigation = placement === "navigation"
 
-  if (placement === "footer") {
-    if (!isLoaded) {
-      return <span aria-hidden className="invisible h-5 w-32 shrink-0" />
-    }
-
+  if (!isLoaded) {
     return (
-      <Link
-        className="inline-block min-w-32 rounded-sm transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-        href={isSignedIn ? `${origin}/dashboard` : `${origin}/sign-in`}
-      >
-        {isSignedIn ? "Open dashboard" : "Sign in"}
-      </Link>
+      <span
+        aria-hidden
+        className={
+          navigation ? "invisible h-9 w-44" : "invisible block h-12 w-44"
+        }
+      />
     )
   }
 
-  if (placement === "navigation") {
-    if (!isLoaded) {
-      return <span aria-hidden className="invisible h-8 w-40" />
-    }
-
-    if (isSignedIn) {
-      return (
-        <Link
-          className={buttonVariants({ size: "sm" })}
-          href={`${origin}/dashboard`}
-        >
-          Open dashboard
-        </Link>
-      )
-    }
-
+  if (navigation) {
     return (
       <>
-        <Link
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-          href={`${origin}/sign-in`}
-        >
-          Sign in
+        <Link href={origin + (isSignedIn ? "/dashboard/servers" : "/sign-in")}>
+          {isSignedIn ? "Servers" : "Sign in"}
         </Link>
-        <Link
-          className={buttonVariants({ size: "sm" })}
-          href={`${origin}/sign-up`}
-        >
-          Get started
-        </Link>
+        {!isSignedIn && (
+          <Link
+            className={buttonVariants({
+              variant: "premium-outline",
+              className: "signup",
+            })}
+            href={origin + "/sign-up"}
+          >
+            Get started
+          </Link>
+        )}
       </>
     )
   }
 
-  if (!isLoaded) {
-    return <div aria-hidden className="invisible h-11 w-full max-w-sm" />
-  }
-
-  if (isSignedIn) {
-    return (
-      <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:gap-3">
-        <Link
-          className={cn(
-            buttonVariants({ size: "lg" }),
-            "min-h-11 flex-auto px-3 sm:flex-none sm:px-4"
-          )}
-          href={`${origin}/dashboard`}
-        >
-          Open dashboard
-          <IconArrowRight aria-hidden data-icon="inline-end" />
-        </Link>
-        <a
-          className={cn(
-            buttonVariants({ variant: "ghost", size: "lg" }),
-            "min-h-11 flex-auto px-3 sm:flex-none sm:px-4"
-          )}
-          href="#product"
-        >
-          Explore product
-        </a>
-      </div>
-    )
-  }
-
   return (
-    <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:gap-3">
-      <Link
-        className={cn(
-          buttonVariants({ size: "lg" }),
-          "min-h-11 flex-auto px-3 sm:flex-none sm:px-4"
-        )}
-        href={`${origin}/sign-up`}
-      >
-        Get started
-        <IconArrowRight aria-hidden data-icon="inline-end" />
-      </Link>
-      <Link
-        className={cn(
-          buttonVariants({ variant: "ghost", size: "lg" }),
-          "min-h-11 px-3 sm:px-4"
-        )}
-        href={`${origin}/sign-in`}
-      >
-        Sign in
-      </Link>
-    </div>
+    <Link
+      className={buttonVariants({
+        variant: isSignedIn ? "default" : "premium",
+        size: "lg",
+      })}
+      href={origin + (isSignedIn ? "/dashboard" : "/sign-up")}
+    >
+      {isSignedIn ? "Open dashboard" : "Get started"}
+      <IconArrowRight aria-hidden data-icon="inline-end" />
+    </Link>
   )
 }

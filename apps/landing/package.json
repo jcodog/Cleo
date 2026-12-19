@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack --port 3001",
+    "dev": "next dev --turbopack --experimental-https --port 3001",
     "build": "next build",
     "start": "next start",
     "lint": "bunx --no-install oxlint -c ../../.oxlintrc.json . --deny-warnings",

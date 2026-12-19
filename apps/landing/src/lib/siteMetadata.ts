@@ -8,7 +8,7 @@ export function siteOrigin(): string {
     vercelUrl: landingEnv.VERCEL_URL,
     vercelEnv: landingEnv.VERCEL_ENV,
     variableName: "NEXT_PUBLIC_SITE_URL",
-    localOrigin: "http://localhost:3001",
+    localOrigin: "https://localhost:3001",
   })
 }
 
@@ -27,12 +27,13 @@ export function appOrigin(): string {
 }
 
 export function siteMetadata(): Metadata {
+  const title = "Cleo | Run your community on Discord and Twitch"
   const description =
-    "Manage your Discord server with Cleo's moderation, welcome, logs, support, automation, and AI-assisted tools."
+    "Review Discord server changes, automate welcomes and live alerts, and schedule Twitch chat messages from one dashboard."
   return {
     metadataBase: new URL(siteOrigin()),
     title: {
-      default: "Cleo | Manage your Discord community",
+      default: title,
       template: "%s | Cleo",
     },
     description,
@@ -55,7 +56,7 @@ export function siteMetadata(): Metadata {
     openGraph: {
       type: "website",
       siteName: "Cleo",
-      title: "Cleo | Manage your Discord community",
+      title,
       description,
       url: "/",
       images: [
@@ -69,7 +70,7 @@ export function siteMetadata(): Metadata {
     },
     twitter: {
       card: "summary",
-      title: "Cleo | Manage your Discord community",
+      title,
       description,
       images: ["/android-chrome-512x512.png"],
     },

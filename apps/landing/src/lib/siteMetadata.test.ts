@@ -19,9 +19,18 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
   assert.equal(appOrigin(), "https://app.cleoai.cloud")
   assert.equal(siteMetadata().metadataBase?.toString(), "https://cleoai.cloud/")
   assert.deepEqual(siteMetadata().robots, { index: true, follow: true })
-  assert.deepEqual(sitemap(), [{ url: "https://cleoai.cloud" }])
+  assert.deepEqual(sitemap(), [
+    { url: "https://cleoai.cloud" },
+    { url: "https://cleoai.cloud/policies" },
+  ])
   assert.equal(robots().sitemap, "https://cleoai.cloud/sitemap.xml")
   assert.deepEqual(robots().rules, { userAgent: "*", allow: "/" })
+  assert.equal(
+    proxy(new NextRequest("https://cleoai.cloud/policies")).headers.get(
+      "location"
+    ),
+    null
+  )
   const response = proxy(
     new NextRequest("https://cleoai.cloud/dashboard/123?tab=logs&tab=roles")
   )
@@ -60,7 +69,7 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
   values.VERCEL_URL = ""
   values.NODE_ENV = "development"
   assert.equal(appOrigin(), "https://localhost:3000")
-  assert.equal(siteOrigin(), "http://localhost:3001")
+  assert.equal(siteOrigin(), "https://localhost:3001")
   values.NODE_ENV = "production"
   assert.equal(appOrigin(), "http://localhost:3000")
 })
