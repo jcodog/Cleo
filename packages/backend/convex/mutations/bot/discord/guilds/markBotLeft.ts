@@ -31,6 +31,8 @@ export const mark = internalMutation({
 
     const now = Date.now()
     const leftAt = normalizeLeftAt(args.leftAt, now)
+    const name = args.name?.trim()
+    const knownName = name && name !== args.discordGuildId ? name : undefined
     const departure = {
       botLeftAt: leftAt,
       pendingCleanupAt: Math.max(now, leftAt) + RETENTION_MS,
@@ -43,7 +45,7 @@ export const mark = internalMutation({
     if (!guild) {
       await ctx.db.insert("guilds", {
         discordGuildId: args.discordGuildId,
-        name: args.name ?? args.discordGuildId,
+        name: knownName ?? "Unknown server",
         createdAt: now,
         ...departure,
       })
@@ -69,7 +71,7 @@ export const mark = internalMutation({
     )
 
     await ctx.db.patch(guild._id, {
-      ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(knownName ? { name: knownName } : {}),
       ...departure,
     })
 

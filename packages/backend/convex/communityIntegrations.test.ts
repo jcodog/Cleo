@@ -72,6 +72,8 @@ function catalogueFixture(url: string) {
   return undefined
 }
 const modules = {
+  "./queries/dashboard/staff/access.ts": () =>
+    import("./queries/dashboard/staff/access"),
   "./queries/dashboard/discord/guilds/overview.ts": () =>
     import("./queries/dashboard/discord/guilds/overview"),
   "./actions/dashboard/discord/install/createServerInstall.ts": () =>
@@ -218,7 +220,7 @@ async function savedServer() {
     }
     const other = await ctx.db.insert("guilds", {
       discordGuildId: "444444444444444444",
-      name: "Historical",
+      name: "444444444444444444",
       botLeftAt: 1,
       ...times,
     })
@@ -441,7 +443,11 @@ test("guild departure blocks edits immediately and purges only saved settings af
     )
     return Response.json({ code: 10004 }, { status: 404 })
   }
-  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    name: discordGuildId,
+    leftAt,
+  })
   await assert.rejects(
     f.alice.mutation(
       api.mutations.dashboard.discord.guildConfigs.updateModules.update,
@@ -474,8 +480,23 @@ test("guild departure blocks edits immediately and purges only saved settings af
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 1)
   await f.check(false)
-  await f.t.run((ctx) =>
-    ctx.db.patch(f.membershipId, { managementVerifiedAt: now })
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.membershipId, { managementVerifiedAt: now })
+    await ctx.db.patch(f.userId, { role: "staff" })
+  })
+  const staff = await f.alice.query(
+    api.queries.dashboard.staff.access.overview,
+    {}
+  )
+  assert.equal(staff.status, "ready")
+  assert.deepEqual(
+    staff.activity
+      .filter((row) => row.eventType === "botGuildLeave")
+      .map((row) => [row.discordGuildId, row.guildName]),
+    [
+      [discordGuildId, "Private community"],
+      ["444444444444444444", "Unknown server"],
+    ]
   )
   const departed = await f.alice.query(
     api.queries.dashboard.discord.guilds.overview.get,

@@ -135,7 +135,10 @@ export const overview = query({
                 eventType: "botGuildLeave",
                 summary: "Cleo left the server",
                 discordGuildId: guild.discordGuildId,
-                guildName: guild.name,
+                guildName:
+                  guild.name.trim() === guild.discordGuildId
+                    ? "Unknown server"
+                    : guild.name.trim() || "Unknown server",
                 occurredAt: guild.botLeftAt,
               },
             ]
