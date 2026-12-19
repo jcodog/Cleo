@@ -49,13 +49,13 @@ test("chapter gestures, focus and visibility follow the viewport", async (t) => 
     Object.assign(new Element(), {
       offsetHeight: 800,
       getBoundingClientRect: () => ({ top: top - viewport.scrollY }),
-      querySelector: () => footer,
     })
   )
   const doc = {
     documentElement: viewport,
     activeElement: null as Element | null,
     querySelectorAll: () => panels,
+    querySelector: () => footer,
     getElementById: () => panels[2],
   }
   let frame: FrameRequestCallback | undefined

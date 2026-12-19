@@ -768,6 +768,7 @@ test("landing skip link focuses main and platform links open the intended tasks"
   await expect(page).toHaveURL(/#product$/)
   await nav.getByRole("link", { name: "Twitch", exact: true }).click()
   await expect(page).toHaveURL(/#twitch$/)
+  await expect(page.getByRole("contentinfo")).toBeVisible()
 })
 
 test("failed sync stops the pending directory skeleton without claiming the server list is empty", async ({

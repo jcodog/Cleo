@@ -139,16 +139,16 @@ export function LandingPage() {
               </p>
             </div>
           </section>
-          <footer className="container-width colophon">
-            <p>© JCoNet LTD {new Date().getFullYear()}</p>
-            <nav aria-label="Policies">
-              <a href="/policies#terms">Terms of service</a>
-              <a href="/policies#privacy">Privacy &amp; GDPR</a>
-              <a href="/policies#cookies">Cookies</a>
-            </nav>
-          </footer>
         </div>
       </main>
+      <footer className="container-width colophon">
+        <p>© JCoNet LTD {new Date().getFullYear()}</p>
+        <nav aria-label="Policies">
+          <a href="/policies#terms">Terms of service</a>
+          <a href="/policies#privacy">Privacy &amp; GDPR</a>
+          <a href="/policies#cookies">Cookies</a>
+        </nav>
+      </footer>
     </>
   )
 }

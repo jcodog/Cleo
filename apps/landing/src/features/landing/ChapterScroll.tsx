@@ -8,7 +8,7 @@ export function ChapterScroll() {
       document.querySelectorAll<HTMLElement>("#main > *")
     )
     const twitch = document.getElementById("twitch")
-    const footer = twitch?.querySelector("footer")
+    const footer = document.querySelector<HTMLElement>("#main + footer")
     if (!twitch || !footer) return
 
     const desktop = window.matchMedia(
@@ -71,6 +71,10 @@ export function ChapterScroll() {
         (focused instanceof Node && footer.contains(focused))
       const state = !fits ? "flow" : active ? "open" : "closed"
       if (footer.dataset.pill !== state) {
+        footer.toggleAttribute(
+          "data-exiting",
+          footer.dataset.pill === "open" && state === "closed"
+        )
         footer.inert = state === "closed"
         footer.dataset.pill = state
       }
@@ -167,6 +171,7 @@ export function ChapterScroll() {
       controller.abort()
       footer.inert = false
       delete footer.dataset.pill
+      footer.toggleAttribute("data-exiting", false)
     }
   }, [])
   return null

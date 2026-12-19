@@ -1,5 +1,7 @@
 .landing-theme {
   --header-height: 5.2rem;
+  --pill-height: 3.65rem;
+  --pill-inset: calc(1.4rem + env(safe-area-inset-bottom));
   --glass: #ffffff8c;
   --background: #f7f9ff;
   --foreground: #0c1a2f;
@@ -66,7 +68,8 @@
   z-index: 1;
   backdrop-filter: blur(14px);
 }
-#main a {
+#main a,
+.colophon a {
   scroll-margin-block-start: calc(var(--header-height) + 0.75rem);
 }
 @media (max-width: 740px), (max-height: 620px) {
@@ -263,11 +266,6 @@
       transparent 91%
     );
 }
-#twitch {
-  grid-template-rows: 1fr auto;
-  /* The offscreen pill must not extend the document past the last anchor. */
-  overflow: clip;
-}
 #twitch .atmosphere::before {
   background:
     radial-gradient(ellipse 46% 59% at 19% 64%, #9160ff38, transparent),
@@ -338,6 +336,10 @@
   .landing-header {
     position: fixed;
     inset-inline: 0;
+  }
+  /* Reserve the pill height and bottom inset inside the last chapter. */
+  #twitch {
+    padding-block-end: calc(var(--pill-height) + var(--pill-inset));
   }
   #main > * {
     min-block-size: 100dvh;
@@ -413,7 +415,7 @@
   max-width: 90%;
   color: var(--foreground);
   gap: clamp(3rem, 7vw, 7rem);
-  margin-bottom: calc(1.4rem + env(safe-area-inset-bottom));
+  margin-bottom: var(--pill-inset);
   padding: 0.45rem clamp(1.5rem, 2.5vw, 2.5rem);
   font-size: 1rem;
   position: relative;
@@ -435,19 +437,22 @@
     inset 0 1px 0 #ffffff24,
     0 6px 20px #0410290d;
 }
+.colophon[data-pill="open"],
+.colophon[data-pill="closed"] {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+}
 .colophon[data-pill="closed"] {
   visibility: hidden;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .colophon[data-pill="closed"] {
-    /* Keep the exit in view while Twitch scrolls below the viewport. */
-    position: sticky;
-    bottom: calc(1.4rem + env(safe-area-inset-bottom));
+  .colophon[data-exiting] {
     transition: visibility 0s 460ms;
   }
-  .colophon[data-pill="closed"]::before {
-    width: 3.65rem;
+  .colophon[data-exiting]::before {
+    width: var(--pill-height);
     transform: translateY(6rem);
     opacity: 0;
     transition:
@@ -455,7 +460,7 @@
       transform 200ms 260ms,
       opacity 100ms 360ms;
   }
-  .colophon[data-pill="closed"] > * {
+  .colophon[data-exiting] > * {
     opacity: 0;
     transition: opacity 80ms;
   }
@@ -472,13 +477,13 @@
   }
   @keyframes pill-arrive {
     0% {
-      width: 3.65rem;
+      width: var(--pill-height);
       transform: translateY(6rem);
       opacity: 0;
     }
     32%,
     42% {
-      width: 3.65rem;
+      width: var(--pill-height);
       transform: none;
       opacity: 1;
     }
