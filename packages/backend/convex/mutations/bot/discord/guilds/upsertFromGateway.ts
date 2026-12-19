@@ -85,6 +85,7 @@ export const upsert = internalMutation({
           : {}),
         botLeftAt: undefined,
         pendingCleanupAt: undefined,
+        cleanedUpForLeftAt: undefined,
         staffMetricsTracked: true,
         botInstallationVerifiedAt: incomingSyncedAt,
         lastSyncedAt: incomingSyncedAt,

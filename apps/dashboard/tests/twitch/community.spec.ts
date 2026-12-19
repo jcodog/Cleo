@@ -133,6 +133,30 @@ test("server discovery stays pending then recovers installed and installable ser
   ).toHaveLength(3)
 })
 
+test("an expired Discord session offers a fresh install", async ({ page }) => {
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=notInstalled&installSession&sessionExpired"
+  )
+  const install = page.getByRole("button", { name: "Install", exact: true })
+  await install.click()
+  await expect(page.getByText("Install session unavailable")).toBeVisible()
+  await expect(page.getByRole("button", { name: "Recheck" })).toHaveCount(0)
+  await expect(install).toBeEnabled()
+})
+
+test("the local install deadline releases the session", async ({ page }) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/add-server?community&discovery&recheck=notInstalled&installSession"
+  )
+  const install = page.getByRole("button", { name: "Install", exact: true })
+  await install.click()
+  await expect(page.getByRole("button", { name: "Recheck" })).toBeVisible()
+  await page.clock.fastForward(61000)
+  await expect(page.getByText("Install session unavailable")).toBeVisible()
+  await expect(install).toBeEnabled()
+})
+
 test("early recheck keeps watching the original Discord install", async ({
   page,
 }) => {

@@ -156,7 +156,10 @@ export const finish = internalMutation({
     )
       return null
 
-    await ctx.db.patch(guildId, { pendingCleanupAt: undefined })
+    await ctx.db.patch(guildId, {
+      pendingCleanupAt: undefined,
+      cleanedUpForLeftAt: leftAt,
+    })
     for (const table of [
       "guildConfigs",
       "guildSupportConfigs",

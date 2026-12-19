@@ -2737,6 +2737,7 @@ export declare const api: {
                 botInstallationVerifiedAt?: number;
                 botJoinedAt?: number;
                 botLeftAt?: number;
+                cleanedUpForLeftAt?: number;
                 createdAt: number;
                 description?: string;
                 discordGuildId: string;
@@ -4484,6 +4485,7 @@ export declare const internal: {
               botInstallationVerifiedAt?: number;
               botJoinedAt?: number;
               botLeftAt?: number;
+              cleanedUpForLeftAt?: number;
               createdAt: number;
               description?: string;
               discordGuildId: string;
@@ -4708,6 +4710,7 @@ export declare const internal: {
           botInstallationVerifiedAt?: number;
           botJoinedAt?: number;
           botLeftAt?: number;
+          cleanedUpForLeftAt?: number;
           createdAt: number;
           description?: string;
           discordGuildId: string;
@@ -4752,6 +4755,7 @@ export declare const internal: {
                 botInstallationVerifiedAt?: number;
                 botJoinedAt?: number;
                 botLeftAt?: number;
+                cleanedUpForLeftAt?: number;
                 createdAt: number;
                 description?: string;
                 discordGuildId: string;
@@ -4874,6 +4878,7 @@ export declare const internal: {
             botInstallationVerifiedAt?: number;
             botJoinedAt?: number;
             botLeftAt?: number;
+            cleanedUpForLeftAt?: number;
             createdAt: number;
             description?: string;
             discordGuildId: string;
@@ -7117,6 +7122,7 @@ export declare const internal: {
                 botInstallationVerifiedAt?: number;
                 botJoinedAt?: number;
                 botLeftAt?: number;
+                cleanedUpForLeftAt?: number;
                 createdAt: number;
                 description?: string;
                 discordGuildId: string;
@@ -7854,6 +7860,7 @@ export declare const internal: {
           botInstallationVerifiedAt?: number;
           botJoinedAt?: number;
           botLeftAt?: number;
+          cleanedUpForLeftAt?: number;
           createdAt: number;
           description?: string;
           discordGuildId: string;
@@ -8007,6 +8014,7 @@ export declare const internal: {
                     botInstallationVerifiedAt?: number;
                     botJoinedAt?: number;
                     botLeftAt?: number;
+                    cleanedUpForLeftAt?: number;
                     createdAt: number;
                     description?: string;
                     discordGuildId: string;

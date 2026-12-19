@@ -142,11 +142,13 @@ let purchaseView = {
 export function communityQuery(path: string, args?: unknown) {
   if (
     path === "queries/dashboard/discord/install/context:getInstallSessionStatus"
-  )
+  ) {
+    if (params.has("sessionExpired")) return { status: "notFound" }
     return {
       status: "ready",
       session: { status: installJoined ? "bot_joined" : "pending" },
     }
+  }
   if (path === "queries/dashboard/discord/guilds/auditEvents:list") {
     if (params.has("legacyAudit") && args && typeof args === "object") {
       if ("limit" in args) throw new Error("Unexpected field limit")

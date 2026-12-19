@@ -130,7 +130,7 @@ function DiscordAddServerState() {
     useState<InstallableGuildsResult | null>(null)
   const [activeGuildId, setActiveGuildId] = useState<string | null>(null)
   const [activeInstall, setActiveInstall] = useState<ActiveInstall | null>(null)
-  const [notice, setNotice] = useState<FlowNotice | null>(null)
+  const [flowNotice, setNotice] = useState<FlowNotice | null>(null)
 
   const activeInstallSession = useQuery(
     api.queries.dashboard.discord.install.context.getInstallSessionStatus,
@@ -140,6 +140,12 @@ function DiscordAddServerState() {
           installSessionId: activeInstall.installSessionId,
         }
   )
+
+  const sessionUnavailable = activeInstallSession?.status === "notFound"
+  const notice =
+    sessionUnavailable && activeGuildId === null
+      ? toCompleteNotice("notFound", undefined)
+      : flowNotice
 
   const autoCompletingInstallSessionRef =
     useRef<Id<"discordGuildInstallSessions"> | null>(null)
@@ -330,9 +336,10 @@ function DiscordAddServerState() {
       () => {
         const now = Date.now()
 
-        setActiveInstall((current) =>
-          current !== null && current.expiresAt <= now ? null : current
-        )
+        if (activeInstall && activeInstall.expiresAt <= now) {
+          setActiveInstall(null)
+          setNotice(toCompleteNotice("notFound", undefined))
+        }
         setGuildResult((current) => {
           if (current === null || !("guilds" in current)) {
             return current
@@ -358,9 +365,10 @@ function DiscordAddServerState() {
     )
 
     return () => window.clearTimeout(timeoutId)
-  }, [nextInstallSessionExpiry])
+  }, [activeInstall, nextInstallSessionExpiry])
 
   async function startOrReopenInstall(guild: InstallableGuild) {
+    if (sessionUnavailable) setActiveInstall(null)
     setActiveGuildId(guild.discordGuildId)
     setNotice(null)
 
@@ -482,7 +490,7 @@ function DiscordAddServerState() {
   const guilds = guildResult.guilds.map((guild) => {
     if (!canInstall(guild)) return guild
     const active = activeInstall?.discordGuildId === guild.discordGuildId
-    if (active && activeInstallSession?.status !== "notFound") {
+    if (active && !sessionUnavailable) {
       return {
         ...guild,
         state: "pending" as const,

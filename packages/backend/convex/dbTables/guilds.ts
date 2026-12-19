@@ -16,6 +16,7 @@ export const guilds = defineTable({
   botInstallationVerifiedAt: v.optional(v.number()),
   botLeftAt: v.optional(v.number()),
   pendingCleanupAt: v.optional(v.number()),
+  cleanedUpForLeftAt: v.optional(v.number()),
   staffMetricsTracked: v.optional(v.boolean()),
 
   lastOpenedAt: v.optional(v.number()),

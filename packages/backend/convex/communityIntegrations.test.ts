@@ -474,6 +474,14 @@ test("guild departure blocks edits immediately and purges only saved settings af
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 1)
   await f.check(false)
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.membershipId, { managementVerifiedAt: now })
+  )
+  const departed = await f.alice.query(
+    api.queries.dashboard.discord.guilds.overview.get,
+    { discordGuildId }
+  )
+  assert.ok(departed.status === "botLeft" && departed.gatewayConfirmed)
   await f.t.run(async (ctx) => {
     const shared = await ctx.db.query("twitchEventSubscriptions").unique()
     const jobs = await ctx.db.system.query("_scheduled_functions").collect()
@@ -485,6 +493,16 @@ test("guild departure blocks edits immediately and purges only saved settings af
       )
     )
   })
+
+  await f.t.mutation(gateway.upsertFromGateway.upsert, {
+    discordGuildId,
+    name: "Back after cleanup",
+    lastSyncedAt: ++now,
+  })
+  const rejoined = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.ok(rejoined)
+  assert.equal(rejoined.botLeftAt, undefined)
+  assert.equal(rejoined.cleanedUpForLeftAt, undefined)
 })
 
 test("guild departure arriving before the first join fences its delayed delivery", async () => {
@@ -552,7 +570,15 @@ test("guild departure cleanup ignores a rejoin and a newer departure", async (t)
   now += day
   await f.t.mutation(gateway.markBotLeft.finish, stale)
   await f.check(true)
-  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt: now })
+  const secondLeave = now
+  now += 1000 // Delayed delivery still gets a full day from receipt.
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    leftAt: secondLeave,
+  })
+  const departedAgain = await f.t.run((ctx) => ctx.db.get(f.guildId))
+  assert.equal(departedAgain?.botLeftAt, secondLeave)
+  assert.equal(departedAgain?.pendingCleanupAt, now + day)
   now += day
   await f.t.mutation(gateway.markBotLeft.finish, stale)
   await f.check(true)

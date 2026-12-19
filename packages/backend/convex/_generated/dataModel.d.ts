@@ -2565,6 +2565,7 @@ export type DataModel = {
       botInstallationVerifiedAt?: number;
       botJoinedAt?: number;
       botLeftAt?: number;
+      cleanedUpForLeftAt?: number;
       createdAt: number;
       description?: string;
       discordGuildId: string;
@@ -2591,6 +2592,7 @@ export type DataModel = {
       | "botInstallationVerifiedAt"
       | "botJoinedAt"
       | "botLeftAt"
+      | "cleanedUpForLeftAt"
       | "createdAt"
       | "description"
       | "discordGuildId"
