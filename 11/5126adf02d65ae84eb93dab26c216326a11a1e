@@ -1,0 +1,21 @@
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_48ed4133045460::t_7aea4262767d21 766-770
+packages/backend/convex/_generated/api.d.ts
+  s_48ed4133045460::t_917b7db079104b 2888,2944
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "115126adf02d65ae84eb93dab26c216326a11a1e",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "unknown"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
