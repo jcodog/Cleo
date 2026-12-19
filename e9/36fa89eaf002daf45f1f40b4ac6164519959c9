@@ -1,0 +1,31 @@
+apps/dashboard/tests/twitch/community-fixture.tsx
+  s_48ed4133045460::t_9ebe253766660e 457-459,461-469,471-477,481-484
+  s_48ed4133045460::t_81f17f06b26ee8 460,470
+apps/dashboard/tests/twitch/community.spec.ts
+  s_48ed4133045460::t_9ebe253766660e 136-139,141-170,172-179
+  s_48ed4133045460::t_3f5b3d455616c8 171
+  s_48ed4133045460::t_abab5a4d689533 140
+apps/dashboard/src/features/add-server/DiscordAddServerPageShell.tsx
+  s_48ed4133045460::t_b23b425e06e9c0 4,109-112,199-200,202-205,207-212,215-217,236-241,243-245,247-250,254-255,259-262,279-282,290-292,294-296,298-307,309,390,396,401-406,471,485,496,498,525,788-793,800
+  s_48ed4133045460::t_53719bc2af34e6 231-234,888
+  s_48ed4133045460::t_9f30e440a68631 284,288-289,293,308
+  s_48ed4133045460::t_bdf10d5de09fe3 285-287,297
+  s_48ed4133045460::t_3f5b3d455616c8 213,857,938,941
+  s_48ed4133045460::t_7564e15373584f 206,214,218-230,235,251-253,263,271,274-275,277-278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e936fa89eaf002daf45f1f40b4ac6164519959c9",
+  "prompts": {},
+  "sessions": {
+    "s_48ed4133045460": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28645-8b5c-7761-88e5-cbc81ea445b2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
