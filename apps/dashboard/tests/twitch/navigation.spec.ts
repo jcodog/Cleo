@@ -56,7 +56,7 @@ test("slow sign-in and reload never paint a denial before verified access", asyn
   }
 })
 
-test("elapsed membership expiry removes protected settings without a directory change", async ({
+test("idle time alone does not close an authorised workspace", async ({
   page,
 }) => {
   await page.clock.install()
@@ -66,10 +66,43 @@ test("elapsed membership expiry removes protected settings without a directory c
   const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
   await expect(server).toBeVisible()
   await page.clock.fastForward(241000)
-  await expect(server).toHaveCount(0)
+  await expect(server).toBeVisible()
   await expect(
     page.getByText("Verification expired", { exact: true })
+  ).toHaveCount(0)
+})
+
+test("verification recovery preserves an open welcome draft without exposing controls during a gap", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready"
+  )
+  const subtext = page.getByLabel("Card subtext")
+  await subtext.fill("Keep this draft")
+  await page.clock.fastForward(301000)
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  await expect(
+    page.getByText(/Checking Discord access. Save again/)
   ).toBeVisible()
+  await expect(subtext).toHaveValue("Keep this draft")
+  const change = (status: string, overview: string) =>
+    page.evaluate(
+      (detail) =>
+        dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+      { status, overview }
+    )
+  await change("expired", "forbidden")
+  await expect(subtext).toBeHidden()
+  await page.getByRole("button", { name: "Verify Discord access" }).click()
+  await change("unavailable", "forbidden")
+  await expect(
+    page.getByText("Verification unavailable", { exact: true })
+  ).toBeVisible()
+  await expect(subtext).toBeHidden()
+  await change("ready", "ready")
+  await expect(subtext).toHaveValue("Keep this draft")
 })
 
 test("a ready overview without directory proof settles without protected access", async ({

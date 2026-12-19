@@ -83,10 +83,12 @@ export function WorkspaceState({
   description,
   icon: Icon,
   title,
+  retry,
 }: {
   description: string
   icon: typeof IconServer
   title: string
+  retry?: () => void
 }): JSX.Element {
   return (
     <main className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 py-6 md:px-6 md:py-8">
@@ -98,6 +100,15 @@ export function WorkspaceState({
           <EmptyTitle>{title}</EmptyTitle>
           <EmptyDescription>{description}</EmptyDescription>
         </EmptyHeader>
+        {retry && (
+          <button
+            type="button"
+            className={buttonVariants({ variant: "outline" })}
+            onClick={retry}
+          >
+            Verify Discord access
+          </button>
+        )}
         <Link
           className={buttonVariants({ variant: "outline" })}
           href="/dashboard"

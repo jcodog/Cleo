@@ -8,3 +8,8 @@ export function useDiscordSyncPending() {
   const status = useContext(DiscordSyncContext)
   return status === "idle" || status === "syncing"
 }
+
+export const DiscordVerificationContext = createContext<{
+  discordUserId: string
+  retry?: () => void
+}>({ discordUserId: "unlinked" })

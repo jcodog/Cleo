@@ -433,17 +433,25 @@ export async function communityWrite(
           : "ready",
     }
   if (path === "actions/dashboard/discord/guilds/syncDashboardGuilds:sync") {
-    discoveryRequests++
-    if (!progress || discoveryRequests === 3)
-      progress = {
-        state: discoveryRequests < 3 ? "pending" : "complete",
-        ticket: { id: "fixture-refresh", revision: 1 },
-        observedAt: verifiedAt,
-      }
+    const snapshot = {
+      ticket: { id: "fixture-refresh", revision: 1 },
+      observedAt: verifiedAt,
+    }
+    if (params.has("hydration") || params.has("workspacePending")) {
+      progress = { ...snapshot, state: "pending" }
+      notify()
+      setTimeout(
+        () => {
+          progress = { ...snapshot, state: "complete" }
+          notify()
+        },
+        params.has("workspacePending") ? 500 : 50
+      )
+      return { status: "verificationPending", guilds: [] }
+    }
+    progress = { ...snapshot, state: "complete" }
     notify()
-    return discoveryRequests < 3
-      ? { status: "verificationPending", guilds: [] }
-      : { status: "ready", verifiedAt, guilds: [] }
+    return { status: "ready", verifiedAt, guilds: [] }
   }
   if (path === "premiumActions:portal") {
     window.dispatchEvent(
@@ -737,11 +745,13 @@ function NavigationFixture() {
               section={
                 pathname.endsWith("/settings")
                   ? "settings"
-                  : pathname.endsWith("/moderation")
-                    ? "moderation"
-                    : pathname.endsWith("/logs")
-                      ? "logs"
-                      : undefined
+                  : pathname.endsWith("/welcome")
+                    ? "welcome"
+                    : pathname.endsWith("/moderation")
+                      ? "moderation"
+                      : pathname.endsWith("/logs")
+                        ? "logs"
+                        : undefined
               }
             />
           ) : pathname.endsWith("/premium") ? (

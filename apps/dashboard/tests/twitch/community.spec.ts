@@ -256,7 +256,7 @@ test("personal installation remains available in the existing Add flow", async (
   await expect(page).toHaveURL(/integration_type=1/)
 })
 
-test("dashboard hydration resumes pending checkpoints, replaces historical ready caches and stops polling on completion", async ({
+test("dashboard hydration observes queued completion once and replaces historical ready caches", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -275,8 +275,7 @@ test("dashboard hydration resumes pending checkpoints, replaces historical ready
   const total = (await calls(page)).filter((call) =>
     call.path.endsWith("syncDashboardGuilds:sync")
   ).length
-  expect(total).toBeGreaterThanOrEqual(3)
-  expect(total).toBeLessThanOrEqual(5)
+  expect(total).toBe(1)
   await page.getByRole("button", { name: /Rerender fixture/ }).click()
   expect(
     (await calls(page)).filter((call) =>
