@@ -454,10 +454,34 @@ export async function communityWrite(
         : "consentRequired"
   if (path === "communityActions:installAccount")
     return "https://discord.com/oauth2/authorize?integration_type=1&scope=applications.commands"
+  if (path === "actions/dashboard/discord/install/createServerInstall:create") {
+    return {
+      status: "pendingBotSync",
+      discordGuildId: (args as { discordGuildId: string }).discordGuildId,
+    }
+  }
+  if (path === "actions/dashboard/discord/guilds/verifyInstalled:verify") {
+    const { discordGuildId } = args as { discordGuildId: string }
+    const status = params.get("recheck")
+    if (status === "installed")
+      return {
+        status,
+        discordGuildId,
+        targetPath: "/dashboard/" + discordGuildId,
+      }
+    if (status === "forbidden")
+      return { status, discordGuildId, reason: "missingManageGuildPermission" }
+    if (status === "botVerificationUnavailable")
+      return { status, discordGuildId, reason: "discordApiUnavailable" }
+    return { status, discordGuildId }
+  }
   if (path === "actions/dashboard/discord/install/listInstallableGuilds:list") {
     discoveryRequests++
     if (params.has("discoveryFailure")) throw new Error("Provider unavailable")
-    if (discoveryRequests <= 2 || params.has("discoveryPending"))
+    if (
+      !params.has("recheck") &&
+      (discoveryRequests <= 2 || params.has("discoveryPending"))
+    )
       return { status: "verificationPending", guilds: [] }
     return {
       status: "ready",

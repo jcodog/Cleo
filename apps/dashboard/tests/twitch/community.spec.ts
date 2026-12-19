@@ -133,6 +133,50 @@ test("server discovery stays pending then recovers installed and installable ser
   ).toHaveLength(3)
 })
 
+for (const outcome of [
+  "installed",
+  "notInstalled",
+  "forbidden",
+  "botVerificationUnavailable",
+]) {
+  test("pending server sync rechecks " + outcome, async ({ page }) => {
+    await page.goto(
+      "/dashboard/add-server?community&discovery&recheck=" + outcome
+    )
+    const install = page.getByRole("button", { name: "Install", exact: true })
+    const recheck = page.getByRole("button", { name: "Recheck" })
+    const finishing = page.getByText("Finishing", { exact: true })
+    await install.click()
+    await expect(finishing).toBeVisible()
+    await expect(install).toHaveCount(0)
+    await recheck.click()
+    if (outcome === "installed") {
+      await expect(page).toHaveURL(/\/dashboard\/444444444444444444$/)
+      return
+    }
+    await expect(page).toHaveURL(/\/dashboard\/add-server/)
+    if (outcome === "botVerificationUnavailable") {
+      await expect(
+        page.getByText("Bot verification unavailable", { exact: true })
+      ).toBeVisible()
+      await expect(recheck).toBeEnabled()
+      await expect(install).toHaveCount(0)
+      return
+    }
+    await expect(finishing).toHaveCount(0)
+    await expect(recheck).toHaveCount(0)
+    if (outcome === "notInstalled") {
+      await expect(install).toBeEnabled()
+    } else {
+      await expect(page.getByText("Server access unavailable")).toBeVisible()
+      await expect(install).toHaveCount(0)
+    }
+    await expect(
+      page.getByText("Installed community", { exact: true })
+    ).toBeVisible()
+  })
+}
+
 test("discovery failures are unavailable rather than successful empty server lists", async ({
   page,
 }) => {
