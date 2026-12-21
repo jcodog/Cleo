@@ -75,9 +75,18 @@ test("live notification form fixes owner source, handles linking, destinations, 
       { id: "role", name: "Viewers" },
     ],
   }
+  const errors: string[] = []
+  t.mock.module("@workspace/ui/components/sonner", {
+    exports: { toast: { error: (message: string) => errors.push(message) } },
+  })
+  let attempts = 0
   t.mock.module("react", {
     exports: {
       ...React,
+      useContext: () => (request: () => Promise<unknown>) => {
+        attempts++
+        return request()
+      },
       useId: () => "channel-select",
       useState: (initial: unknown) => {
         if (
@@ -367,13 +376,13 @@ test("live notification form fixes owner source, handles linking, destinations, 
   mention("none")
   saveFailure = true
   await save()
-  assert.ok(slots.includes("Save failed"))
+  assert.match(errors.at(-1)!, /couldn't confirm/)
   saveFailure = false
   await save()
   assert.equal(button().props.disabled, true)
   saveFailure = true
   await toggle(true)
-  assert.ok(slots.includes("Save failed"))
+  assert.match(errors.at(-1)!, /couldn't confirm/)
   assert.equal(
     elements(render()).find((node) => node.type === "Switch")?.props.checked,
     false
@@ -396,9 +405,12 @@ test("live notification form fixes owner source, handles linking, destinations, 
     .props.onClick!()
   assert.equal(slots[0], 1)
   optionsStatus = "ready"
+  const beforeRetry = attempts
   elements(render()).find((node) => text(node) === "Retry subscription")!.props
     .onClick!()
   await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(attempts, beforeRetry + 1)
+  assert.equal(errors.length, 2)
   assert.equal((saves.at(-1) as { retry?: boolean }).retry, true)
   hookError = true
   view = { ...ready, isOwner: true }

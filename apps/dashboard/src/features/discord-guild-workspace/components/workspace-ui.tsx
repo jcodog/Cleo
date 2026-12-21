@@ -185,10 +185,8 @@ export function BotStatusBadge({
 }
 
 export function SaveStatus({
-  errorMessage,
   state,
 }: {
-  errorMessage: string | null
   state: SaveState
 }): JSX.Element | null {
   if (state === "success") {
@@ -197,18 +195,6 @@ export function SaveStatus({
         <IconCircleCheck aria-hidden />
         <AlertTitle>Saved</AlertTitle>
         <AlertDescription>Your changes were saved.</AlertDescription>
-      </Alert>
-    )
-  }
-
-  if (state === "error") {
-    return (
-      <Alert variant="destructive">
-        <IconAlertTriangle aria-hidden />
-        <AlertTitle>Save failed</AlertTitle>
-        <AlertDescription>
-          {errorMessage ?? "Try again or refresh this workspace."}
-        </AlertDescription>
       </Alert>
     )
   }

@@ -1,6 +1,7 @@
 "use client"
+import { GuildActionContext, reportGuildError } from "../guildAction"
 
-import { useState, type FormEvent } from "react"
+import { useContext, useState, type FormEvent } from "react"
 import { useClerk } from "@clerk/nextjs"
 import { useAction } from "convex/react"
 import Link from "next/link"
@@ -36,7 +37,7 @@ import {
   getTwitchSourceFeedback,
 } from "../lib/liveNotifications"
 import { SaveStatus } from "../components/workspace-ui"
-import { getErrorMessage } from "../lib/format"
+
 import type { GuildOverview, SaveState } from "../types"
 
 /** Show verification recovery before exposing a server's live-notification controls. */
@@ -102,8 +103,8 @@ function LiveNotificationsForm({
       ? (view.config.liveNotificationRoleId ?? "")
       : ""
   )
+  const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [error, setError] = useState<string | null>(null)
   const [persisted, setPersisted] = useState({
     channelId: view.config.liveNotificationChannelId ?? "",
     mode: view.config.liveNotificationMentionMode,
@@ -157,7 +158,6 @@ function LiveNotificationsForm({
       : options
   const markDirty = () => {
     setSaveState("idle")
-    setError(null)
   }
   /** Save either validated draft fields or the persisted destination during lifecycle retries. */
   async function persist(
@@ -167,27 +167,28 @@ function LiveNotificationsForm({
   ) {
     if (disabled || (useDraft && !valid)) return
     setSaveState("saving")
-    setError(null)
     try {
-      const savedRevision = await update({
-        discordGuildId,
-        liveNotificationsEnabled: nextEnabled,
-        ...(retry ? { retry: true } : {}),
-        liveNotificationChannelId:
-          (useDraft ? channelId : persisted.channelId) || undefined,
-        liveNotificationMentionMode: useDraft ? mode : persisted.mode,
-        liveNotificationRoleId:
-          (useDraft ? mode : persisted.mode) === "role"
-            ? (useDraft ? roleId : persisted.roleId) || undefined
-            : undefined,
-      })
+      const savedRevision = await run(() =>
+        update({
+          discordGuildId,
+          liveNotificationsEnabled: nextEnabled,
+          ...(retry ? { retry: true } : {}),
+          liveNotificationChannelId:
+            (useDraft ? channelId : persisted.channelId) || undefined,
+          liveNotificationMentionMode: useDraft ? mode : persisted.mode,
+          liveNotificationRoleId:
+            (useDraft ? mode : persisted.mode) === "role"
+              ? (useDraft ? roleId : persisted.roleId) || undefined
+              : undefined,
+        })
+      )
       setSaveState("success")
       setRemoteRevision(savedRevision)
       setEnabled(nextEnabled)
       if (useDraft) setPersisted({ channelId, mode, roleId })
     } catch (failure) {
-      setSaveState("error")
-      setError(getErrorMessage(failure))
+      setSaveState("idle")
+      reportGuildError(failure)
     }
   }
   /** Submit changed settings without turning a form submission into page navigation. */
@@ -361,7 +362,7 @@ function LiveNotificationsForm({
             : "The Twitch subscription is unavailable. Retry the subscription or try again later."}
         </p>
       )}
-      <SaveStatus state={saveState} errorMessage={error} />
+      <SaveStatus state={saveState} />
       <div className="flex gap-3">
         <Button
           type="submit"

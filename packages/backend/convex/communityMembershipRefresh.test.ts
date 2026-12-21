@@ -80,6 +80,35 @@ test("normal dashboard refresh restores expired evidence only after full current
     evidence
   )
 })
+test("Discord membership reads retry only a rejected OAuth credential and recheck identity", async (t) => {
+  const { readDiscordMemberships } = await import("./lib/communityRefresh")
+  let tokens = 0
+  let status = 401
+  let identities = 0
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes("oauth_access_tokens"))
+      return Response.json([{ token: String(++tokens) }])
+    if (url.endsWith("/users/@me")) {
+      identities++
+      return Response.json({ id: discordUserId })
+    }
+    return tokens === 2 ? Response.json([]) : new Response(null, { status })
+  }
+  assert.deepEqual(await readDiscordMemberships("manager", discordUserId), [])
+  assert.equal(identities, 2)
+  for (status of [401, 403, 429, 503]) {
+    const before = tokens
+    await assert.rejects(readDiscordMemberships("manager", discordUserId), {
+      status,
+    })
+    assert.equal(tokens - before, status === 401 ? 2 : 1)
+  }
+})
 const discordUserId = "111111111111111111"
 async function fixture(count = 1) {
   const t = convexTest(schema, modules)

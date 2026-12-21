@@ -2,7 +2,8 @@
 
 import { useExpired } from "../app-shell/useExpired"
 import { Activity, useContext, useEffect, useRef, useState } from "react"
-import { toast } from "@workspace/ui/components/sonner"
+import { GuildActionContext } from "./guildAction"
+import { ConvexError } from "convex/values"
 import { useAuth } from "@clerk/nextjs"
 import { usePathname, useRouter } from "next/navigation"
 import { api } from "@workspace/backend/convex/_generated/api.js"
@@ -12,7 +13,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@workspace/ui/components/alert"
-import { useConvexAuth, useMutation, useQuery } from "convex/react"
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react"
 
 import { getRouteDiscordGuildId } from "@/features/app-shell/routes"
 import {
@@ -188,11 +189,11 @@ export function DiscordGuildWorkspacePageShell({
   if (hasVerifiedAccess || temporaryGap) {
     return (
       <WorkspaceReadyView
-        key={accessKey}
+        key={`${accessKey}:${section}`}
         isBotLeft={shownOverview?.status === "botLeft"}
         overview={hasVerifiedAccess ? shownOverview.overview : undefined}
         section={section}
-        retry={retryVerification}
+        expired={currentDirectory?.status === "expired"}
         pending={pending || currentDirectory?.status === "pending"}
       />
     )
@@ -249,15 +250,14 @@ export function DiscordGuildWorkspacePageShell({
         : (currentDirectory?.status ?? "ready")
     const titles = {
       pending: "Checking Discord access",
-      expired: "Verification expired",
+      expired: "Server unavailable",
       unavailable: "Verification unavailable",
       missingDiscord: "Connect Discord",
       ready: "Access not available",
     }
     const descriptions = {
       pending: "Server tools are currently unavailable.",
-      expired:
-        "Verify your Discord permissions to keep working on this server.",
+      expired: "Cleo couldn’t load this server right now.",
       unavailable: "Cleo couldn't confirm your Discord permissions right now.",
       missingDiscord:
         "Connect your Discord identity in your Cleo account before opening this server.",
@@ -286,76 +286,90 @@ function WorkspaceReadyView({
   isBotLeft,
   overview: live,
   section,
-  retry,
+  expired,
   pending,
 }: {
   isBotLeft: boolean
   overview?: GuildOverview
   section: DiscordGuildSection
-  retry?: () => void
+  expired: boolean
   pending: boolean
 }) {
-  // Keep local form state mounted during a verification gap. Only a live
-  // authorised overview can reveal it again within this account and guild.
+  const refresh = useAction(api.communityActions.refreshEligibility)
+  const active = useRef(false)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+  // Expiry alone preserves an already open editor. Its next request still
+  // has to pass the server guard after a fresh membership read.
   const [previous, setPrevious] = useState(live)
   if (live && previous !== live) setPrevious(live)
   const overview = live ?? previous
+  const visible = !!live || (expired && !!previous)
+  async function run<T>(request: () => Promise<T>) {
+    if (!visible || isBotLeft)
+      throw new DOMException("Unavailable", "AbortError")
+    const verifiedAt = live?.membership.managementVerifiedAt
+    if (!verifiedAt || verifiedAt + 300000 <= Date.now()) {
+      try {
+        await refresh({})
+      } catch (error) {
+        if (error instanceof ConvexError) throw error
+        throw new ConvexError(
+          "Cleo couldn't check your Discord permissions. Try again."
+        )
+      }
+      if (!active.current)
+        throw new DOMException("Workspace changed", "AbortError")
+    }
+    return request()
+  }
   const pageTitle = DISCORD_GUILD_SECTION_TITLES[section]
 
   return (
     <>
-      {!live &&
+      {!visible &&
         (pending ? (
           <WorkspaceSkeleton title={pageTitle} />
         ) : (
           <WorkspaceState
             title="Verification unavailable"
-            description="Verify your Discord permissions to keep working on this server."
+            description="Cleo couldn’t load this server right now."
             icon={IconAlertTriangle}
-            retry={retry}
           />
         ))}
       {overview && (
-        <Activity mode={live ? "visible" : "hidden"}>
-          <main
-            onSubmitCapture={(event) => {
-              const verifiedAt = live?.membership.managementVerifiedAt
-              if (verifiedAt && verifiedAt + 300000 > Date.now() && !isBotLeft)
-                return
-              event.preventDefault()
-              event.stopPropagation()
-              if (!retry || !live || isBotLeft) return
-              retry()
-              toast.info(
-                "Checking Discord access. Save again once verification finishes."
-              )
-            }}
-            className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8"
-          >
-            <WorkspaceHeader
-              isBotLeft={isBotLeft}
-              overview={overview}
-              title={pageTitle}
-              guildFirst={section !== "moderation" && section !== "logs"}
-            />
+        <Activity mode={visible ? "visible" : "hidden"}>
+          <GuildActionContext value={run}>
+            <main className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8">
+              <WorkspaceHeader
+                isBotLeft={isBotLeft}
+                overview={overview}
+                title={pageTitle}
+                guildFirst={section !== "moderation" && section !== "logs"}
+              />
 
-            {isBotLeft ? (
-              <Alert variant="destructive">
-                <IconAlertTriangle aria-hidden />
-                <AlertTitle>Bot Not Present</AlertTitle>
-                <AlertDescription>
-                  Cleo is no longer in this Discord server. Add Cleo again
-                  before changing configuration.
-                </AlertDescription>
-              </Alert>
-            ) : null}
+              {isBotLeft ? (
+                <Alert variant="destructive">
+                  <IconAlertTriangle aria-hidden />
+                  <AlertTitle>Bot Not Present</AlertTitle>
+                  <AlertDescription>
+                    Cleo is no longer in this Discord server. Add Cleo again
+                    before changing configuration.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-            <WorkspaceSection
-              isBotLeft={isBotLeft}
-              overview={overview}
-              section={section}
-            />
-          </main>
+              <WorkspaceSection
+                isBotLeft={isBotLeft}
+                overview={overview}
+                section={section}
+              />
+            </main>
+          </GuildActionContext>
         </Activity>
       )}
     </>

@@ -12,14 +12,16 @@ import {
   verifyOwnerTwitch,
   verifyLiveNotificationSource,
 } from "./lib/verifyOwnerTwitch"
+import { verifyBotCanAccessDiscordGuild } from "./actions/dashboard/discord/lib/restAccess"
 import {
-  verifyBotCanAccessDiscordGuild,
-  verifyUserCanManageDiscordGuild,
-} from "./actions/dashboard/discord/lib/restAccess"
-import {
+  canManageInstalledGuild,
   fetchDiscordGuildChannels,
   fetchDiscordGuildRoles,
 } from "./lib/discordRest"
+import {
+  readDiscordMemberships,
+  throwDiscordCredentialError,
+} from "./lib/communityRefresh"
 import { liveWorkspace } from "./lib/twitchLiveValidators"
 import type { Doc } from "./_generated/dataModel"
 import type { FunctionReturnType } from "convex/server"
@@ -127,16 +129,41 @@ export const update = action({
     })
     if (context.guild.botLeftAt !== undefined)
       throw new ConvexError("Cleo is no longer in this server.")
-    const manager = await verifyUserCanManageDiscordGuild({
-      clerkUserId: context.user.clerkUserId,
-      discordGuildId: args.discordGuildId,
-    })
-    if (manager.status !== "ready")
+    const observedAt = Date.now()
+    const { discord } = await ctx.runQuery(internal.communityRoles.account, {})
+    const guilds = await readDiscordMemberships(
+      context.user.clerkUserId,
+      discord.providerAccountId
+    ).catch((error: unknown) => {
+      throwDiscordCredentialError(error)
       throw new ConvexError(
-        manager.status === "forbidden"
-          ? "Manage Server permission is required."
-          : "Discord management authority is unavailable. Try again."
+        "Cleo couldn’t check your Discord permissions. Try again."
       )
+    })
+    const guild = guilds.find((row) => row.id === args.discordGuildId)
+    if (guild && !guild.owner && !/^\d+$/.test(guild.permissions ?? ""))
+      throw new ConvexError(
+        "Discord didn't return this server's permissions. Try again."
+      )
+    if (
+      !guild ||
+      !canManageInstalledGuild({
+        isOwner: guild.owner,
+        permissions: guild.permissions,
+      })
+    ) {
+      // Reconcile the complete, identity-checked list, never a partial page.
+      await ctx.runMutation(internal.communityRoles.refreshGuilds, {
+        userId: context.user._id,
+        discordUserId: discord.providerAccountId,
+        observedAt,
+        guilds,
+      })
+      throw new ConvexError({
+        code: "MANAGEMENT_LOST",
+        message: "Manage Server permission is required.",
+      })
+    }
     const bot = await verifyBotCanAccessDiscordGuild(args.discordGuildId)
     if (bot.status !== "ready")
       throw new ConvexError("Cleo's Discord access is unavailable.")

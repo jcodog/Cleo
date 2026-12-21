@@ -7,7 +7,6 @@ import type { FunctionReturnType } from "convex/server"
 import {
   LiveNotificationsDisplayCache,
   liveDisplayKey,
-  LIVE_DISPLAY_TTL_MS,
   type LiveDisplay,
 } from "../lib/liveNotificationsDisplayCache"
 export type LiveNotificationsView = FunctionReturnType<
@@ -123,24 +122,9 @@ export function useLiveNotifications(discordGuildId: string) {
   // evidence change selects a new key and cannot inherit the previous source.
   const display = key
     ? (cache.read(key) ??
-      (verified?.key === key &&
-      (verified.display.source.status === "unavailable" ||
-        verified.display.source.status === "configurationUnavailable")
-        ? verified.display
-        : undefined))
+      (verified?.key === key ? verified.display : undefined))
     : undefined
   const view = projection && display ? { ...projection, ...display } : undefined
-  useEffect(() => {
-    if (!display) return
-    const timer = setTimeout(
-      () => {
-        setVerified(undefined)
-        setReloadCount((value) => value + 1)
-      },
-      Math.max(0, display.verifiedAt + LIVE_DISPLAY_TTL_MS - Date.now())
-    )
-    return () => clearTimeout(timer)
-  }, [display, key])
   const error =
     snapshot === projectionUnavailable || (!display && !!key && failure === key)
   return {

@@ -2,6 +2,8 @@ import React, { useState, useEffect } from "react"
 import { createRoot } from "react-dom/client"
 import { ConvexProvider, ConvexReactClient } from "convex/react"
 import { getFunctionName } from "convex/server"
+import { ConvexError } from "convex/values"
+import { Toaster } from "@workspace/ui/components/sonner"
 import { LiveNotificationsSection } from "../../src/features/discord-guild-workspace/sections/LiveNotificationsSection"
 import type { GuildOverview } from "../../src/features/discord-guild-workspace/types"
 import type { LiveNotificationsView } from "../../src/features/discord-guild-workspace/sections/useLiveNotifications"
@@ -55,7 +57,7 @@ client.action = async (reference, args) => {
     return new Promise((resolve) => pending.push(resolve))
   if (name === "liveNotificationActions:update") {
     if (window.liveFixture.rejectSaves)
-      throw Error("Fresh provider verification rejected this save")
+      throw new ConvexError("Fresh provider verification rejected this save")
     window.liveFixture.saves.push(args)
     return 10
   }
@@ -111,6 +113,7 @@ function Fixture() {
   }, [])
   return (
     <ConvexProvider client={client}>
+      <Toaster />
       {visible ? (
         <LiveNotificationsSection
           overview={{ discordGuildId: guild } as GuildOverview}

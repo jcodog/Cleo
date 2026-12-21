@@ -78,14 +78,16 @@ export function DashboardDiscordHydrator({
       : null
   const [sync, setSync] = useState<{
     scope: string
-    status: "ready" | "error" | "waiting"
+    status: "ready" | "error" | "waiting" | "timedOut"
     previous?: typeof progress
   } | null>(null)
   if (!scope && sync) setSync(null)
   const status = !scope
     ? "idle"
     : sync?.scope === scope && sync.status !== "waiting"
-      ? sync.status
+      ? sync.status === "timedOut"
+        ? "error"
+        : sync.status
       : "syncing"
   const reportStatus = useEffectEvent((status: DashboardDiscordSyncStatus) =>
     onStatusChange?.(status)
@@ -111,9 +113,10 @@ export function DashboardDiscordHydrator({
     const observation = currentProgress()
     if (
       observation?.state === "complete" &&
-      observation.observedAt === cachedAt &&
-      cachedAt > Date.now() - 300000 &&
-      cachedAt <= Date.now()
+      cachedAt > 0 &&
+      observation.observedAt >= cachedAt &&
+      observation.observedAt > Date.now() - 300000 &&
+      observation.observedAt <= Date.now()
     ) {
       queueMicrotask(() => {
         if (!controller.signal.aborted) settle("ready")
@@ -182,7 +185,12 @@ export function DashboardDiscordHydrator({
   // Discord continues queued verification on the backend. Watch the existing
   // progress subscription rather than calling the action again while it runs.
   useEffect(() => {
-    if (!scope || sync?.scope !== scope || sync.status !== "waiting") return
+    if (
+      !scope ||
+      sync?.scope !== scope ||
+      (sync.status !== "waiting" && sync.status !== "timedOut")
+    )
+      return
     if (
       !progress ||
       progress.state === "pending" ||
@@ -193,8 +201,9 @@ export function DashboardDiscordHydrator({
         progress.ticket.id === sync.previous.ticket.id &&
         progress.ticket.revision === sync.previous.ticket.revision)
     ) {
+      if (sync.status === "timedOut") return
       const timeout = setTimeout(() => {
-        setSync({ scope, status: "error" })
+        setSync({ ...sync, status: "timedOut" })
         reportStatus("error")
       }, 20_000)
       return () => clearTimeout(timeout)
@@ -221,7 +230,7 @@ export function DashboardDiscordHydrator({
   if (onStatusChange) return null
   return (
     <DiscordSyncContext value={status}>
-      {status === "error" && (
+      {!guildId && status === "error" && (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
@@ -234,7 +243,10 @@ export function DashboardDiscordHydrator({
         </div>
       )}
       <DiscordVerificationContext
-        value={{ discordUserId, retry: status === "ready" ? retry : undefined }}
+        value={{
+          discordUserId,
+          retry: status === "ready" || status === "error" ? retry : undefined,
+        }}
       >
         {children}
       </DiscordVerificationContext>

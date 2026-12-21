@@ -1,4 +1,5 @@
 "use client"
+import { GuildActionContext, reportGuildError } from "../guildAction"
 
 import { useContext, useState, type FormEvent } from "react"
 import Link from "next/link"
@@ -29,7 +30,7 @@ import { MODERATION_ROLLOUT_LOCKED } from "@workspace/shared/moderation"
 
 import { ModerationDrafts } from "../ModerationDrafts"
 import { toOptionalChannelValue } from "../lib/config"
-import { formatDateTime, getErrorMessage, toTitleCase } from "../lib/format"
+import { formatDateTime, toTitleCase } from "../lib/format"
 import {
   DiscordChannelSelect,
   useDiscordConfigOptions,
@@ -64,8 +65,8 @@ export function ModerationSection({
   const savedChannel = overview.guildConfig?.modLogChannelId ?? ""
   const modLogChannelId = channels[id] ?? savedChannel
   const unsaved = channels[id] !== undefined
+  const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -75,16 +76,17 @@ export function ModerationSection({
     }
 
     setSaveState("saving")
-    setErrorMessage(null)
 
     try {
-      await updateWorkspaceSection({
-        discordGuildId: overview.discordGuildId,
-        modules: { moderationEnabled },
-        channels: {
-          modLogChannelId: toOptionalChannelValue(modLogChannelId),
-        },
-      })
+      await run(() =>
+        updateWorkspaceSection({
+          discordGuildId: overview.discordGuildId,
+          modules: { moderationEnabled },
+          channels: {
+            modLogChannelId: toOptionalChannelValue(modLogChannelId),
+          },
+        })
+      )
       setChannels((current) =>
         current[id] === modLogChannelId
           ? { ...current, [id]: undefined }
@@ -92,8 +94,8 @@ export function ModerationSection({
       )
       setSaveState("success")
     } catch (error) {
-      setSaveState("error")
-      setErrorMessage(getErrorMessage(error))
+      setSaveState("idle")
+      reportGuildError(error)
     }
   }
 
@@ -129,7 +131,6 @@ export function ModerationSection({
                   onCheckedChange={(checked) => {
                     setModerationEnabled(checked)
                     setSaveState("idle")
-                    setErrorMessage(null)
                   }}
                 />
                 <FieldContent>
@@ -151,7 +152,6 @@ export function ModerationSection({
                   [id]: value === savedChannel ? undefined : value,
                 }))
                 setSaveState("idle")
-                setErrorMessage(null)
               }}
               optionsState={optionsState}
               value={modLogChannelId}
@@ -165,7 +165,7 @@ export function ModerationSection({
                 ? "Unsaved destination. Your edit stays in this tab until you save or discard it."
                 : null}
             </p>
-            <SaveStatus state={saveState} errorMessage={errorMessage} />
+            <SaveStatus state={saveState} />
 
             <div className="flex flex-wrap gap-2">
               {unsaved && (
@@ -176,7 +176,6 @@ export function ModerationSection({
                   onClick={() => {
                     setChannels((current) => ({ ...current, [id]: undefined }))
                     setSaveState("idle")
-                    setErrorMessage(null)
                   }}
                 >
                   Discard changes

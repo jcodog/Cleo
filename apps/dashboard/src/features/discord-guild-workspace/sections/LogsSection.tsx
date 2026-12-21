@@ -1,6 +1,8 @@
 "use client"
+import { GuildActionContext, reportGuildError } from "../guildAction"
 
-import { useState, type FormEvent } from "react"
+import { useContext, useState, type FormEvent } from "react"
+import { toast } from "@workspace/ui/components/sonner"
 import { IconRefresh } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import {
@@ -36,7 +38,7 @@ import {
   DiscordChannelSelect,
   useDiscordConfigOptions,
 } from "../components/ConfigSelectors"
-import { formatDateTime, getErrorMessage, toTitleCase } from "../lib/format"
+import { formatDateTime, toTitleCase } from "../lib/format"
 import { toOptionalChannelValue } from "../lib/config"
 import {
   IconAlertTriangle,
@@ -76,6 +78,7 @@ export function LogsSection({
   const syncAuditLogs = useAction(
     api.actions.dashboard.discord.guilds.syncAuditLogs.sync
   )
+  const run = useContext(GuildActionContext)
   const [syncState, setSyncState] = useState<SaveState>("idle")
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
 
@@ -128,7 +131,9 @@ export function LogsSection({
     setSyncMessage(null)
 
     try {
-      const result = await syncAuditLogs({ discordGuildId, force: true })
+      const result = await run(() =>
+        syncAuditLogs({ discordGuildId, force: true })
+      )
 
       if (result.status === "ready") {
         setSyncState("success")
@@ -138,11 +143,11 @@ export function LogsSection({
         return
       }
 
-      setSyncState("error")
-      setSyncMessage(toSyncMessage(result.status))
+      setSyncState("idle")
+      toast.error(toSyncMessage(result.status))
     } catch (error) {
-      setSyncState("error")
-      setSyncMessage(getErrorMessage(error))
+      setSyncState("idle")
+      reportGuildError(error)
     }
   }
 
@@ -300,13 +305,12 @@ function LoggingConfig({
   const [level, setLevel] = useState<"none" | "minimal" | "medium" | "maximum">(
     overview.guildConfig?.logLevel ?? "medium"
   )
+  const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const disabled = isBotLeft || saveState === "saving"
 
   function markDirty() {
     setSaveState("idle")
-    setErrorMessage(null)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -317,21 +321,22 @@ function LoggingConfig({
     }
 
     setSaveState("saving")
-    setErrorMessage(null)
 
     try {
-      await updateWorkspaceSection({
-        discordGuildId: overview.discordGuildId,
-        modules: { loggingEnabled: enabled },
-        channels: {
-          logChannelId: toOptionalChannelValue(channelId),
-        },
-        logging: { level },
-      })
+      await run(() =>
+        updateWorkspaceSection({
+          discordGuildId: overview.discordGuildId,
+          modules: { loggingEnabled: enabled },
+          channels: {
+            logChannelId: toOptionalChannelValue(channelId),
+          },
+          logging: { level },
+        })
+      )
       setSaveState("success")
     } catch (error) {
-      setSaveState("error")
-      setErrorMessage(getErrorMessage(error))
+      setSaveState("idle")
+      reportGuildError(error)
     }
   }
 
@@ -404,7 +409,7 @@ function LoggingConfig({
               </NativeSelect>
             </Field>
 
-            <SaveStatus errorMessage={errorMessage} state={saveState} />
+            <SaveStatus state={saveState} />
 
             <Button className="self-start" disabled={disabled} type="submit">
               {saveState === "saving" ? "Saving…" : "Save logging"}
@@ -556,18 +561,6 @@ function SyncStatus({
         <IconInfoCircle aria-hidden />
         <AlertTitle>Audit log synced</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
-      </Alert>
-    )
-  }
-
-  if (state === "error") {
-    return (
-      <Alert variant="destructive">
-        <IconAlertTriangle aria-hidden />
-        <AlertTitle>Audit sync unavailable</AlertTitle>
-        <AlertDescription>
-          {message ?? "Try syncing again later."}
-        </AlertDescription>
       </Alert>
     )
   }

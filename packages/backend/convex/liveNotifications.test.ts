@@ -23,6 +23,7 @@ process.env.TWITCH_EVENTSUB_SECRET =
   "test-eventsub-secret-012345678901234567890"
 
 const modules = {
+  "./communityRoles.ts": () => import("./communityRoles"),
   "./_generated/server.js": () => import("./_generated/server.js"),
   "./liveNotifications.ts": () => import("./liveNotifications"),
   "./liveNotificationActions.ts": () => import("./liveNotificationActions"),
@@ -1516,6 +1517,10 @@ async function fixture(options: FixtureOptions = {}) {
           { id: "9001", title: "Playing @everyone", game_name: "Test game" },
         ],
       })
+    if (url.pathname.endsWith("/users/@me"))
+      return Response.json({
+        id: options.managerIsOwner ? ownerDiscordId : managerDiscordId,
+      })
     if (url.pathname.endsWith("/users/@me/guilds"))
       return Response.json([
         { id: guildDiscordId, name: "Test server", permissions },
@@ -2604,13 +2609,29 @@ test("bot-left and revoked/disabled manager authority fail closed on configurati
     /no longer/
   )
   const f = await fixture()
+  const otherMembership = await f.t.run((ctx) =>
+    ctx.db.insert("discordGuildMemberships", {
+      guildId: f.ids.guildId,
+      discordUserId: ownerDiscordId,
+      userId: f.ids.ownerId,
+      canManage: true,
+      managementVerifiedAt: Date.now(),
+      createdAt: 1,
+      updatedAt: 1,
+    })
+  )
   f.setPermissions("0")
   await assert.rejects(
     f.manager.action(api.liveNotificationActions.update, config),
     /Manage Server/
   )
-  await f.t.run((ctx) =>
-    ctx.db.patch(f.ids.membershipId, { revokedAt: Date.now() })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.ids.membershipId)))?.canManage,
+    false
+  )
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(otherMembership)))?.canManage,
+    true
   )
   await assert.rejects(
     f.manager.action(api.liveNotificationActions.update, config),

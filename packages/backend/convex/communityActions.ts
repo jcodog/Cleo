@@ -17,7 +17,10 @@ import {
 } from "./lib/integrationSecurity"
 import { cleoRoleMetadata } from "@workspace/shared/cleoRoleEligibility"
 import { refreshTicket } from "./lib/discordRefreshLifecycle"
-import { prepareCommunityRefresh } from "./lib/communityRefresh"
+import {
+  prepareCommunityRefresh,
+  throwDiscordCredentialError,
+} from "./lib/communityRefresh"
 import {
   clerkDiscordRoleToken,
   DiscordRoleConsentRequired,
@@ -445,7 +448,10 @@ export const refreshEligibility = action({
         clerkUserId: user.clerkUserId,
       },
       true
-    )
+    ).catch((error: unknown) => {
+      throwDiscordCredentialError(error)
+      throw error
+    })
     return null
   },
 })

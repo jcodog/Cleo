@@ -191,6 +191,11 @@ test("idle time does not start verification; entry, retries and session changes 
   await flush()
   render(1)
   assert.equal(guilds, 3)
+  const timeout = [...timers.values()][0]
+  assert.ok(timeout)
+  timeout()
+  render(1)
+  assert.equal(statuses.at(-1), "error")
   progress = { state: "complete", observedAt: now }
   render(1)
   await flush()

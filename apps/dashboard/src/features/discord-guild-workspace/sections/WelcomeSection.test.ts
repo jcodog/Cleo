@@ -54,9 +54,18 @@ test("welcome studio validates and saves Premium styles only with server-provide
   const saves: unknown[] = []
   let fail = false
   let finishSave: (() => void) | undefined
+  const errors: string[] = []
+  t.mock.module("@workspace/ui/components/sonner", {
+    exports: { toast: { error: (message: string) => errors.push(message) } },
+  })
+  let attempts = 0
   t.mock.module("react", {
     exports: {
       ...React,
+      useContext: () => (request: () => Promise<unknown>) => {
+        attempts++
+        return request()
+      },
       useState: (initial: unknown) => {
         const index = cursor++
         if (!(index in slots)) slots[index] = initial
@@ -211,11 +220,9 @@ test("welcome studio validates and saves Premium styles only with server-provide
   await freeSubmission
   fail = true
   await render().props.onSubmit({ preventDefault() {} })
-  assert.equal(
-    nodes(render()).find((node) => node.type === "SaveStatus")?.props.children,
-    undefined
-  )
-  assert.equal(slots[5], "Cannot save")
+  assert.equal(attempts, 3)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0]!, /couldn't confirm/)
   const before = saves.length
   await render(true).props.onSubmit({ preventDefault() {} })
   assert.equal(saves.length, before)

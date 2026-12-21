@@ -45,6 +45,17 @@ let progress: {
   ticket: { id: string; revision: number }
   observedAt: number
 } | null = null
+const liveProjection = {
+  ownerKey: "owner",
+  isOwner: true,
+  botLeft: false,
+  config: {
+    liveNotificationsEnabled: true,
+    liveNotificationMentionMode: "none",
+    liveNotificationChannelId: "555555555555555555",
+  },
+  subscriptionStatus: "providerUnavailable",
+}
 const discordIdentity = { providerAccountId: "111111111111111111" }
 const cleoCommunity = {
   discordGuildId: "333333333333333333",
@@ -178,7 +189,8 @@ export function communityQuery(path: string, args?: unknown) {
     return { status: "ready", actions: [] }
   if (path === "moderationPolicies:get")
     return { status: "unavailable", message: "No policy configured." }
-  if (path === "liveNotifications:projection") return undefined
+  if (path === "liveNotifications:projection")
+    return params.has("liveActions") ? liveProjection : undefined
   if (path === "queries/dashboard/discord/guilds/overview:get") {
     const guildId =
       args && typeof args === "object" && "discordGuildId" in args
@@ -425,6 +437,25 @@ export async function communityWrite(
     return "prod_fixture"
   }
   observers.forEach((callback) => callback())
+  if (path === "liveNotificationActions:get")
+    return {
+      ...liveProjection,
+      verifiedAt,
+      discordStatus: "ready",
+      source: {
+        status: "ready",
+        broadcasterId: "123",
+        login: "owner",
+        displayName: "Owner",
+      },
+    }
+  if (path === "liveNotificationActions:update") return Date.now()
+  if (path === "communityActions:refreshEligibility") {
+    if (params.has("refreshFailure")) throw new Error("Provider unavailable")
+    return null
+  }
+  if (path === "actions/dashboard/discord/guilds/syncAuditLogs:sync")
+    return { status: "ready", inserted: 1, skipped: 0 }
   if (path === "actions/dashboard/account/syncLinkedAccounts:sync")
     return {
       status:
@@ -745,13 +776,15 @@ function NavigationFixture() {
               section={
                 pathname.endsWith("/settings")
                   ? "settings"
-                  : pathname.endsWith("/welcome")
-                    ? "welcome"
-                    : pathname.endsWith("/moderation")
-                      ? "moderation"
-                      : pathname.endsWith("/logs")
-                        ? "logs"
-                        : undefined
+                  : pathname.endsWith("/live-notifications")
+                    ? "live-notifications"
+                    : pathname.endsWith("/welcome")
+                      ? "welcome"
+                      : pathname.endsWith("/moderation")
+                        ? "moderation"
+                        : pathname.endsWith("/logs")
+                          ? "logs"
+                          : undefined
               }
             />
           ) : pathname.endsWith("/premium") ? (

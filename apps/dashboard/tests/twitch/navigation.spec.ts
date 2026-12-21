@@ -72,19 +72,83 @@ test("idle time alone does not close an authorised workspace", async ({
   ).toHaveCount(0)
 })
 
+test("audit sync after idle verifies once and sends a single request", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/logs?community&navigation&workspaceGate&overview=ready"
+  )
+  const sync = page.getByRole("button", { name: "Sync audit log" })
+  await expect(sync).toBeEnabled()
+  await page.clock.fastForward(301000)
+  const calls = page.getByTestId("community-calls")
+  await expect(calls).not.toContainText("refreshEligibility")
+  await sync.click()
+  await expect(page.getByText("Audit log synced")).toBeVisible()
+  const paths = JSON.parse(await calls.innerText()).map(
+    (call: { path: string }) => call.path
+  )
+  expect(
+    paths.filter((path: string) =>
+      /refreshEligibility|syncAuditLogs/.test(path)
+    )
+  ).toEqual([
+    "communityActions:refreshEligibility",
+    "actions/dashboard/discord/guilds/syncAuditLogs:sync",
+  ])
+})
+
+test("live toggle and subscription retry after idle each send once", async ({
+  page,
+}) => {
+  await page.clock.install()
+  for (const retry of [false, true]) {
+    await page.goto(
+      "/dashboard/333333333333333333/live-notifications?community&navigation&workspaceGate&overview=ready&liveActions"
+    )
+    const control = retry
+      ? page.getByRole("button", { name: "Retry subscription" })
+      : page.getByRole("switch", { name: "Twitch live notifications" })
+    await expect(control).toBeEnabled()
+    await page.clock.fastForward(301000)
+    const calls = page.getByTestId("community-calls")
+    await expect(calls).not.toContainText("refreshEligibility")
+    await control.click()
+    await expect(page.getByText("Your changes were saved.")).toBeVisible()
+    const operations = JSON.parse(await calls.innerText()) as {
+      path: string
+      args: { retry?: boolean }
+    }[]
+    expect(
+      operations.filter(({ path }) => path === "liveNotificationActions:get")
+    ).toHaveLength(1)
+    expect(
+      operations.filter(
+        ({ path }) => path === "communityActions:refreshEligibility"
+      )
+    ).toHaveLength(1)
+    const writes = operations.filter(
+      ({ path }) => path === "liveNotificationActions:update"
+    )
+    expect(writes).toHaveLength(1)
+    expect(!!writes[0]?.args.retry).toBe(retry)
+  }
+})
+
 test("verification recovery preserves an open welcome draft without exposing controls during a gap", async ({
   page,
 }) => {
   await page.clock.install()
   await page.goto(
-    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready"
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready&refreshFailure"
   )
   const subtext = page.getByLabel("Card subtext")
   await subtext.fill("Keep this draft")
   await page.clock.fastForward(301000)
   await page.getByRole("button", { name: "Save Welcome" }).click()
   await expect(
-    page.getByText(/Checking Discord access. Save again/)
+    page.getByText(/couldn't check your Discord permissions/)
   ).toBeVisible()
   await expect(subtext).toHaveValue("Keep this draft")
   const change = (status: string, overview: string) =>
@@ -94,8 +158,11 @@ test("verification recovery preserves an open welcome draft without exposing con
       { status, overview }
     )
   await change("expired", "forbidden")
-  await expect(subtext).toBeHidden()
-  await page.getByRole("button", { name: "Verify Discord access" }).click()
+  await expect(subtext).toBeVisible()
+  await expect(page.getByTestId("community-calls")).not.toContainText(
+    "updateWorkspaceSection"
+  )
+  await expect(page.getByText("Verification expired")).toHaveCount(0)
   await change("unavailable", "forbidden")
   await expect(
     page.getByText("Verification unavailable", { exact: true })

@@ -159,6 +159,15 @@ test("live authority is freshly verified while query updates remain reactive and
   await flush()
   assert.equal(Render().view?.source.status, "ready")
   assert.equal(Render().view?.discordStatus, "needsRole")
+  const now = Date.now()
+  const clock = t.mock.method(Date, "now", () => now + 301000)
+  assert.equal(Render().view?.source.status, "ready")
+  assert.equal(
+    verifies,
+    1,
+    "Idle display age must not request fresh verification"
+  )
+  clock.mock.restore()
   value = { ...(value as object), subscriptionStatus: "ready" }
   update()
   assert.equal(Render().view?.subscriptionStatus, "ready")
