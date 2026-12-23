@@ -40,6 +40,7 @@ export function isFreshDiscordMembership(
     verifiedAt >= account.createdAt &&
     verifiedAt > now - DISCORD_MANAGEMENT_TTL &&
     verifiedAt <= now &&
+    refresh?.invalidatedAt === undefined &&
     (!refresh ||
       (refresh.state === "complete" &&
         refresh.linkedAccountId === account._id) ||

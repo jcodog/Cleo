@@ -181,8 +181,29 @@ export const reportReadiness = internalMutation({
     const value = { key: "chat-v1" as const, ...args, updatedAt: now }
     if (row) await ctx.db.patch(row._id, value)
     else await ctx.db.insert("twitchBotRuntime", value)
+    await ctx.scheduler.runAfter(90000, internal.twitchChat.expireRuntime, {
+      updatedAt: now,
+    })
     if (restored)
       await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {})
+    return null
+  },
+})
+export const expireRuntime = internalMutation({
+  args: { updatedAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await getRuntime(ctx)
+    if (!row || row.updatedAt !== args.updatedAt) return null
+    if (isRuntimeReady(row)) {
+      await ctx.scheduler.runAfter(
+        Math.max(1, row.updatedAt + 90000 - Date.now()),
+        internal.twitchChat.expireRuntime,
+        { updatedAt: row.updatedAt }
+      )
+      return null
+    }
+    await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {})
     return null
   },
 })
@@ -208,6 +229,40 @@ export const wakeTwitchRoles = internalMutation({
     }
     if (!page.isDone)
       await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {
+        cursor: page.continueCursor,
+      })
+    return null
+  },
+})
+export const wakeChatRoles = internalMutation({
+  args: {
+    subscription: v.id("twitchEventSubscriptions"),
+    cursor: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("twitchEventConsumers")
+      .withIndex("by_subscription", (q) =>
+        q.eq("subscription", args.subscription)
+      )
+      .paginate({ cursor: args.cursor ?? null, numItems: 25 })
+    for (const membership of page.page) {
+      if (!membership.consumer.startsWith("chat:")) continue
+      const userId = ctx.db.normalizeId("users", membership.consumer.slice(5))
+      if (!userId) continue
+      const discord = await ctx.db
+        .query("linkedAccounts")
+        .withIndex("by_user_provider", (q) =>
+          q.eq("userId", userId).eq("provider", "discord")
+        )
+        .take(2)
+      if (discord.length === 1 && discord[0])
+        await queueRoleSync(ctx, discord[0].providerAccountId)
+    }
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeChatRoles, {
+        subscription: args.subscription,
         cursor: page.continueCursor,
       })
     return null

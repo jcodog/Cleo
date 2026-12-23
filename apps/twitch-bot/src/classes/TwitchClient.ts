@@ -192,7 +192,6 @@ export class TwitchClient {
         )
       closeWatch = startWatch()
       this.timers.start()
-      let heartbeat = false
       this.logger.info("Twitch runtime ready")
       while (!signal.aborted) {
         // Token maintenance and readiness reporting. No subscription lifecycle work.
@@ -210,9 +209,7 @@ export class TwitchClient {
           watchFailed = false
           closeWatch = startWatch()
         }
-        heartbeat = !heartbeat
-        if (readinessFailed || !heartbeat)
-          readinessFailed = !(await this.reportReadiness())
+        readinessFailed = !(await this.reportReadiness())
         if (readinessFailed) readinessFailed = !(await this.reportReadiness())
         // Recover durable pre-send work while the watch is down, or when the
         // connected watch still reports pending receipts.

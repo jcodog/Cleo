@@ -8,6 +8,7 @@ import { makeFunctionReference, type FunctionArgs } from "convex/server"
 import { generateKeyPair, exportJWK, SignJWT, type JWTPayload } from "jose"
 import { boundedMap } from "./lib/boundedMap"
 import type { TestContext } from "node:test"
+import { ConvexError } from "convex/values"
 
 process.env.CLERK_SECRET_KEY = "test-clerk-secret"
 process.env.DISCORD_BOT_TOKEN = "test-discord-token"
@@ -2644,6 +2645,136 @@ test("bot-left and revoked/disabled manager authority fail closed on configurati
     }),
     /disabled/
   )
+})
+
+test("superseded or pending live notification verification keeps retryable failure until completed evidence confirms loss", async () => {
+  const f = await fixture()
+  const managerAccount = await f.t.run((ctx) =>
+    ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_user_provider", (q) =>
+        q.eq("userId", f.ids.managerId).eq("provider", "discord")
+      )
+      .unique()
+  )
+  assert.ok(managerAccount)
+  const originalFetch = globalThis.fetch
+  const startNewerRefresh = async (
+    state: "pending" | "complete",
+    canManage: boolean
+  ) => {
+    await f.t.run(async (ctx) => {
+      const existing = await ctx.db.query("discordGuildRefreshes").unique()
+      const value = {
+        discordUserId: managerDiscordId,
+        userId: f.ids.managerId,
+        linkedAccountId: managerAccount._id,
+        revision: (existing?.revision ?? 0) + 1,
+        startedAt: Date.now() + 1000,
+        state,
+        phase: "incoming" as const,
+        offset: 0,
+        guilds: [
+          {
+            id: guildDiscordId,
+            permissions: canManage ? "32" : "0",
+          },
+        ],
+        reconciliation: false,
+      }
+      if (existing) await ctx.db.patch(existing._id, value)
+      else await ctx.db.insert("discordGuildRefreshes", value)
+      if (!canManage)
+        await ctx.db.patch(f.ids.membershipId, {
+          canManage: false,
+          permissions: "0",
+        })
+    })
+  }
+  f.setPermissions("0")
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/users/@me/guilds"))
+        await startNewerRefresh("pending", true)
+      return originalFetch(input, init)
+    }
+    await assert.rejects(
+      f.manager.action(api.liveNotificationActions.update, config),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.equal(
+          error.data,
+          "Cleo couldn’t check your Discord permissions. Try again."
+        )
+        return true
+      }
+    )
+    assert.equal(
+      (await f.t.run((ctx) => ctx.db.get(f.ids.membershipId)))?.canManage,
+      true
+    )
+    await f.t.run(async (ctx) => {
+      const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+      if (refresh)
+        await ctx.db.patch(refresh._id, {
+          state: "complete",
+          startedAt: Date.now() - 1000,
+        })
+      await ctx.db.patch(f.ids.membershipId, {
+        canManage: true,
+        managementVerifiedAt: Date.now(),
+      })
+    })
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/users/@me/guilds"))
+        await startNewerRefresh("complete", true)
+      return originalFetch(input, init)
+    }
+    await assert.rejects(
+      f.manager.action(api.liveNotificationActions.update, config),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.equal(
+          error.data,
+          "Cleo couldn’t check your Discord permissions. Try again."
+        )
+        return true
+      }
+    )
+    await f.t.run(async (ctx) => {
+      const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+      if (refresh)
+        await ctx.db.patch(refresh._id, {
+          state: "complete",
+          startedAt: Date.now() - 1000,
+        })
+      await ctx.db.patch(f.ids.membershipId, {
+        canManage: true,
+        managementVerifiedAt: Date.now(),
+      })
+    })
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/users/@me/guilds"))
+        await startNewerRefresh("complete", false)
+      return originalFetch(input, init)
+    }
+    await assert.rejects(
+      f.manager.action(api.liveNotificationActions.update, config),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.deepEqual(error.data, {
+          code: "MANAGEMENT_LOST",
+          message: "Manage Server permission is required.",
+        })
+        return true
+      }
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test("disable preserves deleted saved destinations while rejecting newly submitted arbitrary IDs", async () => {

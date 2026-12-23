@@ -306,6 +306,14 @@ export const settle = internalMutation({
       failure: rejected ? row.failure : args.failure,
       updatedAt: Date.now(),
     })
+    if (
+      row.key === "chatMessage" &&
+      row.status !== "ready" &&
+      status === "ready"
+    )
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeChatRoles, {
+        subscription: row._id,
+      })
     if (row.revision !== args.revision)
       await ctx.scheduler.runAfter(
         0,
@@ -409,6 +417,18 @@ export const webhookState = internalMutation({
         ].includes(args.reason ?? "")
       const authorizationRevoked =
         row.key === "chatMessage" && args.revoked && !repairable
+      const status = args.revoked
+        ? repairable
+          ? "providerUnavailable"
+          : "revoked"
+        : row.key === "chatMessage" &&
+            !args.confirmed &&
+            !(
+              row.status === "ready" &&
+              row.subscriptionId === args.subscriptionId
+            )
+          ? "connecting"
+          : "ready"
       await ctx.db.patch(row._id, {
         ...(authorizationRevoked
           ? {
@@ -418,24 +438,21 @@ export const webhookState = internalMutation({
             }
           : {}),
         subscriptionId: args.subscriptionId,
-        status: args.revoked
-          ? repairable
-            ? "providerUnavailable"
-            : "revoked"
-          : row.key === "chatMessage" &&
-              !args.confirmed &&
-              !(
-                row.status === "ready" &&
-                row.subscriptionId === args.subscriptionId
-              )
-            ? "connecting"
-            : "ready",
+        status,
         failure: args.revoked
           ? (args.reason ?? "authorizationRevoked")
           : undefined,
         revision: args.revoked ? row.revision + 1 : row.revision,
         updatedAt: Date.now(),
       })
+      if (
+        row.key === "chatMessage" &&
+        row.status !== "ready" &&
+        status === "ready"
+      )
+        await ctx.scheduler.runAfter(0, internal.twitchChat.wakeChatRoles, {
+          subscription: row._id,
+        })
       if (repairable)
         await ctx.scheduler.runAfter(
           30000,

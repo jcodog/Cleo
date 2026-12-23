@@ -3969,7 +3969,7 @@ export declare const internal: {
     wakeWaiting: FunctionReference<
       "mutation",
       "internal",
-      { guildId: Id<"guilds"> },
+      { cursor?: string; guildId: Id<"guilds"> },
       null
     >;
   };
@@ -8474,6 +8474,12 @@ export declare const internal: {
       { cursor?: string },
       { cursor: string | null; userIds: Array<Id<"users">> }
     >;
+    expireRuntime: FunctionReference<
+      "mutation",
+      "internal",
+      { updatedAt: number },
+      null
+    >;
     reportReadiness: FunctionReference<
       "mutation",
       "internal",
@@ -8490,6 +8496,12 @@ export declare const internal: {
         userId: Id<"users">;
       },
       Array<Id<"twitchEventSubscriptions">>
+    >;
+    wakeChatRoles: FunctionReference<
+      "mutation",
+      "internal",
+      { cursor?: string; subscription: Id<"twitchEventSubscriptions"> },
+      null
     >;
     wakeTwitchRoles: FunctionReference<
       "mutation",

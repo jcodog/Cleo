@@ -190,7 +190,10 @@ export const storeTokens = internalMutation({
       updatedAt:
         args.expectedRevision === undefined ? 0 : (current?.updatedAt ?? 0),
       revokedAt: undefined,
-      authorizedAt: Date.now(),
+      authorizedAt:
+        args.expectedRevision === undefined
+          ? Date.now()
+          : current?.authorizedAt,
     }
     if (current) await ctx.db.patch(current._id, value)
     else await ctx.db.insert("discordRoleConnections", value)

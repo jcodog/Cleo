@@ -162,16 +162,32 @@ export const update = action({
           guilds,
         }
       )
-      if (lifecycle.state === "superseded") {
-        try {
-          await ctx.runQuery(internal.liveNotifications.managed, {
-            discordGuildId: args.discordGuildId,
-          })
-        } catch {
-          throw new ConvexError({
-            code: "MANAGEMENT_LOST",
-            message: "Manage Server permission is required.",
-          })
+      if (lifecycle.state !== "complete") {
+        const latest = await ctx.runQuery(
+          internal.communityRoles.refreshStatus,
+          {
+            userId: context.user._id,
+            discordUserId: discord.providerAccountId,
+          }
+        )
+        if (latest?.state === "complete") {
+          try {
+            await ctx.runQuery(internal.liveNotifications.managed, {
+              discordGuildId: args.discordGuildId,
+            })
+          } catch (error) {
+            if (
+              error instanceof ConvexError &&
+              error.data &&
+              typeof error.data === "object" &&
+              "code" in error.data &&
+              error.data.code === "FORBIDDEN"
+            )
+              throw new ConvexError({
+                code: "MANAGEMENT_LOST",
+                message: "Manage Server permission is required.",
+              })
+          }
         }
         throw new ConvexError(
           "Cleo couldn’t check your Discord permissions. Try again."

@@ -225,15 +225,15 @@ export const claim = internalMutation({
   },
 })
 export const wakeWaiting = internalMutation({
-  args: { guildId: v.id("guilds") },
+  args: { guildId: v.id("guilds"), cursor: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const waiting = await ctx.db
+    const page = await ctx.db
       .query("communityAnnouncementOutbox")
       .withIndex("by_state", (q) => q.eq("state", "waiting"))
-      .take(100)
+      .paginate({ cursor: args.cursor ?? null, numItems: 100 })
     let woke = false
-    for (const row of waiting) {
+    for (const row of page.page) {
       const activation = await ctx.db.get(row.activationId)
       if (activation?.guildId !== args.guildId) continue
       await ctx.db.patch(row._id, {
@@ -244,18 +244,13 @@ export const wakeWaiting = internalMutation({
     }
     if (woke)
       await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
-    if (
-      woke &&
-      (await ctx.db
-        .query("communityAnnouncementOutbox")
-        .withIndex("by_state", (q) => q.eq("state", "waiting"))
-        .first())
-    )
+    if (!page.isDone)
       await ctx.scheduler.runAfter(
         0,
         internal.communityRecognition.wakeWaiting,
         {
           guildId: args.guildId,
+          cursor: page.continueCursor,
         }
       )
     return null

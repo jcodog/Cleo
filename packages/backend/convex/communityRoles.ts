@@ -112,17 +112,18 @@ export const enqueue = internalMutation({
     if (
       args.transition === "join" &&
       (guild.botLeftAt !== undefined ||
-        (guild.botInstallationVerifiedAt ?? 0) < (args.transitionAt ?? 0))
+        guild.botInstallationVerifiedAt !== args.transitionAt)
     )
       return null
+    const invalidatedAt = args.transitionAt ?? Date.now()
     const invalidate = async (discordUserId: string) => {
       const refresh = await discordGuildRefresh(ctx, discordUserId)
       if (
         refresh &&
         (refresh.invalidatedAt === undefined ||
-          refresh.invalidatedAt < Date.now())
+          refresh.invalidatedAt < invalidatedAt)
       )
-        await ctx.db.patch(refresh._id, { invalidatedAt: Date.now() })
+        await ctx.db.patch(refresh._id, { invalidatedAt })
       await queueRoleSync(ctx, discordUserId)
     }
     if (args.discordUserId) {
@@ -257,19 +258,7 @@ export const dispatch = internalMutation({
         installation?.state === "active" && installation.expiresAt > Date.now()
           ? installation.expiresAt
           : Infinity
-      let twitchExpiresAt = Infinity
-      if (eligibility.twitchBotUser === "eligible") {
-        const runtime = await ctx.db
-          .query("twitchBotRuntime")
-          .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
-          .unique()
-        twitchExpiresAt = runtime ? runtime.updatedAt + 90000 : Date.now()
-      }
-      const recoverAt = Math.min(
-        grantExpiresAt,
-        installExpiresAt,
-        twitchExpiresAt
-      )
+      const recoverAt = Math.min(grantExpiresAt, installExpiresAt)
       await ctx.db.patch(row._id, {
         leaseUntil,
         nextAt: leaseUntil,
@@ -430,6 +419,11 @@ export const refreshGuilds = internalMutation({
     )
       throw new Error("Discord membership verification expired or changed.")
     if (previous && previous.startedAt > observedAt)
+      return { state: "superseded" as const }
+    if (
+      previous?.invalidatedAt !== undefined &&
+      observedAt <= previous.invalidatedAt
+    )
       return { state: "superseded" as const }
     if (
       previous &&

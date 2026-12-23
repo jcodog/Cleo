@@ -77,7 +77,7 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.ok(calls.every((url) => !url.includes("subscriptions")))
     assert.equal(
       calls.filter((url) => url.includes("convex")).length - timerCalls,
-      2
+      3
     )
     assert.equal(client.webhook.isListening, false)
     hasWork = true
