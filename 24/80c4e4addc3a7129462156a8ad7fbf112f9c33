@@ -1,0 +1,21 @@
+packages/backend/convex/communityIntegrations.test.ts
+  s_8ebe21c295f4b6::t_96550a4950cebe 305-306,378,380,382,394-409,411-414,416-532
+packages/backend/convex/mutations/dashboard/discord/guilds/upsertRestVerified.ts
+  s_8ebe21c295f4b6::t_96550a4950cebe 10-14,43-44,51-74,93,97,110-126,171-179,200,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2480c4e4addc3a7129462156a8ad7fbf112f9c33",
+  "prompts": {},
+  "sessions": {
+    "s_8ebe21c295f4b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2ac-3775-77d0-8e24-f759aa3a9e3c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
