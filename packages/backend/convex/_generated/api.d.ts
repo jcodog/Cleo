@@ -108,7 +108,7 @@ export declare const api: {
                 secret: string;
                 syncedAt: number;
               },
-              null
+              boolean
             >;
           };
           guildLeft: {
@@ -123,7 +123,7 @@ export declare const api: {
                 };
                 secret: string;
               },
-              null
+              boolean
             >;
           };
           syncReady: {
@@ -4279,6 +4279,12 @@ export declare const internal: {
       { stateHash: string; userId: Id<"users"> },
       string
     >;
+    grantForDiscord: FunctionReference<
+      "mutation",
+      "internal",
+      { authorized: boolean; discordUserId: string },
+      null
+    >;
     installation: FunctionReference<
       "mutation",
       "internal",
@@ -4309,6 +4315,12 @@ export declare const internal: {
         userId: Id<"users">;
       } | null
     >;
+    markPending: FunctionReference<
+      "mutation",
+      "internal",
+      { userId: Id<"users"> },
+      null
+    >;
     published: FunctionReference<
       "mutation",
       "internal",
@@ -4323,7 +4335,7 @@ export declare const internal: {
     reconcile: FunctionReference<
       "mutation",
       "internal",
-      { cursor?: string },
+      { cursor?: string; rollout?: boolean },
       null
     >;
     release: FunctionReference<
@@ -5453,7 +5465,7 @@ export declare const internal: {
               "mutation",
               "internal",
               { discordGuildId: string; leftAt: number; name?: string },
-              null
+              boolean
             >;
             sweep: FunctionReference<
               "action",

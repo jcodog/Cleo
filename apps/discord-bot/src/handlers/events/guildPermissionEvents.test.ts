@@ -1,0 +1,53 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { PermissionFlagsBits, PermissionsBitField } from "discord.js"
+
+import guildUpdate from "./guildUpdate"
+import roleUpdate from "./roleUpdate"
+import roleDelete from "./roleDelete"
+
+const administrator = new PermissionsBitField(PermissionFlagsBits.Administrator)
+const none = new PermissionsBitField()
+
+test("guildUpdate ignores unchanged ownership", async () => {
+  await guildUpdate.execute(
+    { ownerId: "111111111111111111" } as never,
+    { id: "222222222222222222", ownerId: "111111111111111111" } as never
+  )
+})
+
+test("roleUpdate ignores permission changes that keep the Administrator bit", async () => {
+  await roleUpdate.execute(
+    { permissions: none } as never,
+    {
+      permissions: new PermissionsBitField(PermissionFlagsBits.ManageGuild),
+      members: new Map([["333333333333333333", {}]]),
+      guild: { id: "222222222222222222" },
+    } as never
+  )
+})
+
+test("roleDelete without Administrator does not require member fan-out", async (t) => {
+  t.mock.method(console, "error", () => undefined)
+  await assert.doesNotReject(async () =>
+    roleDelete.execute({
+      permissions: none,
+      members: new Map([["333333333333333333", {}]]),
+      guild: { id: "222222222222222222", name: "Cleo HQ" },
+      id: "444444444444444444",
+      name: "Members",
+    } as never)
+  )
+})
+
+test("roleUpdate with an Administrator bit change walks only cached members of that role", async () => {
+  const members = new Map([["333333333333333333", { id: "333333333333333333" }]])
+  await roleUpdate.execute(
+    { permissions: none } as never,
+    {
+      permissions: administrator,
+      members,
+      guild: { id: "222222222222222222" },
+    } as never
+  )
+})

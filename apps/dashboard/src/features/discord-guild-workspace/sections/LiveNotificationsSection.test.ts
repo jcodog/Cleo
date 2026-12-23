@@ -213,7 +213,10 @@ test("live notification form fixes owner source, handles linking, destinations, 
   const form = () => {
     index = 0
     return LiveNotificationsSection({ overview, isBotLeft: false }).props as {
-      onDraft: (value?: { channelId: string }) => void
+      onDraft: (
+        value?: { channelId: string },
+        submitted?: { channelId: string }
+      ) => void
       draft?: { channelId: string }
     }
   }
@@ -222,7 +225,7 @@ test("live notification form fixes owner source, handles linking, destinations, 
   view = { ...ready, ownerKey: "replacement" }
   form()
   form().onDraft({ channelId: "replacement" })
-  old.onDraft()
+  old.onDraft(undefined, { channelId: "original" })
   assert.equal(form().draft?.channelId, "replacement")
   view = undefined
   view = { ...ready, source: { status: "needsLink" } }

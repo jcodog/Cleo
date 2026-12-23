@@ -79,10 +79,21 @@ export function LiveNotificationsSection({
     <LiveNotificationsForm
       key={displayKey}
       draft={draft?.key === displayKey ? draft?.value : undefined}
-      onDraft={(value) =>
+      onDraft={(value, submitted) =>
         setDraft((current) => {
           if (current && current.key !== displayKey) return current
-          return value ? { key: displayKey, value } : undefined
+          if (!value) {
+            if (!submitted) return undefined
+            if (
+              !current ||
+              current.value.channelId !== submitted.channelId ||
+              current.value.mode !== submitted.mode ||
+              current.value.roleId !== submitted.roleId
+            )
+              return current
+            return undefined
+          }
+          return { key: displayKey, value }
         })
       }
       discordGuildId={overview.discordGuildId}
@@ -106,7 +117,7 @@ function LiveNotificationsForm({
   isBotLeft: boolean
   view: LiveNotificationsView
   draft?: Destination
-  onDraft: (value?: Destination) => void
+  onDraft: (value?: Destination, submitted?: Destination) => void
   reload: () => void
 }) {
   const clerk = useClerk()
@@ -200,7 +211,7 @@ function LiveNotificationsForm({
       setEnabled(nextEnabled)
       if (useDraft) {
         setPersisted({ channelId, mode, roleId })
-        onDraft()
+        onDraft(undefined, { channelId, mode, roleId })
       }
     } catch (failure) {
       setSaveState("idle")

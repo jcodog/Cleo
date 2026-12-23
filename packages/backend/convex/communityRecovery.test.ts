@@ -554,26 +554,27 @@ test("recognition advances past mixed suppressed entries and never retries the e
   const rows = await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").collect()
   )
-  assert.equal(rows.filter((row) => row.state === "suppressed").length, 7)
+  assert.equal(rows.filter((row) => row.state === "suppressed").length, 4)
+  assert.equal(rows.filter((row) => row.state === "pending").length, 3)
   assert.equal(rows.filter((row) => row.state === "uncertain").length, 1)
   assert.equal(posts, 1)
   await f.t.action(internal.recognitionActions.deliver, {})
   assert.equal(posts, 1)
 })
 
-test("suppression is capped at 20 pending records per claim despite historical outbox rows", async () => {
+test("suppression inspects at most 100 pending records per claim despite historical outbox rows", async () => {
   const f = await fixture()
   await f.activate()
   const original = (await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").unique()
   ))!
   await f.t.run(async (ctx) => {
-    await ctx.db.patch(original.activationId, { announce: false })
-    for (let i = 0; i < 124; i++)
+    await ctx.db.patch(original.activationId, { testMode: true })
+    for (let i = 0; i < 204; i++)
       await ctx.db.insert("communityAnnouncementOutbox", {
         activationId: original.activationId,
         key: `bounded-${i}`,
-        state: i < 24 ? "pending" : "sent",
+        state: i < 104 ? "pending" : "sent",
         updatedAt: Date.now(),
       })
   })
@@ -587,7 +588,7 @@ test("suppression is capped at 20 pending records per claim despite historical o
     ctx.db.query("communityAnnouncementOutbox").collect()
   )
   assert.equal(rows.filter((row) => row.state === "pending").length, 5)
-  assert.equal(rows.filter((row) => row.state === "suppressed").length, 20)
+  assert.equal(rows.filter((row) => row.state === "suppressed").length, 100)
   assert.equal(
     await f.t.mutation(internal.communityRecognition.claim, {
       attempt: "second",
@@ -597,7 +598,7 @@ test("suppression is capped at 20 pending records per claim despite historical o
   rows = await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").collect()
   )
-  assert.equal(rows.filter((row) => row.state === "suppressed").length, 25)
+  assert.equal(rows.filter((row) => row.state === "suppressed").length, 105)
   assert.equal(rows.filter((row) => row.state === "sent").length, 100)
 })
 
@@ -928,7 +929,7 @@ test("due reconciliation excludes historical subscriptions and revoked Linked Ro
       encryptedTokens: "fixture",
       expiresAt: Date.now() + 3600000,
       revision: 1,
-      updatedAt: Date.now() - 3600001,
+      updatedAt: 0,
     })
   })
   assert.deepEqual(
@@ -939,20 +940,54 @@ test("due reconciliation excludes historical subscriptions and revoked Linked Ro
     (await f.t.mutation(internal.premiumPurchases.reconciliationPage, {})).ids,
     []
   )
-  const before = (
-    await f.t.run((ctx) =>
-      ctx.db.system.query("_scheduled_functions").collect()
-    )
-  ).length
-  await f.t.mutation(internal.discordConnections.reconcile, {})
-  await f.t.mutation(internal.discordConnections.reconcile, {})
-  assert.equal(
+  const publishes = async () =>
     (
       await f.t.run((ctx) =>
         ctx.db.system.query("_scheduled_functions").collect()
       )
-    ).length,
-    before + 1
+    ).filter((job) => job.name.endsWith("communityActions:publishLinkedRoles"))
+  const drain = async () => {
+    const seen = new Set<string>()
+    for (let i = 0; i < 10; i++) {
+      const pending = (
+        await f.t.run((ctx) =>
+          ctx.db.system.query("_scheduled_functions").collect()
+        )
+      ).filter(
+        (job) =>
+          job.name.endsWith("discordConnections:reconcile") && !seen.has(job._id)
+      )
+      if (!pending.length) return
+      for (const job of pending) {
+        seen.add(job._id)
+        await f.t.mutation(
+          internal.discordConnections.reconcile,
+          (job.args[0] ?? {}) as { cursor?: string; rollout?: boolean }
+        )
+      }
+    }
+  }
+  await f.t.mutation(internal.discordConnections.reconcile, {})
+  await drain()
+  await f.t.mutation(internal.discordConnections.reconcile, {})
+  await drain()
+  assert.equal(
+    (await publishes()).length,
+    1,
+    "duplicate recovery does not enqueue the same due publication twice"
+  )
+  await f.t.run(async (ctx) => {
+    const live = (await ctx.db.query("discordRoleConnections").collect()).find(
+      (row) => row.revokedAt === undefined
+    )!
+    await ctx.db.patch(live._id, { leaseUntil: 0 })
+  })
+  await f.t.mutation(internal.discordConnections.reconcile, {})
+  await drain()
+  assert.equal(
+    (await publishes()).length,
+    2,
+    "failed or unfinished publication stays due for the next recovery sweep"
   )
 })
 
@@ -1174,7 +1209,7 @@ for (const privacy of ["community", "purchaser", "test-payment"] as const)
           ctx.db.query("communityAnnouncementOutbox").first()
         )
       )?.state,
-      "suppressed"
+      privacy === "test-payment" ? "suppressed" : "pending"
     )
   })
 
@@ -1530,4 +1565,130 @@ test("signed unrelated refunds acknowledge; incomplete known evidence retries an
       ?.status,
     "revoked"
   )
+})
+
+test("missing consent does not starve a later eligible announcement", async () => {
+  const f = await fixture()
+  await f.activate()
+  await f.t.mutation(internal.premiumPurchases.communityConsent, {
+    discordGuildId,
+    publishIdentity: true,
+  })
+  const original = (await f.t.run((ctx) =>
+    ctx.db.query("communityAnnouncementOutbox").unique()
+  ))!
+  await f.t.run(async (ctx) => {
+    const activation = (await ctx.db.get(original.activationId))!
+    const { _id, _creationTime, ...value } = activation
+    void _id
+    void _creationTime
+    await ctx.db.patch(activation._id, { announce: false })
+    for (let i = 0; i < 20; i++) {
+      const activationId = await ctx.db.insert("paidCommunityActivations", {
+        ...value,
+        subscriptionId: `sub_wait_${i}`,
+        announce: false,
+      })
+      await ctx.db.insert("communityAnnouncementOutbox", {
+        activationId,
+        key: `wait-${i}`,
+        state: "pending",
+        updatedAt: Date.now(),
+      })
+    }
+    const readyId = await ctx.db.insert("paidCommunityActivations", {
+      ...value,
+      subscriptionId: "sub_ready",
+      announce: true,
+    })
+    await ctx.db.insert("communityAnnouncementOutbox", {
+      activationId: readyId,
+      key: "ready",
+      state: "pending",
+      updatedAt: Date.now(),
+    })
+  })
+  const claimed = await f.t.mutation(internal.communityRecognition.claim, {
+    attempt: "ready",
+  })
+  assert.equal(claimed?.key, "ready")
+  const rows = await f.t.run((ctx) =>
+    ctx.db.query("communityAnnouncementOutbox").collect()
+  )
+  assert.equal(rows.filter((row) => row.state === "pending").length, 21)
+  assert.equal(rows.filter((row) => row.state === "sending").length, 1)
+})
+
+test("stale sending announcements become uncertain and recover without a second claim", async () => {
+  const f = await fixture()
+  await f.activate()
+  await f.t.mutation(internal.premiumPurchases.communityConsent, {
+    discordGuildId,
+    publishIdentity: true,
+  })
+  const claimed = await f.t.mutation(internal.communityRecognition.claim, {
+    attempt: "send",
+  })
+  assert.ok(claimed)
+  await f.t.run((ctx) =>
+    ctx.db.patch(claimed.id, { updatedAt: Date.now() - 60001 })
+  )
+  const scheduled = async (name: string) =>
+    (
+      await f.t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    ).filter((job) => job.name.endsWith(name)).length
+  const deliverBefore = await scheduled("recognitionActions:deliver")
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(await scheduled("recognitionActions:deliver"), deliverBefore + 1)
+  assert.equal(
+    await f.t.mutation(internal.communityRecognition.claim, {
+      attempt: "recover",
+    }),
+    null
+  )
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(claimed.id)))?.state,
+    "uncertain"
+  )
+  const reconcileBefore = await scheduled("recognitionActions:reconcile")
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(
+    await scheduled("recognitionActions:reconcile"),
+    reconcileBefore + 1
+  )
+  assert.equal(
+    await f.t.mutation(internal.communityRecognition.claim, {
+      attempt: "no-replay",
+    }),
+    null
+  )
+})
+
+test("recovery does not reschedule delivery for consent-wait announcements", async () => {
+  const f = await fixture()
+  await f.activate()
+  const scheduled = async () =>
+    (
+      await f.t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    ).filter((job) => job.name.endsWith("recognitionActions:deliver")).length
+  const before = await scheduled()
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(await scheduled(), before)
+  assert.equal(
+    (
+      await f.t.run((ctx) =>
+        ctx.db.query("communityAnnouncementOutbox").first()
+      )
+    )?.state,
+    "pending"
+  )
+  await f.t.mutation(internal.premiumPurchases.communityConsent, {
+    discordGuildId,
+    publishIdentity: true,
+  })
+  assert.equal(await scheduled(), before + 1)
 })

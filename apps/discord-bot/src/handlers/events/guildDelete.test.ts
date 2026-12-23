@@ -21,6 +21,7 @@ test("guildDelete syncs the guild leave snapshot", async (t) => {
   t.mock.method(console, "log", () => undefined)
   convexBotClient.syncGuildLeft = async (snapshot) => {
     calls.push(snapshot)
+    return true
   }
   t.after(() => {
     convexBotClient.syncGuildLeft = originalSync

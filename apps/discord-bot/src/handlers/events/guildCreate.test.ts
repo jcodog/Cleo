@@ -27,6 +27,7 @@ test("guildCreate syncs the joined guild snapshot", async (t) => {
   t.mock.method(console, "log", () => undefined)
   convexBotClient.syncGuildJoined = async (snapshot, syncedAt) => {
     calls.push({ snapshot, syncedAt })
+    return true
   }
   t.after(() => {
     convexBotClient.syncGuildJoined = originalSync
@@ -48,7 +49,11 @@ test("guildCreate syncs the joined guild snapshot", async (t) => {
 test("guildCreate retries the original event without advancing its timestamp", async (t) => {
   t.mock.method(console, "log", () => undefined)
   t.mock.method(console, "error", () => undefined)
-  const sync = t.mock.method(convexBotClient, "syncGuildJoined", async () => {})
+  const sync = t.mock.method(
+    convexBotClient,
+    "syncGuildJoined",
+    async () => true
+  )
   sync.mock.mockImplementationOnce(async () => {
     throw new Error("timeout")
   })

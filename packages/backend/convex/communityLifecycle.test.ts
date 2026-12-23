@@ -235,7 +235,7 @@ for (const state of ["missing", "failed", "expired"] as const)
     assert.deepEqual(
       await f.job(),
       parked,
-      "Periodic bootstrapping cannot reset a parked revision"
+      "Targeted bootstrapping cannot reset a parked revision"
     )
     assert.equal(
       f.networkRequests(),
@@ -936,6 +936,7 @@ test("idle role jobs skip eleven five-minute refreshes and duplicate gateway cha
     revision: job.revision,
     success: true,
   })
+  await f.finish()
   const requests = f.requests()
   const before = await f.db.run((ctx) =>
     ctx.db.query("discordGuildMemberships").unique()
@@ -961,7 +962,12 @@ test("idle role jobs skip eleven five-minute refreshes and duplicate gateway cha
   const revision = (await f.job())!.revision
   await f.db.action(api.communityRuntime.enqueue, args)
   assert.equal((await f.job())!.revision, revision)
-  assert.equal((await f.status())?.state, "failed")
+  assert.equal(
+    (await f.db.run((ctx) => ctx.db.query("discordGuildMemberships").unique()))
+      ?.canManage,
+    false
+  )
+  assert.equal((await f.status())?.state, "expired")
   now += 1000
   f.setGuilds([])
   await f.finish()

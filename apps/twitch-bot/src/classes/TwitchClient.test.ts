@@ -94,13 +94,14 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.equal(passes, 3)
     hasWork = false
     rejectWatch = true
-    tick = () => {}
-    await assert.rejects(
-      new TwitchClient(config, silentLogger, request).run(
-        new AbortController().signal
-      ),
-      /subscription unavailable/
-    )
+    const watching = new TwitchClient(config, silentLogger, request)
+    const watchAbort = new AbortController()
+    let watchTicks = 0
+    tick = () => {
+      if (++watchTicks === 2) watchAbort.abort()
+    }
+    await watching.run(watchAbort.signal)
+    assert.equal(JSON.parse(await readFile(path, "utf8")).state, "stopped")
     rejectWatch = false
     assert.ok(refresh.mock.callCount() > 0)
     refresh.mock.mockImplementation(async () => {
@@ -134,6 +135,7 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.deepEqual(warnings, [
       "Twitch control-plane readiness unavailable",
       "Moderation refresh unavailable",
+      "Twitch control-plane readiness unavailable",
     ])
     assert.ok(refresh.mock.callCount() > 0)
     assert.equal(JSON.parse(await readFile(path, "utf8")).state, "stopped")

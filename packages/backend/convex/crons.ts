@@ -15,7 +15,7 @@ crons.interval(
   {}
 )
 crons.interval(
-  "Discord native Linked Roles reconciliation",
+  "Discord native Linked Roles recovery",
   { minutes: 15 },
   internal.discordConnections.reconcile,
   {}
@@ -24,12 +24,6 @@ crons.interval(
   "Community recognition recovery",
   { minutes: 5 },
   internal.communityRecognition.recover,
-  {}
-)
-crons.interval(
-  "Community account role reconciliation",
-  { hours: 1 },
-  internal.communityRoles.bootstrap,
   {}
 )
 crons.interval(

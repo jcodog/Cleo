@@ -177,6 +177,13 @@ export async function queueRoleSync(
     .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
     .unique()
   if (current && reason === "bootstrap") return
+  if (
+    current &&
+    reason === "change" &&
+    current.leaseUntil === 0 &&
+    current.nextAt <= Date.now()
+  )
+    return
   const publishing = reason === "refresh"
   if (current)
     await ctx.db.patch(current._id, {

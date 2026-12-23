@@ -42,8 +42,8 @@ its existing Clerk and Convex public configuration.
 | `CLEO_RECOGNITION_ENABLED`             | Convex only                      | Leave absent or `false`; controls real announcement delivery                                              |
 | `CLEO_COMMUNITY_UPGRADES_CHANNEL_ID`   | Convex only                      | Official server's `#community-upgrades` text channel ID                                                   |
 | `CLEO_LINKED_ROLES_FAQ_CHANNEL_ID`     | Operator reference in Convex     | Optional FAQ channel ID; source is rendered for manual publication, no posting worker uses it             |
-| `STRIPE_EXPECTED_ACCOUNT_ID`          | Convex only                      | Approved sandbox account ID; verified against Stripe `/account` before financial operations |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`  | Dashboard only                   | Matching approved sandbox publishable test key |
+| `STRIPE_EXPECTED_ACCOUNT_ID`           | Convex only                      | Approved sandbox account ID; verified against Stripe `/account` before financial operations               |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Dashboard only                   | Matching approved sandbox publishable test key                                                            |
 | `STRIPE_SECRET_KEY`                    | Convex only                      | **Test** secret beginning `sk_test_`; live keys are rejected by this adapter                              |
 | `STRIPE_WEBHOOK_SECRET`                | Convex only                      | Signing secret for the matching test-mode webhook endpoint                                                |
 | `STRIPE_GUILD_PREMIUM_PRICE_ID`        | Convex only                      | Approved recurring guild Premium test Price ID                                                            |
@@ -68,10 +68,23 @@ commit it. Changing that key without a key migration requires users to reconnect
    The flow requests
    `identify role_connections.write`, uses a five-minute single-use state bound
    to the signed-in user's current linked Discord identity, and encrypts tokens.
-3. Configure the application event webhook URL as
-   `https://<development-deployment>.convex.site/discord-application-webhook`.
-   Subscribe to `APPLICATION_AUTHORIZED` and `APPLICATION_DEAUTHORIZED`.
-   Discord's signed PING must receive 204. Test an invalid signature as well.
+3. Configure the application event webhook on each Discord application. Do not
+   change production Portal settings from this branch.
+   - Development: `https://compassionate-goose-199.convex.site/discord-application-webhook`
+   - Production: `https://<production-deployment>.convex.site/discord-application-webhook`
+     using the production Convex HTTP origin from the protected production
+     deployment. Do not reuse the development URL.
+     Enable Events, subscribe only to `APPLICATION_AUTHORIZED` and
+     `APPLICATION_DEAUTHORIZED`, then save. Discord's signed PING (`type: 0`) must
+     receive 204 with an empty body. Invalid `X-Signature-Ed25519` /
+     `X-Signature-Timestamp` must receive 401. These events report application
+     authorization. `integration_type: 0` is a guild install and is ignored for
+     personal installation. `integration_type: 1` with `applications.commands`, or
+     with no scopes, records user-install evidence. `role_connections.write` is the
+     separate Linked Roles grant and queues a targeted publication. It is not
+     user-install proof. `APPLICATION_DEAUTHORIZED` marks installation uncertain
+     and revokes a stored Linked Roles grant because the app tokens are no longer
+     valid.
 4. Register global commands through the existing bot registration workflow.
    `/ping` supports user and guild installation contexts. Guild-only commands
    retain their guild restrictions. An account install link click is never
@@ -105,8 +118,15 @@ commit it. Changing that key without a key migration requires users to reconnect
 
 Role synchronization uses the existing Discord process. It claims bounded jobs
 every 15 seconds, checks fresh Discord membership through Clerk OAuth, and
-reconciles linked accounts every five minutes. External community evidence
-expires after five minutes without verified refresh, denying privileged dashboard
+reconciles linked accounts from lifecycle and entitlement changes. Native Linked
+Roles publication is targeted: grant, reconnect, role settlement and revocation
+queue the affected account. A fifteen-minute indexed recovery sweep republishes
+only pending or failed work (`updatedAt <= 0`) in batches of 100 and marks each
+queued publication so a duplicate pass does not enqueue it again. Successful
+publication stores the current timestamp on `updatedAt`. Healthy idle accounts
+are not read or republished by age.
+External community evidence expires after five minutes without verified refresh,
+denying privileged dashboard
 access and marking eligibility unverified. Expiry or a provider outage alone does
 not remove previously published Discord roles or native Linked Roles metadata.
 Cleo preserves that external state until a completed authoritative refresh confirms
@@ -125,9 +145,10 @@ future, or outside Discord's unsigned 64-bit range. Delayed or equal-time
 positive evidence cannot override newer or conflicting negative evidence;
 genuinely newer interactions can verify the installation again. The 24-hour
 expiry starts at interaction creation, and duplicate delivery never extends it.
-Periodic role bootstrapping runs only when the Convex community-role gate is
-enabled. It inserts missing jobs without resetting existing retry backoff,
-revisions or active leases. Disconnecting Linked Roles while a token refresh or
+Targeted role bootstrap remains available as an internal mutation when the
+Convex community-role gate is enabled. It inserts missing jobs without resetting
+existing retry backoff, revisions or active leases. It is not a recurring
+all-user refresh. Disconnecting Linked Roles while a token refresh or
 metadata update holds the lease returns a retryable error. Wait one minute and
 retry; success means the grant was revoked or was already disconnected.
 Only the Discord shard caching the available official guild claims role jobs.
@@ -139,17 +160,27 @@ Failed, expired or missing verification allows at most five failed provider
 attempts per role-job revision. Retry delays are 30, 60, 120 and 240 seconds; the
 fifth failure releases the lease and parks the job with `attempts >= 5` and
 `nextAt = Number.MAX_SAFE_INTEGER`. Parked jobs make no provider requests, and
-periodic bootstrapping does not wake them. Pending scheduled database reconciliation
+targeted bootstrap does not wake them. A gateway event with no refresh row
+still wakes a missing or parked job. Pending scheduled database reconciliation
 resumes its existing checkpoint after 30 seconds without consuming provider retries;
 it remains bounded by the original five-minute evidence deadline.
 
 New verification evidence, an explicit refresh or another legitimate enqueue advances
-the revision, resets retries and makes the job due again. Stale dispatch/settlement
-cannot unpark it or consume a newer revision's budget. To recover an outage, restore
-provider access and use normal dashboard verification; a completed snapshot wakes
-the job and publishes any confirmed permission loss. Native Linked Roles retain
-their separate five-minute reconciliation schedule, which can also obtain fresh
-evidence and wake a parked bot-role job. No manual database edit is required.
+the revision, resets retries and makes the job due again. Successful jobs park
+until a real change or a scheduled grant or user-install expiry. They do not
+re-verify healthy accounts on the five-minute dashboard authority TTL. Stale
+dispatch/settlement cannot unpark a job or consume a newer revision's budget.
+To recover an outage, restore provider access and use normal dashboard
+verification; a completed snapshot wakes the job and publishes any confirmed
+permission loss. Native Linked Roles keep a fifteen-minute indexed recovery
+sweep of pending or failed publications only (`updatedAt <= 0`), in batches of 100. Successful publication stores the current timestamp, so healthy idle
+accounts are not read or republished by age. New connections, grant events,
+failed publishes and interrupted work stay pending until a successful
+publication. Existing unpublished Clerk connections become pending on the next
+connect. The first recovery after rollout also marks remaining unpublished
+legacy rows pending once, then records that pass so later sweeps stay
+pending-only. Dashboard reads, writes and guild listings still require the same
+five-minute freshness check. No manual database edit is required.
 
 Full Discord membership refreshes reconcile stored memberships in indexed
 batches of at most 100, followed by at most 50 incoming guilds per transaction.
@@ -172,7 +203,7 @@ sending temporary negative role decisions. Every successful completion, includin
 runtime reconciliation, queues bot reconciliation and native metadata publication.
 The publisher reuses that snapshot, checks its revision immediately before writing,
 and retries token-lease contention or transient publication failures at most three
-times. The existing recurring reconciliation provides subsequent recovery. Native
+times. Pending Linked Roles recovery retries unfinished publication. Native
 metadata unchanged since its last successful publication is not sent again.
 
 Dashboard discovery returns `verificationPending` until the checkpoint completes.
@@ -286,7 +317,7 @@ queue. Run the equivalent migration in production only as part of a separately
 approved Production Release. No production migration was
 performed during development. No new environment variables are required.
 
-Native Linked Roles sweeps select only active connections due for refresh;
+Native Linked Roles recovery selects only active pending or failed publications;
 permanently revoked history is excluded by index. Unknown refund/dispute events
 are acknowledged after retrieving the charge and proving its customer has no
 managed subscription or open community checkout. A known customer's incomplete
@@ -302,9 +333,13 @@ consent, current identity binding, paid eligibility and installed guild state.
 Role visibility and announcements are separate opt-ins. An Administrator's
 message says they sponsored the community, never that the owner authorised it.
 
-Pending claims inspect at most 20 records per transaction
-and advance past suppressed entries. Delivery remains capped at five claims per
-invocation, at most 100 inspected pending records, using the pending-state index.
+Pending claims inspect at most 100 records per transaction and advance past
+suppressed entries. Missing purchaser or community consent leaves the outbox
+pending so an explicit opt-in after payment can still publish. Recovery skips
+those consent-wait rows and only reschedules delivery when a pending record can
+actually be claimed or suppressed. Delivery never proceeds without both
+consents. Delivery remains capped at five claims per invocation, using the
+pending-state index.
 Suppression does not reset ambiguous sends or consult historical sent rows.
 Discord delivery uses a stable nonce and one send attempt. Ambiguous sends become
 `uncertain`; reconciliation matches the bot author's reference footer in the last

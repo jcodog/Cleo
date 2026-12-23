@@ -259,6 +259,9 @@ export const publishLinkedRoles = internalAction({
       userId: args.userId,
     })
     if (!stored || stored.revokedAt !== undefined) return null
+    await ctx.runMutation(internal.discordConnections.markPending, {
+      userId: args.userId,
+    })
     const account = await ctx.runQuery(internal.communityRoles.forDiscord, {
       discordUserId: stored.discordUserId,
     })
@@ -391,7 +394,15 @@ export const publishLinkedRoles = internalAction({
       )
       if (!eligibility) return null
       const metadata = JSON.stringify(cleoRoleMetadata(eligibility))
-      if (metadata === connection.publishedMetadata) return null
+      if (metadata === connection.publishedMetadata) {
+        await ctx.runMutation(internal.discordConnections.published, {
+          userId: args.userId,
+          expectedRevision: revision,
+          metadata,
+          ticket,
+        })
+        return null
+      }
       await discordJson(
         `/users/@me/applications/${discordApplicationConfig()}/role-connection`,
         result.access_token,

@@ -17,17 +17,21 @@ export const sync = action({
       leftAt: v.number(),
     }),
   },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     assertValidBotSecret(args.secret)
     assertDiscordSnowflake("discordGuildId", args.guild.discordGuildId)
     assertOptionalGuildName(args.guild.name)
 
-    await ctx.runMutation(
+    const accepted = await ctx.runMutation(
       internal.mutations.bot.discord.guilds.markBotLeft.mark,
       args.guild
     )
+    if (accepted)
+      await ctx.runMutation(internal.communityRoles.enqueue, {
+        guildId: args.guild.discordGuildId,
+      })
 
-    return null
+    return accepted
   },
 })

@@ -1149,7 +1149,7 @@ test("compiled policy expansion cannot exceed the persisted runtime payload limi
   )
 })
 
-test("disabled community rollout makes periodic role bootstrap inert", async () => {
+test("disabled community rollout makes targeted role bootstrap inert", async () => {
   const f = await fixture()
   await f.t.mutation(internal.communityRoles.bootstrap, {})
   assert.deepEqual(
@@ -2307,6 +2307,93 @@ test("signed application webhooks distinguish user and guild installation and re
   )
 })
 
+test("signed application webhooks keep Linked Roles grants separate from user-install state", async () => {
+  const f = await fixture()
+  await f.t.run((ctx) =>
+    ctx.db.insert("discordRoleConnections", {
+      userId: f.userId,
+      discordUserId,
+      encryptedTokens: "fixture",
+      expiresAt: Date.now() + 3600000,
+      revision: 1,
+      publishedMetadata: "{}",
+      leaseUntil: 0,
+      updatedAt: Date.now(),
+    })
+  )
+  async function receive(data: Record<string, unknown>, type: string) {
+    const timestamp = String(Math.floor(Date.now() / 1000))
+    const body = JSON.stringify({
+      type: 1,
+      application_id: process.env.DISCORD_APPLICATION_ID,
+      event: {
+        type,
+        timestamp: new Date(Date.now() - 1).toISOString(),
+        data: { user: { id: discordUserId }, ...data },
+      },
+    })
+    return f.t.action(internal.discordApplicationWebhooks.receive, {
+      body,
+      timestamp,
+      signature: sign(
+        null,
+        Buffer.from(timestamp + body),
+        webhookKeys.privateKey
+      ).toString("hex"),
+    })
+  }
+  assert.equal(
+    await receive(
+      {
+        integration_type: 1,
+        scopes: ["identify", "role_connections.write"],
+      },
+      "APPLICATION_AUTHORIZED"
+    ),
+    true
+  )
+  assert.equal(
+    (await f.alice.query(api.communityRoles.current, {}))?.discordBotUser,
+    "notEligible"
+  )
+  const pending = await f.t.query(internal.discordConnections.connection, {
+    userId: f.userId,
+  })
+  assert.equal(pending?.updatedAt, 0)
+  assert.equal(pending?.revokedAt, undefined)
+  assert.equal(
+    await receive(
+      { integration_type: 1, scopes: ["applications.commands"] },
+      "APPLICATION_AUTHORIZED"
+    ),
+    true
+  )
+  assert.equal(
+    (await f.alice.query(api.communityRoles.current, {}))?.discordBotUser,
+    "eligible"
+  )
+  assert.equal(
+    (
+      await f.t.query(internal.discordConnections.connection, {
+        userId: f.userId,
+      })
+    )?.revokedAt,
+    undefined
+  )
+  assert.equal(await receive({}, "APPLICATION_DEAUTHORIZED"), true)
+  assert.ok(
+    (
+      await f.t.query(internal.discordConnections.connection, {
+        userId: f.userId,
+      })
+    )?.revokedAt
+  )
+  assert.equal(
+    (await f.alice.query(api.communityRoles.current, {}))?.discordBotUser,
+    "verificationNeeded"
+  )
+})
+
 test("moderation saves require verified scope authority, validate limits, and use revision concurrency", async () => {
   const f = await fixture()
   const args = {
@@ -2856,13 +2943,12 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
   const row = await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").first()
   )
-  assert.equal(row?.state, "suppressed")
+  assert.equal(row?.state, "pending")
   assert.ok(row)
   await f.t.mutation(internal.premiumPurchases.communityConsent, {
     discordGuildId,
     publishIdentity: true,
   })
-  await f.t.run((ctx) => ctx.db.patch(row._id, { state: "pending" }))
   const deliveries = async () =>
     (
       await f.t.run((ctx) =>

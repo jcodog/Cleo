@@ -139,7 +139,7 @@ export async function requireConfigurableDiscordGuild(
     })
   }
 
-  await requireDiscordGuildManager(ctx, guild._id)
+  await requireCurrentUser(ctx)
 
   if (guild.botLeftAt !== undefined) {
     throw new ConvexError({
@@ -147,6 +147,8 @@ export async function requireConfigurableDiscordGuild(
       message: "Cleo is not currently in this Discord server.",
     })
   }
+
+  await requireDiscordGuildManager(ctx, guild._id)
 
   if (
     guild.botJoinedAt === undefined &&

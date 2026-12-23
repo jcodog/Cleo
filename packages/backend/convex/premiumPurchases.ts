@@ -449,6 +449,14 @@ export const preferences = mutation({
       updatedAt: Date.now(),
     })
     await queueRoleSync(ctx, activation.discordUserId)
+    if (args.announce) {
+      const consent = await ctx.db
+        .query("communityPreferences")
+        .withIndex("by_guild", (q) => q.eq("guildId", activation.guildId))
+        .unique()
+      if (consent?.publishIdentity)
+        await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
+    }
     return null
   },
 })
@@ -476,6 +484,14 @@ export const communityConsent = internalMutation({
     }
     if (current) await ctx.db.patch(current._id, value)
     else await ctx.db.insert("communityPreferences", value)
+    if (args.publishIdentity) {
+      const pending = await ctx.db
+        .query("communityAnnouncementOutbox")
+        .withIndex("by_state", (q) => q.eq("state", "pending"))
+        .first()
+      if (pending)
+        await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
+    }
     return null
   },
 })
@@ -751,11 +767,18 @@ export const apply = internalMutation({
             state: "pending",
             updatedAt: now,
           })
-          await ctx.scheduler.runAfter(
-            0,
-            internal.recognitionActions.deliver,
-            {}
-          )
+          if (paidValue.announce) {
+            const consent = await ctx.db
+              .query("communityPreferences")
+              .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
+              .unique()
+            if (consent?.publishIdentity)
+              await ctx.scheduler.runAfter(
+                0,
+                internal.recognitionActions.deliver,
+                {}
+              )
+          }
         }
       }
     } else if (paid && (revoked || status !== "active"))

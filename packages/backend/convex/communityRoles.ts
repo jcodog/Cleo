@@ -1,4 +1,5 @@
 import { v } from "convex/values"
+import type { Doc } from "./_generated/dataModel"
 import { backendEnv } from "@workspace/env/backend"
 import { query, internalQuery, internalMutation } from "./_generated/server"
 import { requireCurrentUser, getCurrentUser } from "./lib/auth"
@@ -96,43 +97,83 @@ export const enqueue = internalMutation({
     }
     // Gateway events invalidate evidence. Only the verified OAuth read can
     // grant access, so delayed or duplicate events cannot restore permissions.
-    const invalidate = async (discordUserId: string) => {
+    const guild = await ctx.db
+      .query("guilds")
+      .withIndex("by_discord_guild_id", (q) =>
+        q.eq("discordGuildId", args.guildId!)
+      )
+      .unique()
+    if (!guild) return null
+    const invalidate = async (
+      discordUserId: string,
+      membership: Doc<"discordGuildMemberships"> | null
+    ) => {
+      if (args.discordUserId && !membership) {
+        await queueRoleSync(ctx, discordUserId)
+        return
+      }
       const refresh = await discordGuildRefresh(ctx, discordUserId)
-      if (!refresh) return
-      if (refresh.state === "failed" && refresh.startedAt >= Date.now()) return
-      await ctx.db.patch(refresh._id, {
-        state: "failed",
-        guilds: [],
-        startedAt: Math.max(refresh.startedAt, Date.now()),
-      })
-      if (refresh.state === "failed") {
+      const listed = !!refresh?.guilds.some(
+        (entry) => entry.id === args.guildId
+      )
+      const alreadyReduced =
+        (!membership ||
+          membership.revokedAt !== undefined ||
+          membership.canManage === false) &&
+        !listed
+      if (alreadyReduced) {
         const job = await ctx.db
           .query("communityRoleJobs")
           .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
           .unique()
-        if (job && job.nextAt <= Date.now()) return
+        if (!refresh || !job || job.nextAt === PARKED_ROLE_JOB_AT)
+          await queueRoleSync(ctx, discordUserId)
+        return
       }
+      if (
+        membership &&
+        membership.revokedAt === undefined &&
+        (membership.canManage !== false ||
+          membership.managementVerifiedAt !== 0)
+      )
+        await ctx.db.patch(membership._id, {
+          canManage: false,
+          managementVerifiedAt: 0,
+          updatedAt: Date.now(),
+        })
+      if (listed && refresh)
+        await ctx.db.patch(refresh._id, {
+          guilds: refresh.guilds.filter((entry) => entry.id !== args.guildId),
+        })
       await queueRoleSync(ctx, discordUserId)
-      const connection = await ctx.db
-        .query("discordRoleConnections")
-        .withIndex("by_user", (q) => q.eq("userId", refresh.userId))
-        .unique()
-      if (connection && connection.revokedAt === undefined)
+      const userId = membership?.userId ?? refresh?.userId
+      if (userId) {
+        const connection = await ctx.db
+          .query("discordRoleConnections")
+          .withIndex("by_user", (q) => q.eq("userId", userId))
+          .unique()
+        if (
+          connection &&
+          connection.revokedAt === undefined &&
+          connection.updatedAt !== 0
+        )
+          await ctx.db.patch(connection._id, { updatedAt: 0 })
         await ctx.scheduler.runAfter(
           100,
           internal.communityActions.publishLinkedRoles,
-          { userId: refresh.userId }
+          { userId }
         )
+      }
     }
-    if (args.discordUserId) await invalidate(args.discordUserId)
-    else {
-      const guild = await ctx.db
-        .query("guilds")
-        .withIndex("by_discord_guild_id", (q) =>
-          q.eq("discordGuildId", args.guildId!)
+    if (args.discordUserId) {
+      const membership = await ctx.db
+        .query("discordGuildMemberships")
+        .withIndex("by_guild_id_and_discord_user_id", (q) =>
+          q.eq("guildId", guild._id).eq("discordUserId", args.discordUserId!)
         )
         .unique()
-      if (!guild) return null
+      await invalidate(args.discordUserId, membership)
+    } else {
       const page = await ctx.db
         .query("discordGuildMemberships")
         .withIndex("by_guild_id_and_discord_user_id", (q) =>
@@ -141,7 +182,7 @@ export const enqueue = internalMutation({
         .paginate({ cursor: args.cursor ?? null, numItems: 25 })
       for (const membership of page.page)
         if (membership.revokedAt === undefined)
-          await invalidate(membership.discordUserId)
+          await invalidate(membership.discordUserId, membership)
       if (!page.isDone)
         await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
           guildId: args.guildId,
@@ -250,13 +291,24 @@ export const dispatch = internalMutation({
         testGrant.expiresAt > Date.now()
           ? testGrant.expiresAt
           : Infinity
+      const installation = await ctx.db
+        .query("discordUserInstallations")
+        .withIndex("by_discord_user", (q) =>
+          q.eq("discordUserId", row.discordUserId)
+        )
+        .unique()
+      const installExpiresAt =
+        installation?.state === "active" && installation.expiresAt > Date.now()
+          ? installation.expiresAt
+          : Infinity
+      const recoverAt = Math.min(grantExpiresAt, installExpiresAt)
       await ctx.db.patch(row._id, {
         leaseUntil,
         nextAt: leaseUntil,
         attemptedAccountId: publication.account?._id,
         attemptedRefreshId: snapshot?.ticket.id,
         attemptedRefreshRevision: snapshot?.ticket.revision,
-        recoverAt: Math.min(Date.now() + 3600000, grantExpiresAt),
+        recoverAt: Number.isFinite(recoverAt) ? recoverAt : undefined,
         authorityUntil: snapshot
           ? Math.min(snapshot.observedAt + 300000, grantExpiresAt)
           : undefined,
@@ -290,13 +342,8 @@ export const settle = internalMutation({
       return null
     const successfulRevision = args.success && row.revision === args.revision
     const now = Date.now()
-    // Authority still expires at dispatch. Only a new verification can authorize
-    // another write. Wake earlier for expiring grants and pre-upgrade jobs.
-    const nextSuccessfulAt = Math.max(
-      now + 5000,
-      row.recoverAt ??
-        Math.min(now + 300000, (row.authorityUntil ?? Infinity) - 1000)
-    )
+    // Authority still expires at dispatch. Successful jobs park until a real
+    // change or a scheduled grant/install expiry.
     const needsPublication =
       successfulRevision && row.lastSuccessfulRevision !== args.revision
     await ctx.db.patch(row._id, {
@@ -306,10 +353,14 @@ export const settle = internalMutation({
       nextAt:
         row.revision !== args.revision
           ? Date.now()
-          : Date.now() +
-            (args.success
-              ? nextSuccessfulAt - now
-              : Math.min(300000, 1000 * 2 ** Math.min(row.attempts, 8))),
+          : args.success
+            ? row.recoverAt !== undefined &&
+              Number.isFinite(row.recoverAt) &&
+              row.recoverAt > now
+              ? row.recoverAt
+              : PARKED_ROLE_JOB_AT
+            : Date.now() +
+              Math.min(300000, 1000 * 2 ** Math.min(row.attempts, 8)),
       ...(successfulRevision ? { lastSuccessfulRevision: args.revision } : {}),
     })
     if (needsPublication) {
@@ -319,12 +370,23 @@ export const settle = internalMutation({
           q.eq("provider", "discord").eq("providerAccountId", row.discordUserId)
         )
         .first()
-      if (account && row.refreshQueuedRevision !== args.revision)
+      if (account) {
+        const connection = await ctx.db
+          .query("discordRoleConnections")
+          .withIndex("by_user", (q) => q.eq("userId", account.userId))
+          .unique()
+        if (
+          connection &&
+          connection.revokedAt === undefined &&
+          connection.updatedAt !== 0
+        )
+          await ctx.db.patch(connection._id, { updatedAt: 0 })
         await ctx.scheduler.runAfter(
           0,
           internal.communityActions.publishLinkedRoles,
           { userId: account.userId }
         )
+      }
     }
     return null
   },

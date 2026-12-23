@@ -179,3 +179,69 @@ test("Clerk re-sync updates an existing Discord account and adds a new provider"
     ]
   )
 })
+
+test("Discord ownership transfer revokes the previous owner's Linked Roles connection", async () => {
+  const t = convexTest({ schema, modules })
+  const now = Date.now()
+  const previousUserId = await t.run(async (ctx) => {
+    const previous = await ctx.db.insert("users", {
+      clerkUserId: "user_previous",
+      email: "previous@example.com",
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("users", {
+      clerkUserId,
+      email: "returning@example.com",
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("linkedAccounts", {
+      userId: previous,
+      provider: "discord",
+      providerAccountId: discordUserId,
+      scopes: ["identify"],
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("discordRoleConnections", {
+      userId: previous,
+      discordUserId,
+      encryptedTokens: "previous-tokens",
+      expiresAt: now + 3600000,
+      revision: 2,
+      updatedAt: now,
+    })
+    return previous
+  })
+
+  await t.mutation(
+    internal.mutations.integrations.clerk.users.upsertFromWebhook,
+    { data: clerkUserData }
+  )
+
+  const stored = await t.run(async (ctx) => {
+    const account = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_provider_and_provider_account_id", (q) =>
+        q.eq("provider", "discord").eq("providerAccountId", discordUserId)
+      )
+      .unique()
+    const connection = await ctx.db
+      .query("discordRoleConnections")
+      .withIndex("by_user", (q) => q.eq("userId", previousUserId))
+      .unique()
+    const job = await ctx.db
+      .query("communityRoleJobs")
+      .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
+      .unique()
+    return { account, connection, job }
+  })
+  assert.notEqual(stored.account?.userId, previousUserId)
+  assert.equal(stored.connection?.encryptedTokens, "")
+  assert.ok(stored.connection?.revokedAt)
+  assert.equal(stored.connection?.revision, 3)
+  assert.equal(stored.job?.revision, 1)
+})

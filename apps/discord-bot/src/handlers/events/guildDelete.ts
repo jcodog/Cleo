@@ -1,4 +1,3 @@
-import { enqueueCommunityMember } from "@/services/communityRoleSync"
 import { Event } from "@/classes/Event"
 import { convexBotClient } from "@/services/convexBotClient"
 import { botLog, botLogError } from "@/utils/botLog"
@@ -13,7 +12,6 @@ export default new Event({
 
     try {
       await convexBotClient.syncGuildLeft(createGuildLeftSnapshot(guild))
-      await enqueueCommunityMember(guild.id)
     } catch (error) {
       botLogError("Unexpected Convex guild leave sync failure.", error)
     }

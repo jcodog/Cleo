@@ -342,6 +342,31 @@ function LoggingConfig({
   )
   const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
+  const remoteUpdatedAt = overview.guildConfig?.updatedAt ?? 0
+  const remoteEnabled = overview.guildConfig?.loggingEnabled ?? false
+  const remoteChannelId = overview.guildConfig?.logChannelId ?? ""
+  const remoteLevel = overview.guildConfig?.logLevel ?? "medium"
+  const [baseline, setBaseline] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    level: remoteLevel,
+    updatedAt: remoteUpdatedAt,
+  })
+  const dirty =
+    enabled !== baseline.enabled ||
+    channelId !== baseline.channelId ||
+    level !== baseline.level
+  if (saveState !== "saving" && !dirty && remoteUpdatedAt > baseline.updatedAt) {
+    setEnabled(remoteEnabled)
+    setChannelId(remoteChannelId)
+    setLevel(remoteLevel)
+    setBaseline({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      level: remoteLevel,
+      updatedAt: remoteUpdatedAt,
+    })
+  }
   const disabled = isBotLeft || saveState === "saving"
 
   function markDirty() {
@@ -368,6 +393,12 @@ function LoggingConfig({
           logging: { level },
         })
       )
+      setBaseline({
+        enabled,
+        channelId,
+        level,
+        updatedAt: Math.max(baseline.updatedAt, remoteUpdatedAt),
+      })
       setSaveState("success")
     } catch (error) {
       setSaveState("idle")

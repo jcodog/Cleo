@@ -173,17 +173,19 @@ export class TwitchClient {
       await this.webhook.start(this.config.TWITCH_WEBHOOK_PORT)
       await this.webhook.recoverPending()
       await state("ready")
-      await this.reportReadiness()
+      let readinessFailed = !(await this.reportReadiness())
       this.timers.configurationChanged(false)
-      closeWatch = this.convex.watch(
-        (connected) => this.timers.configurationChanged(connected),
-        (value) => {
-          pending = value
-        },
-        () => {
-          watchFailed = true
-        }
-      )
+      const startWatch = () =>
+        this.convex.watch(
+          (connected) => this.timers.configurationChanged(connected),
+          (value) => {
+            pending = value
+          },
+          () => {
+            watchFailed = true
+          }
+        )
+      closeWatch = startWatch()
       this.timers.start()
       let heartbeat = false
       this.logger.info("Twitch runtime ready")
@@ -198,10 +200,14 @@ export class TwitchClient {
         if (!this.webhook.isListening)
           throw new Error("Twitch webhook listener unavailable.")
         await state("ready")
-        if (watchFailed)
-          throw new Error("Twitch worker subscription unavailable.")
+        if (watchFailed) {
+          await closeWatch?.()
+          watchFailed = false
+          closeWatch = startWatch()
+        }
         heartbeat = !heartbeat
-        if (!heartbeat) await this.reportReadiness()
+        if (readinessFailed || !heartbeat)
+          readinessFailed = !(await this.reportReadiness())
         // Normal delivery clears pending before this maintenance tick. Only
         // durable pre-send work left behind needs the existing recovery path.
         if (pending)
@@ -250,15 +256,17 @@ export class TwitchClient {
       signal.removeEventListener("abort", abort)
     }
   }
-  private async reportReadiness(): Promise<void> {
+  private async reportReadiness(): Promise<boolean> {
     // Compatible with a runtime-first rollout and temporary control-plane outages.
-    await this.convex
-      .reportReadiness(
+    try {
+      await this.convex.reportReadiness(
         this.config.TWITCH_CLIENT_ID,
         this.config.TWITCH_BOT_USER_ID
       )
-      .catch(() =>
-        this.logger.warn("Twitch control-plane readiness unavailable")
-      )
+      return true
+    } catch {
+      this.logger.warn("Twitch control-plane readiness unavailable")
+      return false
+    }
   }
 }

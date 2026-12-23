@@ -269,9 +269,39 @@ test("welcome studio validates and saves Premium styles only with server-provide
     false
   )
 
+  slots = []
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeEnabled: true,
+    welcomeChannelId: "234567890123456789",
+    welcomeSubtext: "Hello",
+    updatedAt: 10,
+  }
+  assert.equal(find("welcome-subtext").value, "Hello")
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeSubtext: "Remote",
+    updatedAt: 11,
+  }
+  render()
+  assert.equal(find("welcome-subtext").value, "Remote")
+  find("welcome-subtext").onChange?.({ target: { value: "Draft" } })
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeSubtext: "Newer remote",
+    updatedAt: 12,
+  }
+  assert.equal(find("welcome-subtext").value, "Draft")
+
   // Convex may return the same style with a different property order.
   slots = []
   fail = false
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeEnabled: true,
+    welcomeChannelId: "234567890123456789",
+    welcomeSubtext: "Hello",
+  }
   assert.ok(overview.guildConfig)
   overview.guildConfig.welcomeStyle = {
     align: FREE_WELCOME_STYLE.align,

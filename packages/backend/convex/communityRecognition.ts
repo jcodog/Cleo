@@ -1,12 +1,43 @@
 import { internal } from "./_generated/api"
 import { v } from "convex/values"
-import { internalMutation, internalQuery } from "./_generated/server"
+import type { Doc } from "./_generated/dataModel"
+import {
+  internalMutation,
+  internalQuery,
+  type MutationCtx,
+} from "./_generated/server"
 import { announcementDoc } from "./lib/communityValidators"
 import { getGuildAccess } from "./lib/guildEntitlements"
 import { backendEnv } from "@workspace/env/backend"
 import { createLogger } from "@workspace/logger"
 
 const logger = createLogger("backend.community-recognition")
+async function pendingNeedsClaim(
+  ctx: MutationCtx,
+  row: Doc<"communityAnnouncementOutbox">
+) {
+  const activation = await ctx.db.get(row.activationId)
+  if (
+    !activation ||
+    activation.testMode ||
+    activation.revoked ||
+    activation.paidUntil <= Date.now()
+  )
+    return true
+  if (!activation.announce) return false
+  const guild = await ctx.db.get(activation.guildId)
+  if (
+    !guild ||
+    guild.botLeftAt !== undefined ||
+    guild.discordGuildId === backendEnv.CLEO_OFFICIAL_GUILD_ID
+  )
+    return true
+  const consent = await ctx.db
+    .query("communityPreferences")
+    .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
+    .unique()
+  return !!consent?.publishIdentity
+}
 const payload = v.object({
   id: v.id("communityAnnouncementOutbox"),
   key: v.string(),
@@ -24,11 +55,24 @@ export const recover = internalMutation({
         .withIndex("by_state_updated", (q) => q.eq("state", state))
         .first()
     const sending = await first("sending")
-    if (
-      (sending && sending.updatedAt < Date.now() - 60000) ||
-      (await first("pending"))
-    )
+    if (sending && sending.updatedAt < Date.now() - 60000)
       await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
+    else {
+      const pending = await ctx.db
+        .query("communityAnnouncementOutbox")
+        .withIndex("by_state", (q) => q.eq("state", "pending"))
+        .take(100)
+      for (const row of pending) {
+        if (await pendingNeedsClaim(ctx, row)) {
+          await ctx.scheduler.runAfter(
+            0,
+            internal.recognitionActions.deliver,
+            {}
+          )
+          break
+        }
+      }
+    }
     if (await first("uncertain"))
       await ctx.scheduler.runAfter(0, internal.recognitionActions.reconcile, {})
     return null
@@ -52,39 +96,59 @@ export const claim = internalMutation({
     const pending = await ctx.db
       .query("communityAnnouncementOutbox")
       .withIndex("by_state", (q) => q.eq("state", "pending"))
-      .take(20)
+      .take(100)
     for (const row of pending) {
       const activation = await ctx.db.get(row.activationId)
-      const guild = activation ? await ctx.db.get(activation.guildId) : null
-      const consent = guild
-        ? await ctx.db
-            .query("communityPreferences")
-            .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
-            .unique()
-        : null
-      const user = activation ? await ctx.db.get(activation.userId) : null
-      const discord = activation
-        ? await ctx.db
-            .query("linkedAccounts")
-            .withIndex("by_user_provider", (q) =>
-              q.eq("userId", activation.userId).eq("provider", "discord")
-            )
-            .take(2)
-        : []
       if (
         !activation ||
         activation.testMode ||
         activation.revoked ||
-        activation.paidUntil <= Date.now() ||
-        !activation.announce ||
-        !consent?.publishIdentity ||
+        activation.paidUntil <= Date.now()
+      ) {
+        await ctx.db.patch(row._id, {
+          state: "suppressed",
+          updatedAt: Date.now(),
+        })
+        continue
+      }
+      if (!activation.announce) continue
+      const guild = await ctx.db.get(activation.guildId)
+      if (
         !guild ||
         guild.botLeftAt !== undefined ||
+        guild.discordGuildId === backendEnv.CLEO_OFFICIAL_GUILD_ID
+      ) {
+        await ctx.db.patch(row._id, {
+          state: "suppressed",
+          updatedAt: Date.now(),
+        })
+        continue
+      }
+      const consent = await ctx.db
+        .query("communityPreferences")
+        .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
+        .unique()
+      if (!consent?.publishIdentity) continue
+      const user = await ctx.db.get(activation.userId)
+      const discord = await ctx.db
+        .query("linkedAccounts")
+        .withIndex("by_user_provider", (q) =>
+          q.eq("userId", activation.userId).eq("provider", "discord")
+        )
+        .take(2)
+      if (
         !user ||
         user.status === "disabled" ||
         discord.length !== 1 ||
-        discord[0]?.providerAccountId !== activation.discordUserId ||
-        guild.discordGuildId === backendEnv.CLEO_OFFICIAL_GUILD_ID ||
+        discord[0]?.providerAccountId !== activation.discordUserId
+      ) {
+        await ctx.db.patch(row._id, {
+          state: "suppressed",
+          updatedAt: Date.now(),
+        })
+        continue
+      }
+      if (
         !(
           await getGuildAccess(ctx, guild, Date.now(), {
             includeRevoked: false,

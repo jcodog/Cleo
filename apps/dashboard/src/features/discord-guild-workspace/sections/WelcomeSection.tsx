@@ -69,6 +69,40 @@ export function WelcomeSection({
     overview.guildConfig?.welcomeStyle ?? FREE_WELCOME_STYLE
   )
   const [savedStyle, setSavedStyle] = useState(style)
+  const remoteUpdatedAt = overview.guildConfig?.updatedAt ?? 0
+  const remoteEnabled = overview.guildConfig?.welcomeEnabled ?? false
+  const remoteChannelId = overview.guildConfig?.welcomeChannelId ?? ""
+  const remoteSubtext = overview.guildConfig?.welcomeSubtext ?? ""
+  const remoteStyle = overview.guildConfig?.welcomeStyle ?? FREE_WELCOME_STYLE
+  const [baseline, setBaseline] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    subtext: remoteSubtext,
+    style: remoteStyle,
+    updatedAt: remoteUpdatedAt,
+  })
+  const dirty =
+    enabled !== baseline.enabled ||
+    channelId !== baseline.channelId ||
+    subtext !== baseline.subtext ||
+    style.preset !== baseline.style.preset ||
+    style.palette !== baseline.style.palette ||
+    style.greeting !== baseline.style.greeting ||
+    style.align !== baseline.style.align
+  if (saveState !== "saving" && !dirty && remoteUpdatedAt > baseline.updatedAt) {
+    setEnabled(remoteEnabled)
+    setChannelId(remoteChannelId)
+    setSubtext(remoteSubtext)
+    setStyleValue(remoteStyle)
+    setSavedStyle(remoteStyle)
+    setBaseline({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      subtext: remoteSubtext,
+      style: remoteStyle,
+      updatedAt: remoteUpdatedAt,
+    })
+  }
   const styleModified =
     style.preset !== savedStyle.preset ||
     style.palette !== savedStyle.palette ||
@@ -110,6 +144,13 @@ export function WelcomeSection({
       )
       if (overview.welcomeCardStudioAvailable && styleModified)
         setSavedStyle(style)
+      setBaseline({
+        enabled,
+        channelId,
+        subtext,
+        style,
+        updatedAt: Math.max(baseline.updatedAt, remoteUpdatedAt),
+      })
       setSaveState("success")
     } catch (error) {
       setSaveState("idle")

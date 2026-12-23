@@ -41,6 +41,7 @@ export async function enqueueCommunityMember(
   discordUserId?: string,
   joined = false
 ) {
+  if (!discordEnv.CLEO_OFFICIAL_GUILD_ID) return
   const official = guildId === discordEnv.CLEO_OFFICIAL_GUILD_ID
   if (official && !joined) return
   const service = backend()

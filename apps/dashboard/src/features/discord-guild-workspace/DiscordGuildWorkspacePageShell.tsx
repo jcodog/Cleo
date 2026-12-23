@@ -393,14 +393,11 @@ function useGuildAction({
     )
       waiting.finish()
     else if (
-      (progress !== waiting.before &&
-        (progress?.state === "failed" || progress?.state === "expired")) ||
-      (delayed &&
-        progress?.state !== "pending" &&
-        directoryStatus !== "pending")
+      progress !== waiting.before &&
+      (progress?.state === "failed" || progress?.state === "expired")
     )
       waiting.finish(verificationError())
-  }, [waiting, directoryStatus, verifiedAt, progress, delayed])
+  }, [waiting, directoryStatus, verifiedAt, progress])
 
   async function verify(signal: AbortSignal) {
     try {

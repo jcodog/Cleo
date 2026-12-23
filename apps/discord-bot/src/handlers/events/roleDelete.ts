@@ -1,5 +1,5 @@
 import { enqueueCommunityMember } from "@/services/communityRoleSync"
-import { Events } from "discord.js"
+import { Events, PermissionFlagsBits } from "discord.js"
 
 import { Event } from "@/classes/Event"
 import {
@@ -10,7 +10,9 @@ import {
 export default new Event({
   name: Events.GuildRoleDelete,
   async execute(role) {
-    await enqueueCommunityMember(role.guild.id)
+    if (role.permissions.has(PermissionFlagsBits.Administrator))
+      for (const member of role.members.values())
+        await enqueueCommunityMember(role.guild.id, member.id)
     await handleDiscordGuildEvent(normalizeRoleDelete(role), {
       guild: role.guild,
     })

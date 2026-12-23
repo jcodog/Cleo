@@ -20,7 +20,7 @@ export const mark = internalMutation({
     name: v.optional(v.string()),
     leftAt: v.number(),
   },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     const guild = await ctx.db
       .query("guilds")
@@ -49,7 +49,7 @@ export const mark = internalMutation({
         createdAt: now,
         ...departure,
       })
-      return null
+      return true
     }
 
     // Redelivery keeps its timestamp. A newer leave may have overtaken a rejoin.
@@ -61,7 +61,7 @@ export const mark = internalMutation({
         guild.botInstallationVerifiedAt ?? 0
       )
     )
-      return null
+      return false
 
     await applyGuildMetricsTransition(
       ctx,
@@ -75,7 +75,7 @@ export const mark = internalMutation({
       ...departure,
     })
 
-    return null
+    return true
   },
 })
 
