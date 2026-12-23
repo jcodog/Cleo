@@ -302,6 +302,8 @@ async function savedServer() {
 }
 
 test("Discord install actions wait for Gateway confirmation and never reinstall on REST presence", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
   const f = await fixture()
   const { install, guilds } = api.actions.dashboard.discord
   const { guildJoined, guildLeft } = api.actions.bot.discord.gateway
@@ -373,8 +375,11 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
     syncedAt: leftAt + 1,
   })
   assert.equal((await sessions())[0]?.status, "bot_joined")
+  now = leftAt + 2
   assert.equal((await complete()).status, "completed")
+  now++
   assert.equal((await verify()).status, "installed")
+  now++
   assert.equal((await create()).status, "alreadyInstalled")
   assert.deepEqual(
     (await sessions()).map((row) => row.status),
@@ -386,72 +391,145 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
   )
 })
 
-test("install verification stamps observation start and cannot restore fenced authority", async (t) => {
-  let now = Date.now()
-  t.mock.method(Date, "now", () => now)
-  const f = await fixture()
-  const startedAt = now
-  const previous = globalThis.fetch
-  t.after(() => {
-    globalThis.fetch = previous
-  })
-  globalThis.fetch = async (input) => {
-    const url = String(input)
-    if (url.includes("oauth_access_tokens"))
-      return Response.json([{ token: "fixture" }])
-    if (url.includes("/users/@me/guilds")) {
-      now += 25
-      await f.t.run(async (ctx) => {
-        await ctx.db.insert("discordGuildRefreshes", {
-          discordUserId,
+for (const evidence of [
+  "revocation",
+  "owner",
+  "direct",
+  "gateway",
+  "relink",
+] as const)
+  for (const delay of [0, 25])
+    test(`delayed REST install cannot supersede ${evidence} at +${delay}ms`, async (t) => {
+      let now = Date.now()
+      t.mock.method(Date, "now", () => now)
+      const f = await fixture()
+      now += 100
+      const session = await f.t.mutation(
+        internal.mutations.dashboard.discord.installSessions.upsert.pending,
+        {
           userId: f.userId,
-          linkedAccountId: f.linkId,
-          revision: 0,
-          startedAt: 0,
-          state: "failed",
-          phase: "existing",
-          offset: 0,
-          guilds: [],
-          reconciliation: false,
-          invalidatedAt: now,
-        })
-      })
-      return Response.json([
-        { id: discordGuildId, name: "Private community", permissions: "32" },
-      ])
-    }
-    if (url.includes("/guilds/" + discordGuildId))
-      return Response.json({
-        id: discordGuildId,
-        name: "Private community",
-      })
-    assert.fail("Unexpected provider request")
-  }
-  assert.equal(
-    (
-      await f.alice.action(
-        api.actions.dashboard.discord.guilds.verifyInstalled.verify,
-        { discordGuildId }
+          discordUserId,
+          discordGuildId,
+          expiresAt: now + 60000,
+        }
       )
-    ).status,
-    "installed"
-  )
-  const membership = await f.t.run((ctx) => ctx.db.get(f.membershipId))
-  assert.equal(membership?.managementVerifiedAt, startedAt)
-  assert.equal(membership?.canManage, true)
-  const refresh = await f.t.run((ctx) =>
-    ctx.db.query("discordGuildRefreshes").unique()
-  )
-  assert.equal(refresh?.invalidatedAt, startedAt + 25)
-  assert.equal(refresh?.state, "failed")
-  await assert.rejects(
-    f.alice.mutation(
-      api.mutations.dashboard.discord.guildConfigs.updateModules.update,
-      { discordGuildId, modules: { welcomeEnabled: true } }
-    ),
-    /FORBIDDEN|management|permission|verified/i
-  )
-})
+      const complete = () =>
+        f.alice.action(
+          api.actions.dashboard.discord.install.completeServerInstall.complete,
+          { installSessionId: session._id }
+        )
+      const snapshot = () =>
+        f.t.run(async (ctx) => ({
+          guild: await ctx.db.get(f.guildId),
+          membership: await ctx.db.get(f.membershipId),
+          session: await ctx.db.get(session._id),
+          config: await ctx.db.query("guildConfigs").unique(),
+          audits: await ctx.db.query("guildAuditEvents").collect(),
+          refresh: await ctx.db.query("discordGuildRefreshes").unique(),
+        }))
+      let before: Awaited<ReturnType<typeof snapshot>> | undefined
+      const previous = globalThis.fetch
+      t.after(() => {
+        globalThis.fetch = previous
+      })
+      globalThis.fetch = async (input) => {
+        const url = String(input)
+        if (url.includes("oauth_access_tokens"))
+          return Response.json([{ token: "fixture" }])
+        if (url.includes("/users/@me/guilds")) {
+          if (!before) {
+            now += delay
+            if (evidence === "gateway") {
+              await f.t.mutation(internal.communityRoles.enqueue, {
+                guildId: discordGuildId,
+                discordUserId,
+              })
+            } else if (evidence === "relink") {
+              await f.t.run((ctx) =>
+                ctx.db.patch(f.linkId, {
+                  providerAccountId: "555555555555555555",
+                })
+              )
+            } else if (evidence === "direct") {
+              await f.t.mutation(
+                internal.mutations.dashboard.discord.guilds.upsertRestVerified
+                  .upsert,
+                {
+                  userId: f.userId,
+                  discordUserId,
+                  discordGuildId,
+                  name: "Newer guild",
+                  canManage: true,
+                  permissions: "8",
+                  managementVerifiedAt: now,
+                  managementVerificationSource: "discord-oauth",
+                  lastSyncedAt: now,
+                }
+              )
+            } else {
+              await f.t.mutation(internal.communityRoles.refreshGuilds, {
+                userId: f.userId,
+                discordUserId,
+                observedAt: now,
+                guilds:
+                  evidence === "owner"
+                    ? [{ id: discordGuildId, owner: true, permissions: "8" }]
+                    : [],
+              })
+            }
+            before = await snapshot()
+            now += 1
+          }
+          return Response.json([
+            { id: discordGuildId, name: "REST guild", permissions: "32" },
+          ])
+        }
+        if (url.includes("/guilds/" + discordGuildId))
+          return Response.json({ id: discordGuildId, name: "REST guild" })
+        assert.fail("Unexpected provider request")
+      }
+      const { guilds, install } = api.actions.dashboard.discord
+      const result =
+        evidence === "gateway"
+          ? await f.alice.action(guilds.verifyInstalled.verify, {
+              discordGuildId,
+            })
+          : evidence === "owner"
+            ? await f.alice.action(install.createServerInstall.create, {
+                discordGuildId,
+              })
+            : await complete()
+      assert.equal(result.status, "pendingBotSync")
+      assert.ok(before)
+      assert.deepEqual(await snapshot(), before)
+      if (evidence === "direct") {
+        assert.equal(before.guild?.name, "Newer guild")
+        assert.equal(before.membership?.permissions, "8")
+        return
+      }
+      assert.equal(before.session?.status, "pending")
+      if (evidence === "relink") return
+      if (evidence === "owner")
+        assert.equal(before.guild?.ownerDiscordId, discordUserId)
+      else {
+        if (evidence === "gateway")
+          assert.equal(before.refresh?.invalidatedAt, now - 1)
+        else assert.equal(before.membership?.revokedAt, now - 1)
+        await assert.rejects(
+          f.alice.mutation(
+            api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+            { discordGuildId, modules: { welcomeEnabled: true } }
+          ),
+          /FORBIDDEN|management|permission|verified/i
+        )
+      }
+      assert.equal((await complete()).status, "completed")
+      const after = await snapshot()
+      assert.equal(after.session?.status, "configured")
+      assert.equal(after.membership?.managementVerifiedAt, now)
+      assert.equal(after.membership?.revokedAt, undefined)
+      assert.equal(after.membership?.canManage, true)
+    })
 
 test("a newer leave fences a delayed join and gets its full retention window", async (t) => {
   let now = Date.now()

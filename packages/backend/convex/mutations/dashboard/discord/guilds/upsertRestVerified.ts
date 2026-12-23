@@ -7,6 +7,11 @@ import {
 } from "../../../../_generated/server"
 import { discordVerificationSource } from "../../../../dbTables/shared"
 import { insertDashboardGuildAuditEvent } from "../../../../lib/guildAudit"
+import {
+  currentDiscordAccount,
+  discordGuildRefresh,
+  getMembershipFreshness,
+} from "../../../../lib/discordGuildMemberships"
 import { guildDoc } from "../../../../lib/validators"
 import { applyGuildMetricsTransition } from "../../../../lib/staffDiscordMetrics"
 
@@ -35,15 +40,38 @@ export const upsert = internalMutation({
   returns: v.union(guildDoc, v.null()),
   handler: async (ctx, args) => {
     const now = Date.now()
-    const guild = await updateActiveGuild(ctx, args, now)
-    if (!guild) return null
+    const active = await getActiveGuild(ctx, args.discordGuildId)
+    if (!active) return null
     const user = await ctx.db.get(args.userId)
 
     if (!user) {
       throw new Error("User not found.")
     }
 
-    await upsertMembership(ctx, guild._id, args, now)
+    const account = await currentDiscordAccount(ctx, args.userId)
+    const observedAt = args.managementVerifiedAt
+    if (
+      user.status === "disabled" ||
+      !account ||
+      account.providerAccountId !== args.discordUserId ||
+      observedAt < account.createdAt
+    )
+      return null
+
+    // A completed snapshot can omit a guild without updating its membership.
+    // Neither that observation nor a Gateway invalidation can lose a tie.
+    const refresh = await discordGuildRefresh(ctx, args.discordUserId)
+    if (
+      refresh &&
+      (observedAt <= refresh.startedAt ||
+        (refresh.invalidatedAt !== undefined &&
+          observedAt <= refresh.invalidatedAt))
+    )
+      return null
+
+    if (!(await upsertMembership(ctx, active._id, args, now))) return null
+    const guild = await updateActiveGuild(ctx, active, args, now)
+    if (!guild) throw new Error("Active guild disappeared during verification.")
     await ensureGuildConfig(ctx, guild._id, now)
     await completeMatchingInstallSessions(ctx, args, now)
     await insertDashboardGuildAuditEvent(ctx, {
@@ -62,24 +90,11 @@ export const upsert = internalMutation({
   },
 })
 
-async function updateActiveGuild(
-  ctx: MutationCtx,
-  args: {
-    discordGuildId: string
-    name: string
-    description?: string
-    iconUrl?: string
-    iconHash?: string
-    ownerDiscordId?: string
-    memberCount?: number
-    presenceCount?: number
-  },
-  now: number
-): Promise<Doc<"guilds"> | null> {
+async function getActiveGuild(ctx: MutationCtx, discordGuildId: string) {
   const existing = await ctx.db
     .query("guilds")
     .withIndex("by_discord_guild_id", (q) =>
-      q.eq("discordGuildId", args.discordGuildId)
+      q.eq("discordGuildId", discordGuildId)
     )
     .unique()
 
@@ -92,6 +107,23 @@ async function updateActiveGuild(
   )
     return null
 
+  return existing
+}
+
+async function updateActiveGuild(
+  ctx: MutationCtx,
+  existing: Doc<"guilds">,
+  args: {
+    name: string
+    description?: string
+    iconUrl?: string
+    iconHash?: string
+    ownerDiscordId?: string
+    memberCount?: number
+    presenceCount?: number
+  },
+  now: number
+): Promise<Doc<"guilds"> | null> {
   await applyGuildMetricsTransition(
     ctx,
     existing,
@@ -136,6 +168,15 @@ async function upsertMembership(
     )
     .unique()
 
+  if (
+    existing &&
+    ((existing.userId !== undefined && existing.userId !== args.userId) ||
+      args.managementVerifiedAt <= getMembershipFreshness(existing) ||
+      (existing.revokedAt !== undefined &&
+        args.managementVerifiedAt <= existing.revokedAt))
+  )
+    return false
+
   const value = {
     guildId,
     userId: args.userId,
@@ -156,13 +197,14 @@ async function upsertMembership(
       ...value,
       revokedAt: undefined,
     })
-    return
+    return true
   }
 
   await ctx.db.insert("discordGuildMemberships", {
     ...value,
     createdAt: now,
   })
+  return true
 }
 
 async function ensureGuildConfig(
