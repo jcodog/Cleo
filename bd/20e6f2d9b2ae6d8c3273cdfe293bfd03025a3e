@@ -1,0 +1,55 @@
+apps/discord-bot/src/handlers/events/guildUpdate.ts
+  s_4c66d069295d9c::t_df3f1eeb18d55c 8-11
+apps/discord-bot/src/handlers/events/roleUpdate.ts
+  s_4c66d069295d9c::t_1152a1738ae29a 1,5-6,10-16
+docs/community-integrations.md
+  s_366c23ec41c458::t_26d7b81ca63705 45-46,71-87,121-129,148-151,163-164,169-183,206,320,336-342
+packages/backend/convex/communityRecovery.test.ts
+  s_ff64c33e0d67cd::t_b00d613c6d8ee3 557-558,565,572-573,577,591,601,932,943,948-990,1212,1569-1694
+packages/backend/convex/communityRoleBootstrap.test.ts
+  s_ff64c33e0d67cd::t_32dbd79c9d04be 9,65,106-112,127,145,162-165,189-190,192-209
+packages/backend/convex/communityRoles.ts
+  s_ff64c33e0d67cd::t_4d0e1b980dcf60 2,100-114,116-124,129-131,133-147,149-160,164,166,168-172,175-176,185,294-304,311,345-346,356-363,373-383,389
+packages/backend/convex/mutations/integrations/clerk/users.test.ts
+  s_2f4eeec2f7c41d::t_dd608590442dc7 182-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd20e6f2d9b2ae6d8c3273cdfe293bfd03025a3e",
+  "prompts": {},
+  "sessions": {
+    "s_2f4eeec2f7c41d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0ef73-8029-7de2-9c2f-1d4a2f5d9bcc",
+        "model": "unknown"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    },
+    "s_366c23ec41c458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-ffd2-7160-8647-1210eeb7eef0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    },
+    "s_4c66d069295d9c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2c3-4d40-7b20-8afa-6e28b2f21450",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    },
+    "s_ff64c33e0d67cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f058-06ab-7241-90c1-5963c7aedac2",
+        "model": "unknown"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
