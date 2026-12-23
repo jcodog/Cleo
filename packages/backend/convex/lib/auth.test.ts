@@ -123,6 +123,17 @@ test("guild management accepts only a current direct verified membership", async
   )
   const retained = await t.run((ctx) => ctx.db.get(validMembershipId))
   assert.equal(retained?.canManage, true)
+  await t.run((ctx) =>
+    ctx.db.patch(refreshId, {
+      startedAt: Date.now(),
+      invalidatedAt: Date.now() - 1000,
+      state: "complete",
+    })
+  )
+  const stillManaged = await asManager.run(
+    async (ctx) => await requireDiscordGuildManager(ctx, validGuildId)
+  )
+  assert.equal(stillManaged._id, validMembershipId)
   await t.run((ctx) => ctx.db.delete(refreshId))
 
   const rejectedMemberships = [

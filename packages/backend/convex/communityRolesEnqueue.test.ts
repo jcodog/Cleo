@@ -247,6 +247,20 @@ test("guild-only invalidation reduces that guild's members and wakes a missing r
   )
   assert.ok(ownerJob)
   assert.ok(managerJob)
+  const ownerRefresh = await f.t.run((ctx) =>
+    ctx.db
+      .query("discordGuildRefreshes")
+      .withIndex("by_discord_user", (q) => q.eq("discordUserId", ownerId))
+      .unique()
+  )
+  const managerRefresh = await f.t.run((ctx) =>
+    ctx.db
+      .query("discordGuildRefreshes")
+      .withIndex("by_discord_user", (q) => q.eq("discordUserId", managerId))
+      .unique()
+  )
+  assert.ok((ownerRefresh?.invalidatedAt ?? 0) > 0)
+  assert.ok((managerRefresh?.invalidatedAt ?? 0) > 0)
 })
 
 test("pending refresh keeps its guild snapshot and offset during invalidation", async () => {

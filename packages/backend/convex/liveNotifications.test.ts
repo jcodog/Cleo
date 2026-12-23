@@ -2777,6 +2777,167 @@ test("superseded or pending live notification verification keeps retryable failu
   }
 })
 
+test("live notification verification reads management loss from one snapshot", async () => {
+  const f = await fixture()
+  const managerAccount = await f.t.run((ctx) =>
+    ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_user_provider", (q) =>
+        q.eq("userId", f.ids.managerId).eq("provider", "discord")
+      )
+      .unique()
+  )
+  assert.ok(managerAccount)
+  await f.t.run(async (ctx) => {
+    await ctx.db.insert("discordGuildRefreshes", {
+      discordUserId: managerDiscordId,
+      userId: f.ids.managerId,
+      linkedAccountId: managerAccount._id,
+      revision: 1,
+      startedAt: Date.now() - 1000,
+      state: "complete",
+      phase: "incoming",
+      offset: 0,
+      guilds: [{ id: guildDiscordId, permissions: "32" }],
+      reconciliation: false,
+    })
+  })
+  assert.equal(
+    await f.manager.query(internal.liveNotifications.verificationOutcome, {
+      discordGuildId: guildDiscordId,
+    }),
+    "retry"
+  )
+  await f.t.run(async (ctx) => {
+    const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+    if (refresh)
+      await ctx.db.patch(refresh._id, { invalidatedAt: Date.now() })
+  })
+  assert.equal(
+    await f.manager.query(internal.liveNotifications.verificationOutcome, {
+      discordGuildId: guildDiscordId,
+    }),
+    "retry"
+  )
+  await f.t.run(async (ctx) => {
+    const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+    if (refresh) {
+      const { _id, _creationTime, invalidatedAt: _invalidatedAt, ...fields } =
+        refresh
+      await ctx.db.replace(_id, {
+        ...fields,
+        startedAt: Date.now() - 500,
+      })
+    }
+    await ctx.db.patch(f.ids.membershipId, {
+      canManage: false,
+      permissions: "0",
+      managementVerifiedAt: Date.now(),
+    })
+  })
+  assert.equal(
+    await f.manager.query(internal.liveNotifications.verificationOutcome, {
+      discordGuildId: guildDiscordId,
+    }),
+    "lost"
+  )
+  await f.t.run(async (ctx) => {
+    const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+    if (refresh) {
+      const { _id, _creationTime, invalidatedAt: _invalidatedAt, ...fields } =
+        refresh
+      await ctx.db.replace(_id, {
+        ...fields,
+        state: "complete",
+        startedAt: Date.now() - 1000,
+      })
+    }
+    await ctx.db.patch(f.ids.membershipId, {
+      canManage: true,
+      permissions: "32",
+      managementVerifiedAt: Date.now(),
+    })
+  })
+  f.setPermissions("0")
+  const originalFetch = globalThis.fetch
+  const restoreManager = async () => {
+    await f.t.run(async (ctx) => {
+      const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+      if (refresh) {
+        const { _id, _creationTime, invalidatedAt: _invalidatedAt, ...fields } =
+          refresh
+        await ctx.db.replace(_id, {
+          ...fields,
+          state: "complete",
+          startedAt: Date.now() - 1000,
+        })
+      }
+      await ctx.db.patch(f.ids.membershipId, {
+        canManage: true,
+        permissions: "32",
+        managementVerifiedAt: Date.now(),
+      })
+    })
+  }
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/users/@me/guilds")) {
+        await f.t.run(async (ctx) => {
+          const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+          if (refresh)
+            await ctx.db.patch(refresh._id, {
+              state: "pending",
+              startedAt: Date.now() + 1000,
+              revision: (refresh.revision ?? 0) + 1,
+            })
+        })
+      }
+      return originalFetch(input, init)
+    }
+    await assert.rejects(
+      f.manager.action(api.liveNotificationActions.update, config),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.equal(
+          error.data,
+          "Cleo couldn’t check your Discord permissions. Try again."
+        )
+        return true
+      }
+    )
+    await restoreManager()
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/users/@me/guilds")) {
+        await f.t.run(async (ctx) => {
+          const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+          if (refresh)
+            await ctx.db.patch(refresh._id, {
+              state: "complete",
+              startedAt: Date.now() - 1000,
+              invalidatedAt: Date.now(),
+            })
+        })
+      }
+      return originalFetch(input, init)
+    }
+    await assert.rejects(
+      f.manager.action(api.liveNotificationActions.update, config),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.equal(
+          error.data,
+          "Cleo couldn’t check your Discord permissions. Try again."
+        )
+        return true
+      }
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test("disable preserves deleted saved destinations while rejecting newly submitted arbitrary IDs", async () => {
   const f = await fixture()
   const selected = {

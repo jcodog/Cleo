@@ -5012,6 +5012,12 @@ export declare const internal: {
       },
       { revision: number; subscriptions: Array<Id<"twitchEventSubscriptions">> }
     >;
+    verificationOutcome: FunctionReference<
+      "query",
+      "internal",
+      { discordGuildId: string },
+      "retry" | "lost"
+    >;
   };
   moderationPolicies: {
     claimEnforcement: FunctionReference<

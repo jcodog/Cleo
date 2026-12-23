@@ -4,6 +4,7 @@ import {
   currentDiscordAccount,
   discordGuildRefresh,
   DISCORD_MANAGEMENT_TTL,
+  isDiscordEvidenceInvalidated,
 } from "./discordGuildMemberships"
 import type { Id } from "../_generated/dataModel"
 
@@ -88,9 +89,7 @@ export async function guildRefreshLifecycle(
     account.providerAccountId !== row.discordUserId
       ? "failed"
       : row.startedAt <= Date.now() - DISCORD_MANAGEMENT_TTL ||
-          (row.state === "complete" &&
-            row.invalidatedAt !== undefined &&
-            row.invalidatedAt >= row.startedAt)
+          (row.state === "complete" && isDiscordEvidenceInvalidated(row))
         ? "expired"
         : row.state
   return {

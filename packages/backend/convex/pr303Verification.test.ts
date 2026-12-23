@@ -206,6 +206,120 @@ test("invalidated Discord evidence blocks protected reads and writes without del
   )
 })
 
+test("gateway invalidation before the first refresh rejects stale OAuth and accepts newer evidence", async () => {
+  const t = convexTest(schema, modules)
+  const now = Date.now()
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      clerkUserId: "alice",
+      email: "alice@example.com",
+      role: "user",
+      createdAt: now - 10000,
+      updatedAt: now,
+    })
+    await ctx.db.insert("linkedAccounts", {
+      userId,
+      provider: "discord",
+      providerAccountId: discordUserId,
+      scopes: [],
+      createdAt: now - 10000,
+      updatedAt: now,
+    })
+    const guildId = await ctx.db.insert("guilds", {
+      discordGuildId: guildDiscordId,
+      name: "Alpha",
+      botInstallationVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const membershipId = await ctx.db.insert("discordGuildMemberships", {
+      userId,
+      discordUserId,
+      guildId,
+      discordGuildId: guildDiscordId,
+      isOwner: false,
+      permissions: "8",
+      canManage: true,
+      managementVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    return { userId, guildId, membershipId }
+  })
+  await t.mutation(internal.communityRoles.enqueue, {
+    guildId: guildDiscordId,
+    discordUserId,
+  })
+  const invalidated = await t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.ok(invalidated?.invalidatedAt)
+  assert.equal(invalidated?.revision, 0)
+  await assert.rejects(
+    t.withIdentity({ subject: "alice" }).run((ctx) =>
+      requireDiscordGuildManager(ctx, ids.guildId)
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof ConvexError)
+      assert.equal(error.data.code, "FORBIDDEN")
+      return true
+    }
+  )
+  assert.equal(
+    (
+      await t.query(internal.communityRoles.eligibility, {
+        discordUserId,
+      })
+    ).communityManager,
+    "verificationNeeded"
+  )
+  const stale = await t.mutation(internal.communityRoles.refreshGuilds, {
+    userId: ids.userId,
+    discordUserId,
+    observedAt: invalidated!.invalidatedAt! - 1,
+    guilds: [{ id: guildDiscordId, owner: false, permissions: "8" }],
+  })
+  assert.equal(stale.state, "superseded")
+  const equal = await t.mutation(internal.communityRoles.refreshGuilds, {
+    userId: ids.userId,
+    discordUserId,
+    observedAt: invalidated!.invalidatedAt!,
+    guilds: [{ id: guildDiscordId, owner: false, permissions: "8" }],
+  })
+  assert.equal(equal.state, "superseded")
+  const kept = await t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.equal(kept?.invalidatedAt, invalidated?.invalidatedAt)
+  assert.equal(kept?.revision, 0)
+  const newerAt = invalidated!.invalidatedAt! + 1
+  const accepted = await t.mutation(internal.communityRoles.refreshGuilds, {
+    userId: ids.userId,
+    discordUserId,
+    observedAt: newerAt,
+    guilds: [{ id: guildDiscordId, owner: false, permissions: "8" }],
+  })
+  assert.equal(accepted.state, "complete")
+  const restored = await t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.equal(restored?.invalidatedAt, undefined)
+  const membership = await t.run((ctx) => ctx.db.get(ids.membershipId))
+  assert.equal(membership?.canManage, true)
+  const managed = await t
+    .withIdentity({ subject: "alice" })
+    .run((ctx) => requireDiscordGuildManager(ctx, ids.guildId))
+  assert.equal(managed._id, ids.membershipId)
+  assert.equal(
+    (
+      await t.query(internal.communityRoles.eligibility, {
+        discordUserId,
+      })
+    ).communityManager,
+    "eligible"
+  )
+})
+
 test("delayed join work matches the accepted transition and cannot invalidate newer evidence", async () => {
   const t = convexTest(schema, modules)
   const now = Date.now()
@@ -239,6 +353,7 @@ test("delayed join work matches the accepted transition and cannot invalidate ne
       discordUserId,
       guildId,
       canManage: true,
+      permissions: "8",
       managementVerifiedAt: now,
       createdAt: now,
       updatedAt: now,
@@ -303,6 +418,18 @@ test("delayed join work matches the accepted transition and cannot invalidate ne
     discordUserId,
   })
   assert.equal(lifecycle?.state, "complete")
+  const managed = await t
+    .withIdentity({ subject: "alice" })
+    .run((ctx) => requireDiscordGuildManager(ctx, ids.guildId))
+  assert.equal(managed.canManage, true)
+  assert.equal(
+    (
+      await t.query(internal.communityRoles.eligibility, {
+        discordUserId,
+      })
+    ).communityManager,
+    "eligible"
+  )
   await t.run((ctx) =>
     ctx.db.patch(ids.guildId, {
       botLeftAt: joinedAt + 10,
@@ -579,8 +706,53 @@ test("shared runtime restore and expiry wake Twitch roles without healthy heartb
       createdAt: now,
       updatedAt: now,
     })
+    const subscription = await ctx.db.insert("twitchEventSubscriptions", {
+      identity: "chat",
+      key: "chatMessage",
+      broadcasterId: "222",
+      condition: {},
+      callback: "https://test.example/eventsub",
+      consumers: [`chat:${userId}`],
+      revision: 1,
+      status: "ready",
+      updatedAt: now,
+    })
+    await ctx.db.insert("twitchEventConsumers", {
+      consumer: `chat:${userId}`,
+      subscription,
+    })
     await ctx.db.insert("communityRoleJobs", {
       discordUserId,
+      revision: 1,
+      leaseUntil: 0,
+      attempts: 0,
+      nextAt: PARKED_ROLE_JOB_AT,
+    })
+    const unrelatedUserId = await ctx.db.insert("users", {
+      clerkUserId: "bob",
+      email: "bob@example.com",
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("linkedAccounts", {
+      userId: unrelatedUserId,
+      provider: "discord",
+      providerAccountId: "444444444444444444",
+      scopes: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("linkedAccounts", {
+      userId: unrelatedUserId,
+      provider: "twitch",
+      providerAccountId: "555",
+      scopes: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("communityRoleJobs", {
+      discordUserId: "444444444444444444",
       revision: 1,
       leaseUntil: 0,
       attempts: 0,
@@ -610,6 +782,16 @@ test("shared runtime restore and expiry wake Twitch roles without healthy heartb
       .unique()
   )
   assert.equal(restored?.revision, 2)
+  const unrelated = await t.run((ctx) =>
+    ctx.db
+      .query("communityRoleJobs")
+      .withIndex("by_user", (q) =>
+        q.eq("discordUserId", "444444444444444444")
+      )
+      .unique()
+  )
+  assert.equal(unrelated?.revision, 1)
+  assert.equal(unrelated?.nextAt, PARKED_ROLE_JOB_AT)
   await t.run((ctx) =>
     ctx.db.patch(restored!._id, { nextAt: PARKED_ROLE_JOB_AT })
   )
@@ -636,6 +818,149 @@ test("shared runtime restore and expiry wake Twitch roles without healthy heartb
   )
   const expired = await t.run((ctx) => ctx.db.get(restored!._id))
   assert.equal(expired?.revision, 3)
+  const unrelatedAfterExpiry = await t.run((ctx) =>
+    ctx.db
+      .query("communityRoleJobs")
+      .withIndex("by_user", (q) =>
+        q.eq("discordUserId", "444444444444444444")
+      )
+      .unique()
+  )
+  assert.equal(unrelatedAfterExpiry?.revision, 1)
+  assert.equal(unrelatedAfterExpiry?.nextAt, PARKED_ROLE_JOB_AT)
+})
+
+test("chat readiness loss and restoration wake role jobs on settle, webhook, and acquire", async () => {
+  const t = convexTest(schema, modules)
+  const now = Date.now()
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      clerkUserId: "alice",
+      email: "alice@example.com",
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("linkedAccounts", {
+      userId,
+      provider: "discord",
+      providerAccountId: discordUserId,
+      scopes: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+    const subscription = await ctx.db.insert("twitchEventSubscriptions", {
+      identity: "chat",
+      key: "chatMessage",
+      broadcasterId: "222",
+      condition: {},
+      callback: "https://test.example/eventsub",
+      consumers: [`chat:${userId}`],
+      revision: 1,
+      status: "ready",
+      lease: "lease",
+      subscriptionId: "sub-1",
+      updatedAt: now,
+    })
+    await ctx.db.insert("twitchEventConsumers", {
+      consumer: `chat:${userId}`,
+      subscription,
+    })
+    await ctx.db.insert("communityRoleJobs", {
+      discordUserId,
+      revision: 1,
+      leaseUntil: 0,
+      attempts: 0,
+      nextAt: PARKED_ROLE_JOB_AT,
+    })
+    return { subscription }
+  })
+  const job = async () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("communityRoleJobs")
+        .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
+        .unique()
+    )
+  const seenWakes = new Set<string>()
+  const drainNewWakes = async () => {
+    for (let i = 0; i < 20; i++) {
+      const pending = (await scheduled(t, "twitchChat:wakeChatRoles")).filter(
+        (wake) => !seenWakes.has(wake._id)
+      )
+      if (!pending.length) return
+      for (const wake of pending) {
+        seenWakes.add(wake._id)
+        await t.mutation(
+          internal.twitchChat.wakeChatRoles,
+          (wake.args[0] ?? {}) as {
+            subscription: typeof ids.subscription
+            cursor?: string
+          }
+        )
+      }
+    }
+    throw new Error("twitchChat:wakeChatRoles did not finish.")
+  }
+  await t.mutation(internal.twitchEventSub.acquire, {
+    subscription: ids.subscription,
+    lease: "lease-2",
+  })
+  await drainNewWakes()
+  const lostOnAcquire = await job()
+  assert.equal(lostOnAcquire?.revision, 2)
+  const wakesAfterAcquire = (await scheduled(t, "twitchChat:wakeChatRoles"))
+    .length
+  await t.run((ctx) =>
+    ctx.db.patch(lostOnAcquire!._id, { nextAt: PARKED_ROLE_JOB_AT })
+  )
+  await t.mutation(internal.twitchEventSub.settle, {
+    subscription: ids.subscription,
+    lease: "lease-2",
+    revision: 1,
+    status: "failed",
+  })
+  assert.equal(
+    (await scheduled(t, "twitchChat:wakeChatRoles")).length,
+    wakesAfterAcquire
+  )
+  const failedSettle = await job()
+  assert.equal(failedSettle?.revision, 2)
+  assert.equal(failedSettle?.nextAt, PARKED_ROLE_JOB_AT)
+  await t.run((ctx) =>
+    ctx.db.patch(ids.subscription, {
+      status: "connecting",
+      lease: "lease-3",
+    })
+  )
+  await t.mutation(internal.twitchEventSub.settle, {
+    subscription: ids.subscription,
+    lease: "lease-3",
+    revision: 1,
+    status: "ready",
+    subscriptionId: "sub-1",
+  })
+  await drainNewWakes()
+  const restored = await job()
+  assert.equal(restored?.revision, 3)
+  await t.run((ctx) =>
+    ctx.db.patch(restored!._id, { nextAt: PARKED_ROLE_JOB_AT })
+  )
+  await t.mutation(internal.twitchEventSub.webhookState, {
+    subscriptionId: "sub-1",
+    revoked: true,
+    reason: "authorization_revoked",
+  })
+  await drainNewWakes()
+  const revoked = await job()
+  assert.equal(revoked?.revision, 4)
+  await t.mutation(internal.twitchEventSub.webhookState, {
+    subscriptionId: "sub-1",
+    revoked: true,
+    reason: "authorization_revoked",
+  })
+  const duplicateRevoke = await job()
+  assert.equal(duplicateRevoke?.revision, 4)
 })
 
 test("token rotation preserves grant time so delayed deauthorization still revokes the same grant", async () => {

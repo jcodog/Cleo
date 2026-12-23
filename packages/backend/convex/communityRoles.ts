@@ -118,12 +118,35 @@ export const enqueue = internalMutation({
     const invalidatedAt = args.transitionAt ?? Date.now()
     const invalidate = async (discordUserId: string) => {
       const refresh = await discordGuildRefresh(ctx, discordUserId)
-      if (
-        refresh &&
-        (refresh.invalidatedAt === undefined ||
-          refresh.invalidatedAt < invalidatedAt)
-      )
-        await ctx.db.patch(refresh._id, { invalidatedAt })
+      if (refresh) {
+        if (
+          refresh.invalidatedAt === undefined ||
+          refresh.invalidatedAt < invalidatedAt
+        )
+          await ctx.db.patch(refresh._id, { invalidatedAt })
+      } else {
+        const accounts = await ctx.db
+          .query("linkedAccounts")
+          .withIndex("by_provider_and_provider_account_id", (q) =>
+            q.eq("provider", "discord").eq("providerAccountId", discordUserId)
+          )
+          .take(2)
+        const account = accounts.length === 1 ? accounts[0] : undefined
+        if (account)
+          await ctx.db.insert("discordGuildRefreshes", {
+            userId: account.userId,
+            discordUserId,
+            linkedAccountId: account._id,
+            revision: 0,
+            startedAt: 0,
+            state: "failed",
+            phase: "existing",
+            offset: 0,
+            guilds: [],
+            reconciliation: false,
+            invalidatedAt,
+          })
+      }
       await queueRoleSync(ctx, discordUserId)
     }
     if (args.discordUserId) {

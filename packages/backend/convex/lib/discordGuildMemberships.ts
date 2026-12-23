@@ -26,6 +26,16 @@ export async function discordGuildRefresh(
     .unique()
 }
 
+export function isDiscordEvidenceInvalidated(
+  refresh: Doc<"discordGuildRefreshes"> | null
+) {
+  return (
+    refresh !== null &&
+    refresh.invalidatedAt !== undefined &&
+    refresh.invalidatedAt >= refresh.startedAt
+  )
+}
+
 export function isFreshDiscordMembership(
   membership: Doc<"discordGuildMemberships">,
   account: Doc<"linkedAccounts">,
@@ -40,7 +50,7 @@ export function isFreshDiscordMembership(
     verifiedAt >= account.createdAt &&
     verifiedAt > now - DISCORD_MANAGEMENT_TTL &&
     verifiedAt <= now &&
-    refresh?.invalidatedAt === undefined &&
+    !isDiscordEvidenceInvalidated(refresh) &&
     (!refresh ||
       (refresh.state === "complete" &&
         refresh.linkedAccountId === account._id) ||

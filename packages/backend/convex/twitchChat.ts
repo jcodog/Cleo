@@ -212,16 +212,19 @@ export const wakeTwitchRoles = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const page = await ctx.db
-      .query("linkedAccounts")
-      .withIndex("by_provider_and_provider_account_id", (q) =>
-        q.eq("provider", "twitch")
+      .query("twitchEventConsumers")
+      .withIndex("by_consumer", (q) =>
+        q.gte("consumer", "chat:").lt("consumer", "chat;")
       )
       .paginate({ cursor: args.cursor ?? null, numItems: 50 })
-    for (const twitch of page.page) {
+    for (const membership of page.page) {
+      if (!membership.consumer.startsWith("chat:")) continue
+      const userId = ctx.db.normalizeId("users", membership.consumer.slice(5))
+      if (!userId) continue
       const discord = await ctx.db
         .query("linkedAccounts")
         .withIndex("by_user_provider", (q) =>
-          q.eq("userId", twitch.userId).eq("provider", "discord")
+          q.eq("userId", userId).eq("provider", "discord")
         )
         .take(2)
       if (discord.length === 1 && discord[0])
