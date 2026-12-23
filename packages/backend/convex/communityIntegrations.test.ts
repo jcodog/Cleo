@@ -386,6 +386,73 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
   )
 })
 
+test("install verification stamps observation start and cannot restore fenced authority", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const f = await fixture()
+  const startedAt = now
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes("oauth_access_tokens"))
+      return Response.json([{ token: "fixture" }])
+    if (url.includes("/users/@me/guilds")) {
+      now += 25
+      await f.t.run(async (ctx) => {
+        await ctx.db.insert("discordGuildRefreshes", {
+          discordUserId,
+          userId: f.userId,
+          linkedAccountId: f.linkId,
+          revision: 0,
+          startedAt: 0,
+          state: "failed",
+          phase: "existing",
+          offset: 0,
+          guilds: [],
+          reconciliation: false,
+          invalidatedAt: now,
+        })
+      })
+      return Response.json([
+        { id: discordGuildId, name: "Private community", permissions: "32" },
+      ])
+    }
+    if (url.includes("/guilds/" + discordGuildId))
+      return Response.json({
+        id: discordGuildId,
+        name: "Private community",
+      })
+    assert.fail("Unexpected provider request")
+  }
+  assert.equal(
+    (
+      await f.alice.action(
+        api.actions.dashboard.discord.guilds.verifyInstalled.verify,
+        { discordGuildId }
+      )
+    ).status,
+    "installed"
+  )
+  const membership = await f.t.run((ctx) => ctx.db.get(f.membershipId))
+  assert.equal(membership?.managementVerifiedAt, startedAt)
+  assert.equal(membership?.canManage, true)
+  const refresh = await f.t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.equal(refresh?.invalidatedAt, startedAt + 25)
+  assert.equal(refresh?.state, "failed")
+  await assert.rejects(
+    f.alice.mutation(
+      api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+      { discordGuildId, modules: { welcomeEnabled: true } }
+    ),
+    /FORBIDDEN|management|permission|verified/i
+  )
+})
+
 test("a newer leave fences a delayed join and gets its full retention window", async (t) => {
   let now = Date.now()
   t.mock.method(Date, "now", () => now)

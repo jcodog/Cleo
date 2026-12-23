@@ -153,33 +153,24 @@ export const update = action({
       })
     ) {
       // Reconcile the complete, identity-checked list, never a partial page.
-      const lifecycle = await ctx.runMutation(
-        internal.communityRoles.refreshGuilds,
-        {
-          userId: context.user._id,
-          discordUserId: discord.providerAccountId,
-          observedAt,
-          guilds,
-        }
-      )
-      if (lifecycle.state !== "complete") {
-        const outcome = await ctx.runQuery(
-          internal.liveNotifications.verificationOutcome,
-          { discordGuildId: args.discordGuildId }
-        )
-        if (outcome === "lost")
-          throw new ConvexError({
-            code: "MANAGEMENT_LOST",
-            message: "Manage Server permission is required.",
-          })
-        throw new ConvexError(
-          "Cleo couldn’t check your Discord permissions. Try again."
-        )
-      }
-      throw new ConvexError({
-        code: "MANAGEMENT_LOST",
-        message: "Manage Server permission is required.",
+      await ctx.runMutation(internal.communityRoles.refreshGuilds, {
+        userId: context.user._id,
+        discordUserId: discord.providerAccountId,
+        observedAt,
+        guilds,
       })
+      const outcome = await ctx.runQuery(
+        internal.liveNotifications.verificationOutcome,
+        { discordGuildId: args.discordGuildId }
+      )
+      if (outcome === "lost")
+        throw new ConvexError({
+          code: "MANAGEMENT_LOST",
+          message: "Manage Server permission is required.",
+        })
+      throw new ConvexError(
+        "Cleo couldn’t check your Discord permissions. Try again."
+      )
     }
     const bot = await verifyBotCanAccessDiscordGuild(args.discordGuildId)
     if (bot.status !== "ready")

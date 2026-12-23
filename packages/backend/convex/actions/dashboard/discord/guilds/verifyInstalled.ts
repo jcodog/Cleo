@@ -34,6 +34,7 @@ export const verify = action({
       return { status: "missingDiscordIdentity" as const }
     }
 
+    const observedAt = Date.now()
     const userGuildResult = await verifyUserCanManageDiscordGuild({
       clerkUserId: context.user.clerkUserId,
       discordGuildId: args.discordGuildId,
@@ -81,7 +82,7 @@ export const verify = action({
         discordAccount: context.discordAccount,
         user: context.user,
         userGuild: userGuildResult.guild,
-        verifiedAt: Date.now(),
+        verifiedAt: observedAt,
       })
     )
 

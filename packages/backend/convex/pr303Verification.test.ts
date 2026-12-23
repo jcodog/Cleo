@@ -320,6 +320,126 @@ test("gateway invalidation before the first refresh rejects stale OAuth and acce
   )
 })
 
+test("per-guild evidence is judged against the invalidation watermark", async () => {
+  const t = convexTest(schema, modules)
+  const now = Date.now()
+  const otherGuildDiscordId = "444444444444444444"
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      clerkUserId: "alice",
+      email: "alice@example.com",
+      role: "user",
+      createdAt: now - 10000,
+      updatedAt: now,
+    })
+    await ctx.db.insert("linkedAccounts", {
+      userId,
+      provider: "discord",
+      providerAccountId: discordUserId,
+      scopes: [],
+      createdAt: now - 10000,
+      updatedAt: now,
+    })
+    const guildId = await ctx.db.insert("guilds", {
+      discordGuildId: guildDiscordId,
+      name: "Alpha",
+      botInstallationVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const otherGuildId = await ctx.db.insert("guilds", {
+      discordGuildId: otherGuildDiscordId,
+      name: "Beta",
+      botInstallationVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const membershipId = await ctx.db.insert("discordGuildMemberships", {
+      userId,
+      discordUserId,
+      guildId,
+      discordGuildId: guildDiscordId,
+      isOwner: false,
+      permissions: "32",
+      canManage: true,
+      managementVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const otherMembershipId = await ctx.db.insert("discordGuildMemberships", {
+      userId,
+      discordUserId,
+      guildId: otherGuildId,
+      discordGuildId: otherGuildDiscordId,
+      isOwner: false,
+      permissions: "32",
+      canManage: true,
+      managementVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    return {
+      guildId,
+      otherGuildId,
+      membershipId,
+      otherMembershipId,
+    }
+  })
+  await t.mutation(internal.communityRoles.enqueue, {
+    guildId: guildDiscordId,
+    discordUserId,
+  })
+  const placeholder = await t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.equal(placeholder?.startedAt, 0)
+  assert.equal(placeholder?.state, "failed")
+  assert.ok(placeholder?.invalidatedAt)
+  const watermark = now - 1
+  await t.run(async (ctx) => {
+    await ctx.db.patch(placeholder!._id, { invalidatedAt: watermark })
+    await ctx.db.patch(ids.otherMembershipId, {
+      managementVerifiedAt: watermark,
+    })
+  })
+  const asAlice = t.withIdentity({ subject: "alice" })
+  const forbidden = (guildId: typeof ids.guildId) =>
+    assert.rejects(
+      asAlice.run((ctx) => requireDiscordGuildManager(ctx, guildId)),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.equal(error.data.code, "FORBIDDEN")
+        return true
+      }
+    )
+  await t.run((ctx) =>
+    ctx.db.patch(ids.membershipId, { managementVerifiedAt: watermark - 1 })
+  )
+  await forbidden(ids.guildId)
+  await t.run((ctx) =>
+    ctx.db.patch(ids.membershipId, { managementVerifiedAt: watermark })
+  )
+  await forbidden(ids.guildId)
+  await t.run((ctx) =>
+    ctx.db.patch(ids.membershipId, { managementVerifiedAt: Date.now() })
+  )
+  const restored = await asAlice.run((ctx) =>
+    requireDiscordGuildManager(ctx, ids.guildId)
+  )
+  assert.equal(restored._id, ids.membershipId)
+  await forbidden(ids.otherGuildId)
+  const kept = await t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.equal(kept?.invalidatedAt, watermark)
+  assert.equal(kept?.startedAt, 0)
+  assert.equal(kept?.state, "failed")
+  assert.equal(kept?.revision, 0)
+  const other = await t.run((ctx) => ctx.db.get(ids.otherMembershipId))
+  assert.equal(other?.canManage, true)
+  assert.equal(other?.managementVerifiedAt, watermark)
+})
+
 test("delayed join work matches the accepted transition and cannot invalidate newer evidence", async () => {
   const t = convexTest(schema, modules)
   const now = Date.now()

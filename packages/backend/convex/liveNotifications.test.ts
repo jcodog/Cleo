@@ -2933,6 +2933,41 @@ test("live notification verification reads management loss from one snapshot", a
         return true
       }
     )
+    await restoreManager()
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith("/users/@me/guilds")) {
+        await f.t.run((ctx) =>
+          ctx.db.patch(f.ids.membershipId, {
+            canManage: true,
+            permissions: "32",
+            managementVerifiedAt: Date.now() + 1000,
+          })
+        )
+      }
+      return originalFetch(input, init)
+    }
+    await assert.rejects(
+      f.manager.action(api.liveNotificationActions.update, config),
+      (error: unknown) => {
+        assert.ok(error instanceof ConvexError)
+        assert.equal(
+          error.data,
+          "Cleo couldn’t check your Discord permissions. Try again."
+        )
+        return true
+      }
+    )
+    assert.equal(
+      (await f.t.run((ctx) => ctx.db.get(f.ids.membershipId)))?.canManage,
+      true
+    )
+    assert.equal(
+      await f.t.run((ctx) =>
+        ctx.db.query("guildLiveNotificationConfigs").unique()
+      ),
+      null
+    )
   } finally {
     globalThis.fetch = originalFetch
   }
