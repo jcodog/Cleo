@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values"
 import type { FunctionArgs } from "convex/server"
 import React, {
   StrictMode,
@@ -18,7 +19,7 @@ import { DiscordAddServerPageShell } from "../../src/features/add-server/Discord
 import { LinkedRoleTesting } from "../../src/features/staff/LinkedRoleTesting"
 import { DashboardDiscordHydrator } from "../../src/features/app-shell/DashboardDiscordHydrator"
 import { DashboardShellClient } from "../../src/features/app-shell/DashboardShellClient"
-import { DiscordGuildWorkspacePageShell } from "../../src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell"
+import { GuildWorkspaceLayout } from "../../src/features/discord-guild-workspace/DiscordGuildWorkspacePageShell"
 import { ChatTimers } from "../../src/features/twitch/ChatTimers"
 import { TwitchWorkspace } from "../../src/features/twitch/TwitchWorkspace"
 import { DashboardEntry } from "../../src/features/dashboard/DashboardEntry"
@@ -39,7 +40,7 @@ const observers = new Set<() => void>()
 let discoveryRequests = 0
 let syncAccountRequests = 0
 let linkedRolesConnected = params.has("linkedRolesConnected")
-const verifiedAt = Date.now()
+let verifiedAt = Date.now()
 let progress: {
   state: "pending" | "complete"
   ticket: { id: string; revision: number }
@@ -56,7 +57,7 @@ const liveProjection = {
   },
   subscriptionStatus: "providerUnavailable",
 }
-const discordIdentity = { providerAccountId: "111111111111111111" }
+let discordIdentity = { providerAccountId: "111111111111111111" }
 const cleoCommunity = {
   discordGuildId: "333333333333333333",
   name: "Cleo community",
@@ -101,6 +102,16 @@ let gatewayConfirmed: boolean | undefined
 let overviewStatus = params.get("overview")
 window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
+  if (event.detail.identity)
+    discordIdentity = { providerAccountId: event.detail.identity }
+  if (event.detail.refresh) {
+    verifiedAt = Date.now()
+    progress = {
+      state: event.detail.refresh,
+      observedAt: verifiedAt,
+      ticket: { id: "fixture-refresh", revision: 2 },
+    }
+  }
   if (event.detail.installJoined) installJoined = true
   gatewayConfirmed = event.detail.gatewayConfirmed
   if (event.detail.overview) overviewStatus = event.detail.overview
@@ -177,7 +188,7 @@ export function communityQuery(path: string, args?: unknown) {
           })),
         }
     }
-    return params.has("auditDenied")
+    return params.has("auditDenied") || directory.status === "expired"
       ? { status: "forbidden" }
       : { status: "ready", events: [], syncState: null }
   }
@@ -449,9 +460,23 @@ export async function communityWrite(
         displayName: "Owner",
       },
     }
-  if (path === "liveNotificationActions:update") return Date.now()
+  if (path === "liveNotificationActions:update") {
+    if (params.has("managementLost"))
+      throw new ConvexError({ code: "MANAGEMENT_LOST" })
+    return Date.now()
+  }
   if (path === "communityActions:refreshEligibility") {
     if (params.has("refreshFailure")) throw new Error("Provider unavailable")
+    const queued = params.has("queuedRefresh")
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          refresh: queued ? "pending" : "complete",
+          status: queued ? "pending" : "ready",
+          overview: queued ? "forbidden" : "ready",
+        },
+      })
+    )
     return null
   }
   if (path === "actions/dashboard/discord/guilds/syncAuditLogs:sync")
@@ -739,9 +764,9 @@ function NavigationFixture() {
   }, [guildId])
   if (!staff) return <p>Loading fixture</p>
   return (
-    <DashboardShellClient preloadedStaffAccess={staff}>
-      <div className="w-full min-w-0">
-        <DashboardDiscordHydrator>
+    <DashboardDiscordHydrator>
+      <DashboardShellClient preloadedStaffAccess={staff}>
+        <div className="w-full min-w-0">
           {pathname === "/twitch" ? (
             <TwitchWorkspace />
           ) : pathname === "/twitch/timers" ? (
@@ -771,22 +796,9 @@ function NavigationFixture() {
           ) : pathname.startsWith("/staff/billing/products") ? (
             <BillingProducts productId={pathname.split("/")[4]} />
           ) : params.has("workspaceGate") ? (
-            <DiscordGuildWorkspacePageShell
-              discordGuildId={guildId ?? ""}
-              section={
-                pathname.endsWith("/settings")
-                  ? "settings"
-                  : pathname.endsWith("/live-notifications")
-                    ? "live-notifications"
-                    : pathname.endsWith("/welcome")
-                      ? "welcome"
-                      : pathname.endsWith("/moderation")
-                        ? "moderation"
-                        : pathname.endsWith("/logs")
-                          ? "logs"
-                          : undefined
-              }
-            />
+            <GuildWorkspaceLayout discordGuildId={guildId ?? ""}>
+              {null}
+            </GuildWorkspaceLayout>
           ) : pathname.endsWith("/premium") ? (
             <div className="mx-auto w-full max-w-4xl">
               <PremiumPurchases key={guildId} discordGuildId={guildId} />
@@ -796,8 +808,8 @@ function NavigationFixture() {
           ) : (
             <h1>Server overview</h1>
           )}
-        </DashboardDiscordHydrator>
-      </div>
-    </DashboardShellClient>
+        </div>
+      </DashboardShellClient>
+    </DashboardDiscordHydrator>
   )
 }

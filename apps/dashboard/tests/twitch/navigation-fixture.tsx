@@ -7,6 +7,9 @@ const subscribe = (callback: () => void) => {
 export function usePathname() {
   return useSyncExternalStore(subscribe, () => location.pathname)
 }
+export function useSelectedLayoutSegment() {
+  return usePathname().split("/")[3] ?? null
+}
 export function useRouter() {
   return {
     refresh() {

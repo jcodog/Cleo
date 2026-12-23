@@ -373,6 +373,27 @@ test("fresh owners, Administrators and Manage Server users keep their intended a
   )
 })
 
+for (const failure of ["missing token", "rejected token"] as const)
+  test(`refreshEligibility maps a ${failure} to Discord reconnect guidance`, async (t) => {
+    const f = await fixture()
+    const previous = globalThis.fetch
+    t.after(() => {
+      globalThis.fetch = previous
+    })
+    globalThis.fetch = async (input) => {
+      if (String(input).includes("oauth_access_tokens"))
+        return Response.json(
+          failure === "missing token" ? [] : [{ token: "fixture-oauth" }]
+        )
+      return new Response(null, { status: 401 })
+    }
+    await assert.rejects(
+      f.manager.action(api.communityActions.refreshEligibility, {}),
+      /Reconnect Discord in Connected accounts, then try again/
+    )
+    assert.equal(await f.state(), null)
+  })
+
 for (const failure of ["provider", "duplicate", "bound"] as const)
   test(`failed Discord pagination (${failure}) never records a partial snapshot or renews authority`, async (t) => {
     const f = await fixture()

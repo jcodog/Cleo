@@ -13,7 +13,7 @@ export type LiveNotificationsView = FunctionReturnType<
   typeof api.liveNotificationActions.get
 >
 const projectionUnavailable = Symbol("projectionUnavailable")
-const cache = new LiveNotificationsDisplayCache(() =>
+export const liveDisplayCache = new LiveNotificationsDisplayCache(() =>
   typeof window === "undefined" ? undefined : window.sessionStorage
 )
 
@@ -63,9 +63,13 @@ export function useLiveNotifications(discordGuildId: string) {
     projection && "updatedAt" in projection.config
       ? projection.config.updatedAt
       : 0
+  if (snapshot === projectionUnavailable && (verified || failure)) {
+    setVerified(undefined)
+    setFailure(undefined)
+  }
   useEffect(() => {
     if (snapshot === projectionUnavailable && userId && sessionId) {
-      cache.invalidate(userId, sessionId, discordGuildId)
+      liveDisplayCache.invalidate(userId, sessionId, discordGuildId)
     }
   }, [snapshot, userId, sessionId, discordGuildId])
   useEffect(() => {
@@ -85,7 +89,7 @@ export function useLiveNotifications(discordGuildId: string) {
           view.source.status === "unavailable" ||
           view.source.status === "configurationUnavailable"
         ) {
-          if (!cache.read(key))
+          if (!liveDisplayCache.read(key))
             setVerified({
               key,
               display: {
@@ -100,13 +104,13 @@ export function useLiveNotifications(discordGuildId: string) {
         if (
           view.source.status === "ready" &&
           view.discordStatus === "unavailable" &&
-          cache.read(key)
+          liveDisplayCache.read(key)
         ) {
           setFailure(key)
           return
         }
-        cache.write(key, { ...view, verifiedAt })
-        const display = cache.read(key)
+        liveDisplayCache.write(key, { ...view, verifiedAt })
+        const display = liveDisplayCache.read(key)
         if (display) setVerified({ key, display })
         setFailure(undefined)
       },
@@ -121,7 +125,7 @@ export function useLiveNotifications(discordGuildId: string) {
   // A failed reactive permission check hides the display immediately. An owner
   // evidence change selects a new key and cannot inherit the previous source.
   const display = key
-    ? (cache.read(key) ??
+    ? (liveDisplayCache.read(key) ??
       (verified?.key === key ? verified.display : undefined))
     : undefined
   const view = projection && display ? { ...projection, ...display } : undefined

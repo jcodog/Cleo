@@ -183,7 +183,18 @@ test("live authority is freshly verified while query updates remain reactive and
     "An expired permission projection retries guild verification"
   )
   queryFailure = false
+  actionFailure = true
   update()
+  assert.equal(
+    Render().view,
+    undefined,
+    "Restored access needs new owner verification"
+  )
+  await flush()
+  assert.equal(Render().error, true)
+  assert.equal(Render().view, undefined)
+  actionFailure = false
+  Render().reload()
   Render()
   await flush()
   const before = verifies

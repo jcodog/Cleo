@@ -8,11 +8,17 @@ export const GuildActionContext = createContext<GuildAction>((request) =>
   request()
 )
 
+export function reportManagementLoss() {
+  toast.error("You no longer have access to this server.", {
+    description: "Choose another server to continue.",
+    id: "server-access-changed",
+  })
+}
+
 export function reportGuildError(error: unknown) {
   if (error instanceof ConvexError) {
     const data = error.data
-    // The directory owns the single access-loss toast after reconciliation.
-    if (data?.code === "MANAGEMENT_LOST") return
+    if (data?.code === "MANAGEMENT_LOST") return reportManagementLoss()
     if (data?.code === "UNAUTHORIZED")
       return toast.error("Sign in again to continue.")
     if (data?.code === "FORBIDDEN")

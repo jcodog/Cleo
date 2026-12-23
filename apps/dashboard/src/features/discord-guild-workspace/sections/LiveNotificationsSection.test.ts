@@ -138,6 +138,7 @@ test("live notification form fixes owner source, handles linking, destinations, 
     exports: {
       useLiveNotifications: () => ({
         view,
+        displayKey: hookError ? undefined : view?.ownerKey,
         error: hookError,
         reload: () => {
           reloads++
@@ -320,6 +321,11 @@ test("live notification form fixes owner source, handles linking, destinations, 
   assert.equal(button().props.disabled, true)
   assert.doesNotMatch(text(tree), /Refresh connection/)
   channel("announcement")
+  hookError = true
+  assert.match(text(render()), /Retry verification/)
+  // The form unmounts on projection failure. Only the parent draft survives.
+  slots = slots.slice(0, 1)
+  hookError = false
   assert.equal(button().props.disabled, false)
   await save()
   assert.deepEqual(saves.at(-1), {
@@ -403,7 +409,7 @@ test("live notification form fixes owner source, handles linking, destinations, 
   assert.match(text(render()), /Discord channels and roles are unavailable/)
   elements(render()).find((node) => text(node) === "Retry Discord selectors")!
     .props.onClick!()
-  assert.equal(slots[0], 1)
+  assert.equal(slots[1], 1, "Retry increments the selector revision")
   optionsStatus = "ready"
   const beforeRetry = attempts
   elements(render()).find((node) => text(node) === "Retry subscription")!.props
@@ -425,6 +431,14 @@ test("live notification form fixes owner source, handles linking, destinations, 
     .onClick!()
   assert.equal(reloads, beforeReload + 1)
   hookError = false
+  render(true)
+  channel("announcement")
+  view = { ...ready, ownerKey: "another-owner" }
+  assert.equal(
+    button().props.disabled,
+    true,
+    "Another owner cannot inherit a draft"
+  )
   const state = {
     status: "ready" as const,
     options: {

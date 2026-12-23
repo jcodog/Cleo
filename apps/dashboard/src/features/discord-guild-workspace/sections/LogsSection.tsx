@@ -41,7 +41,6 @@ import {
 import { formatDateTime, toTitleCase } from "../lib/format"
 import { toOptionalChannelValue } from "../lib/config"
 import {
-  IconAlertTriangle,
   IconInfoCircle,
   SaveStatus,
   SystemLogRow,
@@ -49,7 +48,7 @@ import {
 } from "../components/workspace-ui"
 import type { GuildAuditEvent, GuildOverview, SaveState } from "../types"
 
-/** Wait for all guild-scoped reads and reject unavailable access before exposing logs or manual sync. */
+/** Keep the editor and manual sync available while protected log reads recover. */
 export function LogsSection({
   discordGuildId,
   isBotLeft,
@@ -58,6 +57,26 @@ export function LogsSection({
   discordGuildId: string
   isBotLeft: boolean
   overview: GuildOverview
+}) {
+  return (
+    <div className="flex max-w-3xl flex-col gap-9">
+      <LoggingConfig
+        key={overview.discordGuildId}
+        isBotLeft={isBotLeft}
+        overview={overview}
+      />
+
+      <LogEntries discordGuildId={discordGuildId} isBotLeft={isBotLeft} />
+    </div>
+  )
+}
+
+function LogEntries({
+  discordGuildId,
+  isBotLeft,
+}: {
+  discordGuildId: string
+  isBotLeft: boolean
 }) {
   const logsResult = useQuery(
     api.queries.dashboard.discord.guilds.systemLogs.list,
@@ -81,6 +100,44 @@ export function LogsSection({
   const run = useContext(GuildActionContext)
   const [syncState, setSyncState] = useState<SaveState>("idle")
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
+
+  async function handleSyncAuditLogs() {
+    setSyncState("saving")
+    setSyncMessage(null)
+
+    try {
+      const result = await run(() =>
+        syncAuditLogs({ discordGuildId, force: true })
+      )
+
+      if (result.status === "ready") {
+        setSyncState("success")
+        setSyncMessage(
+          `Imported ${result.inserted}; skipped ${result.skipped} already stored.`
+        )
+        return
+      }
+
+      setSyncState("idle")
+      toast.error(toSyncMessage(result.status))
+    } catch (error) {
+      setSyncState("idle")
+      reportGuildError(error)
+    }
+  }
+
+  const syncButton = (
+    <Button
+      disabled={isBotLeft || syncState === "saving"}
+      onClick={handleSyncAuditLogs}
+      type="button"
+      variant="outline"
+    >
+      <IconRefresh aria-hidden data-icon="inline-start" />
+      {syncState === "saving" ? "Syncing…" : "Sync audit log"}
+    </Button>
+  )
+  const syncStatus = <SyncStatus state={syncState} message={syncMessage} />
 
   if (
     logsResult === undefined ||
@@ -118,47 +175,16 @@ export function LogsSection({
     liveEventResult.status === "forbidden"
   ) {
     return (
-      <WorkspaceState
-        description="Your signed-in Discord identity does not have verified management access for these logs."
-        icon={IconAlertTriangle}
-        title="Access not available"
-      />
+      <section className="space-y-4">
+        <h2 className="font-heading text-xl font-medium">Discord audit log</h2>
+        {syncButton}
+        {syncStatus}
+      </section>
     )
   }
 
-  async function handleSyncAuditLogs() {
-    setSyncState("saving")
-    setSyncMessage(null)
-
-    try {
-      const result = await run(() =>
-        syncAuditLogs({ discordGuildId, force: true })
-      )
-
-      if (result.status === "ready") {
-        setSyncState("success")
-        setSyncMessage(
-          `Imported ${result.inserted}; skipped ${result.skipped} already stored.`
-        )
-        return
-      }
-
-      setSyncState("idle")
-      toast.error(toSyncMessage(result.status))
-    } catch (error) {
-      setSyncState("idle")
-      reportGuildError(error)
-    }
-  }
-
   return (
-    <div className="flex max-w-3xl flex-col gap-9">
-      <LoggingConfig
-        key={overview.discordGuildId}
-        isBotLeft={isBotLeft}
-        overview={overview}
-      />
-
+    <>
       <section
         className="min-w-0 space-y-5"
         aria-labelledby="live-cleo-events-heading"
@@ -200,19 +226,11 @@ export function LogsSection({
                 Sync to import recent changes recorded by Discord.
               </p>
             </div>
-            <Button
-              disabled={isBotLeft || syncState === "saving"}
-              onClick={handleSyncAuditLogs}
-              type="button"
-              variant="outline"
-            >
-              <IconRefresh aria-hidden data-icon="inline-start" />
-              {syncState === "saving" ? "Syncing…" : "Sync audit log"}
-            </Button>
+            {syncButton}
           </div>
         </header>
         <div className="flex flex-col gap-4">
-          <SyncStatus state={syncState} message={syncMessage} />
+          {syncStatus}
           <AuditSyncSummary syncState={serverAuditResult.syncState} />
 
           <AuditEventList
@@ -280,7 +298,7 @@ export function LogsSection({
           )}
         </div>
       </section>
-    </div>
+    </>
   )
 }
 

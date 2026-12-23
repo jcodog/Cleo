@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -10,6 +11,7 @@ import {
   type SetStateAction,
 } from "react"
 
+import { DiscordVerificationContext } from "@/features/app-shell/discordSync"
 import { useExpired } from "@/features/app-shell/useExpired"
 
 type Drafts = Record<string, string | undefined>
@@ -31,7 +33,13 @@ export function ModerationDraftProvider({
     guilds: readonly { discordGuildId: string }[]
   }
 }) {
+  const { discordUserId } = useContext(DiscordVerificationContext)
+  const [owner, setOwner] = useState(discordUserId)
   const [drafts, setDrafts] = useState<Drafts>({})
+  if (owner !== discordUserId) {
+    setOwner(discordUserId)
+    setDrafts({})
+  }
   const state = useMemo<[Drafts, Dispatch<SetStateAction<Drafts>>]>(
     () => [drafts, setDrafts],
     [drafts]
