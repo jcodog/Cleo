@@ -1,0 +1,28 @@
+packages/backend/convex/actions/dashboard/discord/guilds/verifyInstalled.ts
+  h_2bc691fceb4fe5 37,85
+packages/backend/convex/actions/dashboard/discord/install/completeServerInstall.ts
+  h_2bc691fceb4fe5 45,89
+packages/backend/convex/actions/dashboard/discord/install/createServerInstall.ts
+  h_2bc691fceb4fe5 45,84
+packages/backend/convex/communityIntegrations.test.ts
+  h_2bc691fceb4fe5 389-455
+packages/backend/convex/lib/discordGuildMemberships.ts
+  h_2bc691fceb4fe5 53-54
+packages/backend/convex/liveNotificationActions.ts
+  h_2bc691fceb4fe5 156-160,162-173
+packages/backend/convex/liveNotifications.test.ts
+  h_2bc691fceb4fe5 2936-2970
+packages/backend/convex/pr303Verification.test.ts
+  h_2bc691fceb4fe5 323-442
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55b8f983cd6894c6a9a9824e6ee16372ca4a0795",
+  "prompts": {},
+  "humans": {
+    "h_2bc691fceb4fe5": {
+      "author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
