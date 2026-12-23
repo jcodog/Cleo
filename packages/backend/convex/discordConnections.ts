@@ -87,6 +87,7 @@ export const connectClerk = internalMutation({
       leaseUntil: 0,
       revision: (existing?.revision ?? 0) + 1,
       updatedAt: 0,
+      authorizedAt: Date.now(),
     }
     if (existing) await ctx.db.patch(existing._id, value)
     else await ctx.db.insert("discordRoleConnections", value)
@@ -189,6 +190,7 @@ export const storeTokens = internalMutation({
       updatedAt:
         args.expectedRevision === undefined ? 0 : (current?.updatedAt ?? 0),
       revokedAt: undefined,
+      authorizedAt: Date.now(),
     }
     if (current) await ctx.db.patch(current._id, value)
     else await ctx.db.insert("discordRoleConnections", value)
@@ -324,6 +326,7 @@ export const grantForDiscord = internalMutation({
   args: {
     discordUserId: v.string(),
     authorized: v.boolean(),
+    evidenceAt: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -340,7 +343,10 @@ export const grantForDiscord = internalMutation({
       .unique()
     if (!row || row.discordUserId !== args.discordUserId) return null
     const now = Date.now()
+    const evidenceAt = args.evidenceAt ?? now
     if (!args.authorized) {
+      if (row.authorizedAt !== undefined && evidenceAt < row.authorizedAt)
+        return null
       if (row.revokedAt === undefined) {
         await ctx.db.patch(row._id, {
           encryptedTokens: "",
@@ -352,17 +358,23 @@ export const grantForDiscord = internalMutation({
       }
       return null
     }
+    if (row.authorizedAt !== undefined && evidenceAt < row.authorizedAt)
+      return null
     if (row.revokedAt !== undefined) return null
     if (
       publicationInFlight(row.leaseUntil, now) ||
       publicationQueued(row.leaseUntil, now)
     ) {
-      if (row.updatedAt !== 0) await ctx.db.patch(row._id, { updatedAt: 0 })
+      await ctx.db.patch(row._id, {
+        authorizedAt: evidenceAt,
+        ...(row.updatedAt !== 0 ? { updatedAt: 0 } : {}),
+      })
       return null
     }
     await ctx.db.patch(row._id, {
       updatedAt: 0,
       leaseUntil: -(now + QUEUED_PUBLICATION_MS),
+      authorizedAt: evidenceAt,
     })
     await ctx.scheduler.runAfter(
       0,

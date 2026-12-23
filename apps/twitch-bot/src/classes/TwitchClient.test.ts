@@ -136,6 +136,7 @@ test("client startup, token maintenance, local health, clean shutdown and failur
       "Twitch control-plane readiness unavailable",
       "Moderation refresh unavailable",
       "Twitch control-plane readiness unavailable",
+      "Twitch control-plane readiness unavailable",
     ])
     assert.ok(refresh.mock.callCount() > 0)
     assert.equal(JSON.parse(await readFile(path, "utf8")).state, "stopped")

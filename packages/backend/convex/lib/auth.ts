@@ -139,9 +139,21 @@ export async function requireConfigurableDiscordGuild(
     })
   }
 
-  await requireCurrentUser(ctx)
+  const user = await requireCurrentUser(ctx)
 
   if (guild.botLeftAt !== undefined) {
+    const discordAccount = await currentDiscordAccount(ctx, user._id)
+    if (!discordAccount) throwForbiddenGuildAccess()
+    const membership = await ctx.db
+      .query("discordGuildMemberships")
+      .withIndex("by_guild_id_and_discord_user_id", (q) =>
+        q
+          .eq("guildId", guild._id)
+          .eq("discordUserId", discordAccount.providerAccountId)
+      )
+      .unique()
+    if (!membership?.canManage || membership.revokedAt !== undefined)
+      throwForbiddenGuildAccess()
     throw new ConvexError({
       code: "BOT_LEFT",
       message: "Cleo is not currently in this Discord server.",

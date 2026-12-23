@@ -104,8 +104,9 @@ window.addEventListener("directory-fixture", (event) => {
   if (!(event instanceof CustomEvent)) return
   if (event.detail.identity)
     discordIdentity = { providerAccountId: event.detail.identity }
+  if (event.detail.staleEvidence) verifiedAt = Date.now() - 400000
   if (event.detail.refresh) {
-    verifiedAt = Date.now()
+    verifiedAt = event.detail.staleEvidence ? Date.now() - 400000 : Date.now()
     progress = {
       state: event.detail.refresh,
       observedAt: verifiedAt,
@@ -129,6 +130,15 @@ window.addEventListener("directory-fixture", (event) => {
         ? directoryGuilds.slice(1)
         : directoryGuilds,
   }
+  window.dispatchEvent(new Event("fixture-update"))
+})
+window.addEventListener("config-fixture", (event) => {
+  if (!(event instanceof CustomEvent) || !event.detail) return
+  const guildId = "333333333333333333"
+  guildConfigs.set(guildId, {
+    ...guildConfigs.get(guildId),
+    ...event.detail,
+  })
   window.dispatchEvent(new Event("fixture-update"))
 })
 let testGrant: { roles: string[]; expiresAt: number; reason: string } | null =
@@ -463,6 +473,10 @@ export async function communityWrite(
   if (path === "liveNotificationActions:update") {
     if (params.has("managementLost"))
       throw new ConvexError({ code: "MANAGEMENT_LOST" })
+    if (params.has("supersededSave"))
+      throw new ConvexError(
+        "Cleo couldn’t check your Discord permissions. Try again."
+      )
     return Date.now()
   }
   if (path === "communityActions:refreshEligibility") {

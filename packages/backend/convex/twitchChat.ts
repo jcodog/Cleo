@@ -15,6 +15,7 @@ import { setEventConsumer } from "./lib/twitchConsumers"
 import { userDoc, linkedAccountDoc } from "./lib/validators"
 import { chatRevoked } from "./lib/twitchRevocation"
 import { subscriptionStatus } from "./dbTables/twitchEventSub"
+import { queueRoleSync } from "./lib/cleoRoleEligibility"
 const accountFields = {
   user: v.union(userDoc, v.null()),
   discord: v.array(linkedAccountDoc),
@@ -175,9 +176,40 @@ export const reportReadiness = internalMutation({
       .query("twitchBotRuntime")
       .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
       .unique()
-    const value = { key: "chat-v1" as const, ...args, updatedAt: Date.now() }
+    const now = Date.now()
+    const restored = !row || row.updatedAt <= now - 90000
+    const value = { key: "chat-v1" as const, ...args, updatedAt: now }
     if (row) await ctx.db.patch(row._id, value)
     else await ctx.db.insert("twitchBotRuntime", value)
+    if (restored)
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {})
+    return null
+  },
+})
+export const wakeTwitchRoles = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_provider_and_provider_account_id", (q) =>
+        q.eq("provider", "twitch")
+      )
+      .paginate({ cursor: args.cursor ?? null, numItems: 50 })
+    for (const twitch of page.page) {
+      const discord = await ctx.db
+        .query("linkedAccounts")
+        .withIndex("by_user_provider", (q) =>
+          q.eq("userId", twitch.userId).eq("provider", "discord")
+        )
+        .take(2)
+      if (discord.length === 1 && discord[0])
+        await queueRoleSync(ctx, discord[0].providerAccountId)
+    }
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {
+        cursor: page.continueCursor,
+      })
     return null
   },
 })
@@ -243,6 +275,8 @@ export const save = internalMutation({
       if (!row || chatRevoked(row)) continue
       touched.push(row._id)
     }
+    for (const discord of account.discord)
+      await queueRoleSync(ctx, discord.providerAccountId)
     return [...new Set(touched)]
   },
 })

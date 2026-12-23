@@ -555,7 +555,7 @@ test("recognition advances past mixed suppressed entries and never retries the e
     ctx.db.query("communityAnnouncementOutbox").collect()
   )
   assert.equal(rows.filter((row) => row.state === "suppressed").length, 4)
-  assert.equal(rows.filter((row) => row.state === "pending").length, 3)
+  assert.equal(rows.filter((row) => row.state === "waiting").length, 3)
   assert.equal(rows.filter((row) => row.state === "uncertain").length, 1)
   assert.equal(posts, 1)
   await f.t.action(internal.recognitionActions.deliver, {})
@@ -1209,7 +1209,7 @@ for (const privacy of ["community", "purchaser", "test-payment"] as const)
           ctx.db.query("communityAnnouncementOutbox").first()
         )
       )?.state,
-      privacy === "test-payment" ? "suppressed" : "pending"
+      privacy === "test-payment" ? "suppressed" : "waiting"
     )
   })
 
@@ -1615,7 +1615,7 @@ test("missing consent does not starve a later eligible announcement", async () =
   const rows = await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").collect()
   )
-  assert.equal(rows.filter((row) => row.state === "pending").length, 21)
+  assert.equal(rows.filter((row) => row.state === "waiting").length, 21)
   assert.equal(rows.filter((row) => row.state === "sending").length, 1)
 })
 
@@ -1684,7 +1684,7 @@ test("recovery does not reschedule delivery for consent-wait announcements", asy
         ctx.db.query("communityAnnouncementOutbox").first()
       )
     )?.state,
-    "pending"
+    "waiting"
   )
   await f.t.mutation(internal.premiumPurchases.communityConsent, {
     discordGuildId,

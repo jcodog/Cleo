@@ -54,11 +54,13 @@ export const receive = internalAction({
       await ctx.runMutation(internal.discordConnections.grantForDiscord, {
         discordUserId: event.event.data.user.id,
         authorized: true,
+        evidenceAt,
       })
     if (event.event.type === "APPLICATION_DEAUTHORIZED")
       await ctx.runMutation(internal.discordConnections.grantForDiscord, {
         discordUserId: event.event.data.user.id,
         authorized: false,
+        evidenceAt,
       })
     if (
       event.event.type === "APPLICATION_AUTHORIZED" &&

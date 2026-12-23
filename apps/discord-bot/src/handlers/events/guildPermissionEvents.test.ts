@@ -16,12 +16,23 @@ test("guildUpdate ignores unchanged ownership", async () => {
   )
 })
 
-test("roleUpdate ignores permission changes that keep the Administrator bit", async () => {
+test("roleUpdate ignores permission changes that keep Administrator and Manage Guild", async () => {
+  await roleUpdate.execute(
+    { permissions: administrator } as never,
+    {
+      permissions: administrator,
+      members: new Map([["333333333333333333", {}]]),
+      guild: { id: "222222222222222222" },
+    } as never
+  )
+})
+
+test("roleUpdate invalidates the guild when Manage Guild changes", async () => {
   await roleUpdate.execute(
     { permissions: none } as never,
     {
       permissions: new PermissionsBitField(PermissionFlagsBits.ManageGuild),
-      members: new Map([["333333333333333333", {}]]),
+      members: new Map(),
       guild: { id: "222222222222222222" },
     } as never
   )
@@ -40,13 +51,12 @@ test("roleDelete without Administrator does not require member fan-out", async (
   )
 })
 
-test("roleUpdate with an Administrator bit change walks only cached members of that role", async () => {
-  const members = new Map([["333333333333333333", { id: "333333333333333333" }]])
+test("roleUpdate with an Administrator bit change invalidates the guild without walking members", async () => {
   await roleUpdate.execute(
     { permissions: none } as never,
     {
       permissions: administrator,
-      members,
+      members: new Map(),
       guild: { id: "222222222222222222" },
     } as never
   )

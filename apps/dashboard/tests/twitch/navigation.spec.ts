@@ -136,6 +136,180 @@ test("live toggle and subscription retry after idle each send once", async ({
   }
 })
 
+test("welcome and logging keep dirty fields while untouched remote fields reconcile", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready"
+  )
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          welcomeEnabled: true,
+          welcomeChannelId: "555555555555555555",
+          welcomeSubtext: "Hello",
+          loggingEnabled: false,
+          logChannelId: "555555555555555555",
+          logLevel: "medium",
+          updatedAt: 10,
+        },
+      })
+    )
+  )
+  const subtext = page.getByLabel("Card subtext")
+  await expect(subtext).toHaveValue("Hello")
+  await subtext.fill("Keep this draft")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          welcomeEnabled: false,
+          welcomeChannelId: "555555555555555555",
+          welcomeSubtext: "Remote subtext",
+          updatedAt: 11,
+        },
+      })
+    )
+  )
+  await expect(subtext).toHaveValue("Keep this draft")
+  await expect(
+    page.getByRole("switch", { name: "Welcome messages" })
+  ).toHaveAttribute("aria-checked", "false")
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  const welcomeWrites = JSON.parse(
+    (await page.getByTestId("community-calls").innerText()) ?? "[]"
+  ).filter((call: { path: string }) =>
+    call.path.includes("updateWorkspaceSection")
+  )
+  expect(welcomeWrites.at(-1)?.args.welcome.subtext).toBe("Keep this draft")
+  expect(welcomeWrites.at(-1)?.args.modules.welcomeEnabled).toBe(false)
+
+  await page.goto(
+    "/dashboard/333333333333333333/logs?community&navigation&workspaceGate&overview=ready"
+  )
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          loggingEnabled: false,
+          logChannelId: "555555555555555555",
+          logLevel: "medium",
+          updatedAt: 20,
+        },
+      })
+    )
+  )
+  const level = page.getByLabel("Minimum log level")
+  await expect(level).toHaveValue("medium")
+  await level.selectOption("maximum")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          loggingEnabled: true,
+          logChannelId: "555555555555555555",
+          logLevel: "medium",
+          updatedAt: 20,
+        },
+      })
+    )
+  )
+  await expect(level).toHaveValue("maximum")
+  await expect(
+    page.getByRole("switch", { name: "Discord logging" })
+  ).toHaveAttribute("aria-checked", "true")
+  await page.getByRole("button", { name: "Save logging" }).click()
+  const loggingWrites = JSON.parse(
+    (await page.getByTestId("community-calls").innerText()) ?? "[]"
+  ).filter((call: { path: string }) =>
+    call.path.includes("updateWorkspaceSection")
+  )
+  expect(loggingWrites.at(-1)?.args.logging.level).toBe("maximum")
+  expect(loggingWrites.at(-1)?.args.modules.loggingEnabled).toBe(true)
+})
+
+test("a superseded live notification save keeps the draft and stays on the server", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/live-notifications?community&navigation&workspaceGate&overview=ready&liveActions&supersededSave"
+  )
+  await page.getByLabel("Mention").click()
+  await page.getByRole("option", { name: "@everyone" }).click()
+  await page.getByRole("button", { name: "Save live notifications" }).click()
+  await expect(page).toHaveURL(/live-notifications/)
+  await expect(page.getByLabel("Mention")).toContainText("everyone")
+  await expect(
+    page.getByText("You no longer have access to this server.")
+  ).toHaveCount(0)
+  await expect(
+    page.getByText("Cleo couldn’t check your Discord permissions. Try again.")
+  ).toBeVisible()
+})
+
+test("a pending save waits through the informational timeout and a terminal stale result recovers", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready&queuedRefresh"
+  )
+  await page.getByLabel("Card subtext").fill("Timeout draft")
+  await page.clock.fastForward(301000)
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  const calls = page.getByTestId("community-calls")
+  await expect(calls).toContainText("refreshEligibility")
+  await page.clock.fastForward(21_000)
+  await expect(calls).not.toContainText("updateWorkspaceSection")
+  await expect(page.getByLabel("Card subtext")).toHaveValue("Timeout draft")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          status: "ready",
+          overview: "ready",
+          refresh: "complete",
+          staleEvidence: true,
+        },
+      })
+    )
+  )
+  await expect(calls).not.toContainText("updateWorkspaceSection")
+  await expect(
+    page.getByText("Cleo couldn't check your Discord permissions. Try again.")
+  ).toBeVisible()
+  await expect(page.getByLabel("Card subtext")).toHaveValue("Timeout draft")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready", refresh: "complete" },
+      })
+    )
+  )
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  await expect(calls).toContainText("updateWorkspaceSection")
+  await expect(page.getByLabel("Card subtext")).toHaveValue("Timeout draft")
+})
+
+test("bot departure is shown to a manager and hidden from a forbidden identity", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=botLeft"
+  )
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Bot Not Present" })
+  ).toBeVisible()
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=forbidden"
+  )
+  await expect(
+    page.getByText("Access not available", { exact: true })
+  ).toBeVisible()
+  await expect(page.getByText("Bot Not Present")).toHaveCount(0)
+})
+
 test("a live action reporting management loss conceals the editor and reports once", async ({
   page,
 }) => {

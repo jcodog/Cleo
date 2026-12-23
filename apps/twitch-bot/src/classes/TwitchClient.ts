@@ -155,6 +155,7 @@ export class TwitchClient {
     if (signal.aborted) abort()
     let closeWatch: (() => Promise<void>) | undefined
     let pending = false
+    let watchConnected = false
     let watchFailed = false
     const identity = {
       version: 1 as const,
@@ -177,11 +178,15 @@ export class TwitchClient {
       this.timers.configurationChanged(false)
       const startWatch = () =>
         this.convex.watch(
-          (connected) => this.timers.configurationChanged(connected),
+          (connected) => {
+            watchConnected = connected
+            this.timers.configurationChanged(connected)
+          },
           (value) => {
             pending = value
           },
           () => {
+            watchConnected = false
             watchFailed = true
           }
         )
@@ -208,9 +213,10 @@ export class TwitchClient {
         heartbeat = !heartbeat
         if (readinessFailed || !heartbeat)
           readinessFailed = !(await this.reportReadiness())
-        // Normal delivery clears pending before this maintenance tick. Only
-        // durable pre-send work left behind needs the existing recovery path.
-        if (pending)
+        if (readinessFailed) readinessFailed = !(await this.reportReadiness())
+        // Recover durable pre-send work while the watch is down, or when the
+        // connected watch still reports pending receipts.
+        if (pending || !watchConnected)
           void this.webhook
             .recoverPending()
             .catch(() => this.logger.warn("Event recovery unavailable"))

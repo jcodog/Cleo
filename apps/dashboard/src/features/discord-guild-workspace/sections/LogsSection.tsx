@@ -352,15 +352,31 @@ function LoggingConfig({
     level: remoteLevel,
     updatedAt: remoteUpdatedAt,
   })
-  const dirty =
-    enabled !== baseline.enabled ||
-    channelId !== baseline.channelId ||
-    level !== baseline.level
-  if (saveState !== "saving" && !dirty && remoteUpdatedAt > baseline.updatedAt) {
-    setEnabled(remoteEnabled)
-    setChannelId(remoteChannelId)
-    setLevel(remoteLevel)
+  const [seenRemote, setSeenRemote] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    level: remoteLevel,
+    updatedAt: remoteUpdatedAt,
+  })
+  const remoteChanged =
+    remoteUpdatedAt > seenRemote.updatedAt ||
+    (remoteUpdatedAt === seenRemote.updatedAt &&
+      (remoteEnabled !== seenRemote.enabled ||
+        remoteChannelId !== seenRemote.channelId ||
+        remoteLevel !== seenRemote.level))
+  if (saveState !== "saving" && remoteChanged) {
+    if (enabled === baseline.enabled && enabled !== remoteEnabled)
+      setEnabled(remoteEnabled)
+    if (channelId === baseline.channelId && channelId !== remoteChannelId)
+      setChannelId(remoteChannelId)
+    if (level === baseline.level && level !== remoteLevel) setLevel(remoteLevel)
     setBaseline({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      level: remoteLevel,
+      updatedAt: remoteUpdatedAt,
+    })
+    setSeenRemote({
       enabled: remoteEnabled,
       channelId: remoteChannelId,
       level: remoteLevel,

@@ -232,9 +232,28 @@ test("Linked Roles grant events queue publication without treating user-install 
     (await scheduled(t, "communityActions:publishLinkedRoles")).length,
     1
   )
+  const grantedAt = Date.now()
+  await t.mutation(internal.discordConnections.grantForDiscord, {
+    discordUserId: "500000000000000000",
+    authorized: true,
+    evidenceAt: grantedAt,
+  })
   await t.mutation(internal.discordConnections.grantForDiscord, {
     discordUserId: "500000000000000000",
     authorized: false,
+    evidenceAt: grantedAt - 1,
+  })
+  const kept = await t.run((ctx) =>
+    ctx.db
+      .query("discordRoleConnections")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique()
+  )
+  assert.equal(kept?.revokedAt, undefined)
+  await t.mutation(internal.discordConnections.grantForDiscord, {
+    discordUserId: "500000000000000000",
+    authorized: false,
+    evidenceAt: grantedAt + 1,
   })
   const revoked = await t.run((ctx) =>
     ctx.db

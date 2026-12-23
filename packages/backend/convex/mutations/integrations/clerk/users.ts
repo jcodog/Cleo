@@ -238,20 +238,19 @@ async function syncExternalAccounts(
         const previous = await ctx.db
           .query("discordRoleConnections")
           .withIndex("by_user", (q) => q.eq("userId", existing.userId))
-          .unique()
-        if (previous && previous.revokedAt === undefined) {
-          await ctx.db.patch(previous._id, {
-            encryptedTokens: "",
-            revokedAt: Date.now(),
-            revision: previous.revision + 1,
-            leaseUntil: 0,
-          })
+          .take(10)
+        if (
+          previous.some(
+            (row) =>
+              row.discordUserId === providerAccountId &&
+              row.revokedAt === undefined
+          )
+        )
           await ctx.scheduler.runAfter(
             0,
             internal.communityActions.publishLinkedRoles,
             { userId: existing.userId }
           )
-        }
       }
       await ctx.db.patch(existing._id, value)
       continue

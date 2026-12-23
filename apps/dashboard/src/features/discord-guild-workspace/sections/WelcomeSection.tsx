@@ -81,21 +81,50 @@ export function WelcomeSection({
     style: remoteStyle,
     updatedAt: remoteUpdatedAt,
   })
-  const dirty =
-    enabled !== baseline.enabled ||
-    channelId !== baseline.channelId ||
-    subtext !== baseline.subtext ||
-    style.preset !== baseline.style.preset ||
-    style.palette !== baseline.style.palette ||
-    style.greeting !== baseline.style.greeting ||
-    style.align !== baseline.style.align
-  if (saveState !== "saving" && !dirty && remoteUpdatedAt > baseline.updatedAt) {
-    setEnabled(remoteEnabled)
-    setChannelId(remoteChannelId)
-    setSubtext(remoteSubtext)
-    setStyleValue(remoteStyle)
-    setSavedStyle(remoteStyle)
+  const [seenRemote, setSeenRemote] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    subtext: remoteSubtext,
+    style: remoteStyle,
+    updatedAt: remoteUpdatedAt,
+  })
+  const remoteChanged =
+    remoteUpdatedAt > seenRemote.updatedAt ||
+    (remoteUpdatedAt === seenRemote.updatedAt &&
+      (remoteEnabled !== seenRemote.enabled ||
+        remoteChannelId !== seenRemote.channelId ||
+        remoteSubtext !== seenRemote.subtext ||
+        remoteStyle.preset !== seenRemote.style.preset ||
+        remoteStyle.palette !== seenRemote.style.palette ||
+        remoteStyle.greeting !== seenRemote.style.greeting ||
+        remoteStyle.align !== seenRemote.style.align))
+  if (saveState !== "saving" && remoteChanged) {
+    const nextEnabled = enabled === baseline.enabled ? remoteEnabled : enabled
+    const nextChannelId =
+      channelId === baseline.channelId ? remoteChannelId : channelId
+    const nextSubtext = subtext === baseline.subtext ? remoteSubtext : subtext
+    const nextStyle =
+      style.preset === baseline.style.preset &&
+      style.palette === baseline.style.palette &&
+      style.greeting === baseline.style.greeting &&
+      style.align === baseline.style.align
+        ? remoteStyle
+        : style
+    if (nextEnabled !== enabled) setEnabled(nextEnabled)
+    if (nextChannelId !== channelId) setChannelId(nextChannelId)
+    if (nextSubtext !== subtext) setSubtext(nextSubtext)
+    if (nextStyle !== style) {
+      setStyleValue(nextStyle)
+      setSavedStyle(nextStyle)
+    }
     setBaseline({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      subtext: remoteSubtext,
+      style: remoteStyle,
+      updatedAt: remoteUpdatedAt,
+    })
+    setSeenRemote({
       enabled: remoteEnabled,
       channelId: remoteChannelId,
       subtext: remoteSubtext,

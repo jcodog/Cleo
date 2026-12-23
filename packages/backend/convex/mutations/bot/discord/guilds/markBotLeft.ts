@@ -49,6 +49,12 @@ export const mark = internalMutation({
         createdAt: now,
         ...departure,
       })
+      if (args.discordGuildId !== backendEnv.CLEO_OFFICIAL_GUILD_ID)
+        await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+          guildId: args.discordGuildId,
+          transition: "leave",
+          transitionAt: leftAt,
+        })
       return true
     }
 
@@ -74,6 +80,13 @@ export const mark = internalMutation({
       ...(knownName ? { name: knownName } : {}),
       ...departure,
     })
+
+    if (args.discordGuildId !== backendEnv.CLEO_OFFICIAL_GUILD_ID)
+      await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+        guildId: args.discordGuildId,
+        transition: "leave",
+        transitionAt: leftAt,
+      })
 
     return true
   },

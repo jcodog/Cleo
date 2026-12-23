@@ -445,6 +445,7 @@ export type DataModel = {
       messageId?: string;
       state:
         | "pending"
+        | "waiting"
         | "sending"
         | "sent"
         | "uncertain"
@@ -1365,6 +1366,7 @@ export type DataModel = {
       cursor?: string;
       discordUserId: string;
       guilds: Array<{ id: string; owner?: boolean; permissions?: string }>;
+      invalidatedAt?: number;
       linkedAccountId: Id<"linkedAccounts">;
       offset: number;
       phase: "existing" | "incoming";
@@ -1382,6 +1384,7 @@ export type DataModel = {
       | "cursor"
       | "discordUserId"
       | "guilds"
+      | "invalidatedAt"
       | "linkedAccountId"
       | "offset"
       | "phase"
@@ -1729,6 +1732,7 @@ export type DataModel = {
   };
   discordRoleConnections: {
     document: {
+      authorizedAt?: number;
       discordUserId: string;
       encryptedTokens: string;
       expiresAt: number;
@@ -1745,6 +1749,7 @@ export type DataModel = {
     fieldPaths:
       | "_creationTime"
       | "_id"
+      | "authorizedAt"
       | "discordUserId"
       | "encryptedTokens"
       | "expiresAt"

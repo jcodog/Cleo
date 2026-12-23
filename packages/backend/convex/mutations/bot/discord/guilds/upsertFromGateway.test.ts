@@ -10,6 +10,7 @@ const modules = {
   "./_generated/server.js": () => import("../../../../_generated/server.js"),
   "./mutations/bot/discord/guilds/upsertFromGateway.ts": () =>
     import("./upsertFromGateway"),
+  "./communityRoles.ts": () => import("../../../../communityRoles"),
 }
 
 const discordGuildId = "123456789012345678"

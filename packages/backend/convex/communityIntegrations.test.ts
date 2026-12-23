@@ -2943,11 +2943,14 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
   const row = await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").first()
   )
-  assert.equal(row?.state, "pending")
+  assert.equal(row?.state, "waiting")
   assert.ok(row)
   await f.t.mutation(internal.premiumPurchases.communityConsent, {
     discordGuildId,
     publishIdentity: true,
+  })
+  await f.t.mutation(internal.communityRecognition.wakeWaiting, {
+    guildId: f.guildId,
   })
   const deliveries = async () =>
     (
@@ -2955,11 +2958,11 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
         ctx.db.system.query("_scheduled_functions").collect()
       )
     ).filter((job) => job.name.endsWith("recognitionActions:deliver")).length
-  assert.equal(await deliveries(), 1)
+  assert.equal(await deliveries(), 2)
   await f.t.mutation(internal.communityRecognition.recover, {})
   assert.equal(
     await deliveries(),
-    2,
+    3,
     "a stranded pending row schedules recovery"
   )
   const claimed = await f.t.mutation(internal.communityRecognition.claim, {
@@ -2967,7 +2970,7 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
   })
   assert.equal(claimed?.purchaserKind, "administrator")
   await f.t.mutation(internal.communityRecognition.recover, {})
-  assert.equal(await deliveries(), 2, "a fresh sending lease is not replayed")
+  assert.equal(await deliveries(), 3, "a fresh sending lease is not replayed")
   assert.equal(
     await f.t.mutation(internal.communityRecognition.claim, {
       attempt: "duplicate",

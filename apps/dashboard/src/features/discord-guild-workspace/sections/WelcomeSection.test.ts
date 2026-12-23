@@ -292,6 +292,18 @@ test("welcome studio validates and saves Premium styles only with server-provide
     updatedAt: 12,
   }
   assert.equal(find("welcome-subtext").value, "Draft")
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeChannelId: "345678901234567890",
+    welcomeSubtext: "Newer remote",
+    updatedAt: 12,
+  }
+  render()
+  const channelAfterRemote = nodes(render()).find(
+    (node) => node.type === "DiscordChannelSelect"
+  )
+  assert.equal(channelAfterRemote?.props.value, "345678901234567890")
+  assert.equal(find("welcome-subtext").value, "Draft")
 
   // Convex may return the same style with a different property order.
   slots = []

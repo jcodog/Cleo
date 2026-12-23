@@ -27,11 +27,6 @@ export const sync = action({
       internal.mutations.bot.discord.guilds.markBotLeft.mark,
       args.guild
     )
-    if (accepted)
-      await ctx.runMutation(internal.communityRoles.enqueue, {
-        guildId: args.guild.discordGuildId,
-      })
-
     return accepted
   },
 })

@@ -72,6 +72,7 @@ export const discordRoleConnections = defineTable({
   revokedAt: v.optional(v.number()),
   leaseUntil: v.optional(v.number()),
   updatedAt: v.number(),
+  authorizedAt: v.optional(v.number()),
 })
   .index("by_user", ["userId"])
   .index("by_updated", ["updatedAt"])
@@ -150,6 +151,7 @@ export const communityAnnouncementOutbox = defineTable({
   key: v.string(),
   state: v.union(
     v.literal("pending"),
+    v.literal("waiting"),
     v.literal("sending"),
     v.literal("sent"),
     v.literal("uncertain"),

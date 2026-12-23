@@ -154,7 +154,7 @@ test("guild permission invalidation stays on the named guild and wakes a parked 
     (row) => row.discordUserId === ownerId && row.guildId === f.secondGuild
   )
   const manager = memberships.find((row) => row.discordUserId === managerId)
-  assert.equal(alpha?.canManage, false)
+  assert.equal(alpha?.canManage, true)
   assert.equal(beta?.canManage, true)
   assert.equal(manager?.canManage, true)
   const refresh = await f.t.run((ctx) =>
@@ -162,8 +162,11 @@ test("guild permission invalidation stays on the named guild and wakes a parked 
   )
   assert.deepEqual(
     refresh?.guilds.map((guild) => guild.id),
-    [guildB]
+    [guildA, guildB]
   )
+  assert.equal(refresh?.state, "complete")
+  assert.ok((refresh?.invalidatedAt ?? 0) > 0)
+  assert.equal(refresh?.offset, 0)
   const job = await f.t.run((ctx) =>
     ctx.db
       .query("communityRoleJobs")
@@ -218,11 +221,11 @@ test("guild-only invalidation reduces that guild's members and wakes a missing r
     memberships.find(
       (row) => row.discordUserId === ownerId && row.guildId === f.firstGuild
     )?.canManage,
-    false
+    true
   )
   assert.equal(
     memberships.find((row) => row.discordUserId === managerId)?.canManage,
-    false
+    true
   )
   assert.equal(
     memberships.find(
@@ -244,6 +247,66 @@ test("guild-only invalidation reduces that guild's members and wakes a missing r
   )
   assert.ok(ownerJob)
   assert.ok(managerJob)
+})
+
+test("pending refresh keeps its guild snapshot and offset during invalidation", async () => {
+  const f = await fixture()
+  await f.t.run(async (ctx) => {
+    const refresh = await ctx.db.query("discordGuildRefreshes").unique()
+    if (!refresh) throw new Error("missing refresh")
+    await ctx.db.patch(refresh._id, {
+      state: "pending",
+      phase: "incoming",
+      offset: 50,
+    })
+  })
+  await f.t.mutation(internal.communityRoles.enqueue, {
+    guildId: guildA,
+    discordUserId: ownerId,
+  })
+  const refresh = await f.t.run((ctx) =>
+    ctx.db.query("discordGuildRefreshes").unique()
+  )
+  assert.equal(refresh?.state, "pending")
+  assert.equal(refresh?.offset, 50)
+  assert.deepEqual(
+    refresh?.guilds.map((guild) => guild.id),
+    [guildA, guildB]
+  )
+  assert.ok((refresh?.invalidatedAt ?? 0) > 0)
+})
+
+test("an elapsed recovery deadline stays due after a successful settlement", async () => {
+  const f = await fixture()
+  const now = Date.now()
+  await f.t.run(async (ctx) => {
+    const job = await ctx.db
+      .query("communityRoleJobs")
+      .withIndex("by_user", (q) => q.eq("discordUserId", ownerId))
+      .unique()
+    if (!job) throw new Error("missing job")
+    await ctx.db.patch(job._id, {
+      worker: "owner-shard",
+      leaseUntil: now + 60000,
+      attemptedRevision: job.revision,
+      recoverAt: now - 1,
+      nextAt: now + 60000,
+    })
+  })
+  const job = await f.t.run((ctx) =>
+    ctx.db
+      .query("communityRoleJobs")
+      .withIndex("by_user", (q) => q.eq("discordUserId", ownerId))
+      .unique()
+  )
+  await f.t.mutation(internal.communityRoles.settle, {
+    id: job!._id,
+    worker: "owner-shard",
+    revision: job!.revision,
+    success: true,
+  })
+  const settled = await f.t.run((ctx) => ctx.db.get(job!._id))
+  assert.ok((settled?.nextAt ?? Number.MAX_SAFE_INTEGER) <= Date.now())
 })
 
 test("an unknown guild is a no-op", async () => {

@@ -160,6 +160,12 @@ test("logging keeps dirty fields, reconciles clean subscribed updates, and waits
     updatedAt: 12,
   }
   assert.equal(find("Discord logging").checked, false)
+  assert.equal(
+    nodes(render()).some(
+      (node) => node.type === "NativeSelect" && node.props.value === "maximum"
+    ),
+    true
+  )
   const submission = nodes(render())
     .find((node) => node.type === "form")
     ?.props.onSubmit?.({ preventDefault() {} })

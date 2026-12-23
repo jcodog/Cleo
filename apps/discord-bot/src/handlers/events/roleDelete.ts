@@ -10,9 +10,11 @@ import {
 export default new Event({
   name: Events.GuildRoleDelete,
   async execute(role) {
-    if (role.permissions.has(PermissionFlagsBits.Administrator))
-      for (const member of role.members.values())
-        await enqueueCommunityMember(role.guild.id, member.id)
+    if (
+      role.permissions.has(PermissionFlagsBits.Administrator) ||
+      role.permissions.has(PermissionFlagsBits.ManageGuild)
+    )
+      await enqueueCommunityMember(role.guild.id)
     await handleDiscordGuildEvent(normalizeRoleDelete(role), {
       guild: role.guild,
     })

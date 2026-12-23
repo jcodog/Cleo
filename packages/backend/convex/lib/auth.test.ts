@@ -7,6 +7,7 @@ import type { Id } from "../_generated/dataModel"
 import schema from "../schema"
 import {
   requireAdmin,
+  requireConfigurableDiscordGuild,
   requireCurrentUser,
   requireDiscordGuildManager,
   requireStaff,
@@ -178,6 +179,60 @@ test("guild management falls back through a linked Discord account", async () =>
   assert.equal(membership._id, membershipId)
 })
 
+test("bot departure is disclosed only to a guild manager", async () => {
+  const t = convexTest({ schema, modules })
+  const managerId = await seedUser(t, "departed-manager", "user")
+  const strangerId = await seedUser(t, "departed-stranger", "user")
+  await seedUser(t, "departed-unlinked", "user")
+  await seedDiscordAccount(t, managerId, "discord-departed-manager")
+  await seedDiscordAccount(t, strangerId, "discord-departed-stranger")
+  const guildId = await t.run((ctx) =>
+    ctx.db.insert("guilds", {
+      discordGuildId: "guild-departed",
+      name: "Departed",
+      botLeftAt: 10,
+      createdAt: 1,
+      updatedAt: 10,
+    })
+  )
+  await seedMembership(t, {
+    guildId,
+    userId: managerId,
+    discordUserId: "discord-departed-manager",
+    canManage: true,
+    managementVerifiedAt: 1,
+  })
+  await seedMembership(t, {
+    guildId,
+    userId: strangerId,
+    discordUserId: "discord-departed-stranger",
+    canManage: false,
+    managementVerifiedAt: 1,
+  })
+  await assertConvexError(
+    t
+      .withIdentity({ subject: "departed-stranger" })
+      .run((ctx) => requireConfigurableDiscordGuild(ctx, "guild-departed")),
+    "FORBIDDEN"
+  )
+  await assertConvexError(
+    t
+      .withIdentity({ subject: "departed-unlinked" })
+      .run((ctx) => requireConfigurableDiscordGuild(ctx, "guild-departed")),
+    "FORBIDDEN"
+  )
+  await assert.rejects(
+    t
+      .withIdentity({ subject: "departed-manager" })
+      .run((ctx) => requireConfigurableDiscordGuild(ctx, "guild-departed")),
+    (error: unknown) => {
+      assert.ok(error instanceof ConvexError)
+      assert.equal(error.data.code, "BOT_LEFT")
+      return true
+    }
+  )
+})
+
 test("relinking Discord requires membership evidence from the current account link", async () => {
   const t = convexTest({ schema, modules })
   const userId = await seedUser(t, "relinked-manager", "user")
@@ -216,7 +271,7 @@ test("relinking Discord requires membership evidence from the current account li
 
 async function assertConvexError(
   promise: Promise<unknown>,
-  code: "UNAUTHORIZED" | "USER_DISABLED" | "FORBIDDEN"
+  code: "UNAUTHORIZED" | "USER_DISABLED" | "FORBIDDEN" | "BOT_LEFT"
 ) {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof ConvexError)

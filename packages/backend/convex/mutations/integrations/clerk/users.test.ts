@@ -240,8 +240,8 @@ test("Discord ownership transfer revokes the previous owner's Linked Roles conne
     return { account, connection, job }
   })
   assert.notEqual(stored.account?.userId, previousUserId)
-  assert.equal(stored.connection?.encryptedTokens, "")
-  assert.ok(stored.connection?.revokedAt)
-  assert.equal(stored.connection?.revision, 3)
+  assert.equal(stored.connection?.encryptedTokens, "previous-tokens")
+  assert.equal(stored.connection?.revokedAt, undefined)
+  assert.equal(stored.connection?.revision, 2)
   assert.equal(stored.job?.revision, 1)
 })

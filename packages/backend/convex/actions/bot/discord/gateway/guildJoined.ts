@@ -49,10 +49,6 @@ export const sync = action({
       }
     )
 
-    await ctx.runMutation(internal.communityRoles.enqueue, {
-      guildId: args.guild.discordGuildId,
-    })
-
     return true
   },
 })

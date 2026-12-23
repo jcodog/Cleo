@@ -1,5 +1,4 @@
 import { v } from "convex/values"
-import type { Doc } from "./_generated/dataModel"
 import { backendEnv } from "@workspace/env/backend"
 import { query, internalQuery, internalMutation } from "./_generated/server"
 import { requireCurrentUser, getCurrentUser } from "./lib/auth"
@@ -88,6 +87,8 @@ export const enqueue = internalMutation({
     discordUserId: v.optional(v.string()),
     guildId: v.optional(v.string()),
     cursor: v.optional(v.string()),
+    transition: v.optional(v.union(v.literal("join"), v.literal("leave"))),
+    transitionAt: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -95,8 +96,10 @@ export const enqueue = internalMutation({
       if (args.discordUserId) await queueRoleSync(ctx, args.discordUserId)
       return null
     }
-    // Gateway events invalidate evidence. Only the verified OAuth read can
-    // grant access, so delayed or duplicate events cannot restore permissions.
+    if (args.guildId === backendEnv.CLEO_OFFICIAL_GUILD_ID) return null
+    // Gateway events mark evidence stale. Only a verified OAuth read can
+    // grant or remove access, so delayed events cannot restore permissions
+    // or strip a manager who still holds the guild.
     const guild = await ctx.db
       .query("guilds")
       .withIndex("by_discord_guild_id", (q) =>
@@ -104,75 +107,26 @@ export const enqueue = internalMutation({
       )
       .unique()
     if (!guild) return null
-    const invalidate = async (
-      discordUserId: string,
-      membership: Doc<"discordGuildMemberships"> | null
-    ) => {
-      if (args.discordUserId && !membership) {
-        await queueRoleSync(ctx, discordUserId)
-        return
-      }
+    if (args.transition === "leave" && guild.botLeftAt !== args.transitionAt)
+      return null
+    if (
+      args.transition === "join" &&
+      (guild.botLeftAt !== undefined ||
+        (guild.botInstallationVerifiedAt ?? 0) < (args.transitionAt ?? 0))
+    )
+      return null
+    const invalidate = async (discordUserId: string) => {
       const refresh = await discordGuildRefresh(ctx, discordUserId)
-      const listed = !!refresh?.guilds.some(
-        (entry) => entry.id === args.guildId
-      )
-      const alreadyReduced =
-        (!membership ||
-          membership.revokedAt !== undefined ||
-          membership.canManage === false) &&
-        !listed
-      if (alreadyReduced) {
-        const job = await ctx.db
-          .query("communityRoleJobs")
-          .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
-          .unique()
-        if (!refresh || !job || job.nextAt === PARKED_ROLE_JOB_AT)
-          await queueRoleSync(ctx, discordUserId)
-        return
-      }
       if (
-        membership &&
-        membership.revokedAt === undefined &&
-        (membership.canManage !== false ||
-          membership.managementVerifiedAt !== 0)
+        refresh &&
+        (refresh.invalidatedAt === undefined ||
+          refresh.invalidatedAt < Date.now())
       )
-        await ctx.db.patch(membership._id, {
-          canManage: false,
-          managementVerifiedAt: 0,
-          updatedAt: Date.now(),
-        })
-      if (listed && refresh)
-        await ctx.db.patch(refresh._id, {
-          guilds: refresh.guilds.filter((entry) => entry.id !== args.guildId),
-        })
+        await ctx.db.patch(refresh._id, { invalidatedAt: Date.now() })
       await queueRoleSync(ctx, discordUserId)
-      const userId = membership?.userId ?? refresh?.userId
-      if (userId) {
-        const connection = await ctx.db
-          .query("discordRoleConnections")
-          .withIndex("by_user", (q) => q.eq("userId", userId))
-          .unique()
-        if (
-          connection &&
-          connection.revokedAt === undefined &&
-          connection.updatedAt !== 0
-        )
-          await ctx.db.patch(connection._id, { updatedAt: 0 })
-        await ctx.scheduler.runAfter(
-          100,
-          internal.communityActions.publishLinkedRoles,
-          { userId }
-        )
-      }
     }
     if (args.discordUserId) {
-      const membership = await ctx.db
-        .query("discordGuildMemberships")
-        .withIndex("by_guild_id_and_discord_user_id", (q) =>
-          q.eq("guildId", guild._id).eq("discordUserId", args.discordUserId!)
-        )
-        .unique()
-      await invalidate(args.discordUserId, membership)
+      await invalidate(args.discordUserId)
     } else {
       const page = await ctx.db
         .query("discordGuildMemberships")
@@ -182,11 +136,13 @@ export const enqueue = internalMutation({
         .paginate({ cursor: args.cursor ?? null, numItems: 25 })
       for (const membership of page.page)
         if (membership.revokedAt === undefined)
-          await invalidate(membership.discordUserId, membership)
+          await invalidate(membership.discordUserId)
       if (!page.isDone)
         await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
           guildId: args.guildId,
           cursor: page.continueCursor,
+          transition: args.transition,
+          transitionAt: args.transitionAt,
         })
     }
     return null
@@ -301,7 +257,19 @@ export const dispatch = internalMutation({
         installation?.state === "active" && installation.expiresAt > Date.now()
           ? installation.expiresAt
           : Infinity
-      const recoverAt = Math.min(grantExpiresAt, installExpiresAt)
+      let twitchExpiresAt = Infinity
+      if (eligibility.twitchBotUser === "eligible") {
+        const runtime = await ctx.db
+          .query("twitchBotRuntime")
+          .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
+          .unique()
+        twitchExpiresAt = runtime ? runtime.updatedAt + 90000 : Date.now()
+      }
+      const recoverAt = Math.min(
+        grantExpiresAt,
+        installExpiresAt,
+        twitchExpiresAt
+      )
       await ctx.db.patch(row._id, {
         leaseUntil,
         nextAt: leaseUntil,
@@ -354,10 +322,10 @@ export const settle = internalMutation({
         row.revision !== args.revision
           ? Date.now()
           : args.success
-            ? row.recoverAt !== undefined &&
-              Number.isFinite(row.recoverAt) &&
-              row.recoverAt > now
-              ? row.recoverAt
+            ? row.recoverAt !== undefined && Number.isFinite(row.recoverAt)
+              ? row.recoverAt > now
+                ? row.recoverAt
+                : now
               : PARKED_ROLE_JOB_AT
             : Date.now() +
               Math.min(300000, 1000 * 2 ** Math.min(row.attempts, 8)),
@@ -487,6 +455,7 @@ export const refreshGuilds = internalMutation({
       offset: 0,
       guilds: args.guilds,
       reconciliation: args.reconciliation ?? false,
+      invalidatedAt: undefined,
     }
     const id =
       previous?._id ?? (await ctx.db.insert("discordGuildRefreshes", value))

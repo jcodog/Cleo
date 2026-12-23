@@ -87,7 +87,10 @@ export async function guildRefreshLifecycle(
     account._id !== row.linkedAccountId ||
     account.providerAccountId !== row.discordUserId
       ? "failed"
-      : row.startedAt <= Date.now() - DISCORD_MANAGEMENT_TTL
+      : row.startedAt <= Date.now() - DISCORD_MANAGEMENT_TTL ||
+          (row.state === "complete" &&
+            row.invalidatedAt !== undefined &&
+            row.invalidatedAt >= row.startedAt)
         ? "expired"
         : row.state
   return {

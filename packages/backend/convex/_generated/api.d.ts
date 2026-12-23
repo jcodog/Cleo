@@ -3957,6 +3957,7 @@ export declare const internal: {
         messageId?: string;
         state:
           | "pending"
+          | "waiting"
           | "sending"
           | "sent"
           | "uncertain"
@@ -3964,6 +3965,12 @@ export declare const internal: {
           | "suppressed";
         updatedAt: number;
       }>
+    >;
+    wakeWaiting: FunctionReference<
+      "mutation",
+      "internal",
+      { guildId: Id<"guilds"> },
+      null
     >;
   };
   communityRoles: {
@@ -4095,7 +4102,13 @@ export declare const internal: {
     enqueue: FunctionReference<
       "mutation",
       "internal",
-      { cursor?: string; discordUserId?: string; guildId?: string },
+      {
+        cursor?: string;
+        discordUserId?: string;
+        guildId?: string;
+        transition?: "join" | "leave";
+        transitionAt?: number;
+      },
       null
     >;
     forDiscord: FunctionReference<
@@ -4261,6 +4274,7 @@ export declare const internal: {
       {
         _creationTime: number;
         _id: Id<"discordRoleConnections">;
+        authorizedAt?: number;
         discordUserId: string;
         encryptedTokens: string;
         expiresAt: number;
@@ -4282,7 +4296,7 @@ export declare const internal: {
     grantForDiscord: FunctionReference<
       "mutation",
       "internal",
-      { authorized: boolean; discordUserId: string },
+      { authorized: boolean; discordUserId: string; evidenceAt?: number },
       null
     >;
     installation: FunctionReference<
@@ -4303,6 +4317,7 @@ export declare const internal: {
       {
         _creationTime: number;
         _id: Id<"discordRoleConnections">;
+        authorizedAt?: number;
         discordUserId: string;
         encryptedTokens: string;
         expiresAt: number;
@@ -8475,6 +8490,12 @@ export declare const internal: {
         userId: Id<"users">;
       },
       Array<Id<"twitchEventSubscriptions">>
+    >;
+    wakeTwitchRoles: FunctionReference<
+      "mutation",
+      "internal",
+      { cursor?: string },
+      null
     >;
   };
   twitchChatActions: {

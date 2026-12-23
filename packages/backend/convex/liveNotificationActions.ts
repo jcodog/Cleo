@@ -153,12 +153,30 @@ export const update = action({
       })
     ) {
       // Reconcile the complete, identity-checked list, never a partial page.
-      await ctx.runMutation(internal.communityRoles.refreshGuilds, {
-        userId: context.user._id,
-        discordUserId: discord.providerAccountId,
-        observedAt,
-        guilds,
-      })
+      const lifecycle = await ctx.runMutation(
+        internal.communityRoles.refreshGuilds,
+        {
+          userId: context.user._id,
+          discordUserId: discord.providerAccountId,
+          observedAt,
+          guilds,
+        }
+      )
+      if (lifecycle.state === "superseded") {
+        try {
+          await ctx.runQuery(internal.liveNotifications.managed, {
+            discordGuildId: args.discordGuildId,
+          })
+        } catch {
+          throw new ConvexError({
+            code: "MANAGEMENT_LOST",
+            message: "Manage Server permission is required.",
+          })
+        }
+        throw new ConvexError(
+          "Cleo couldn’t check your Discord permissions. Try again."
+        )
+      }
       throw new ConvexError({
         code: "MANAGEMENT_LOST",
         message: "Manage Server permission is required.",

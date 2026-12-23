@@ -965,11 +965,12 @@ test("idle role jobs skip eleven five-minute refreshes and duplicate gateway cha
   assert.equal(
     (await f.db.run((ctx) => ctx.db.query("discordGuildMemberships").unique()))
       ?.canManage,
-    false
+    true
   )
   assert.equal((await f.status())?.state, "expired")
   now += 1000
   f.setGuilds([])
+  await f.claim()
   await f.finish()
   assert.equal(f.writes.at(-1)?.community_manager_tier, "0")
 })
