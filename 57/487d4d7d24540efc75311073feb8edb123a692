@@ -1,0 +1,19 @@
+packages/backend/convex/communityRoles.ts
+  s_ff64c33e0d67cd::t_d33623fe643d37 115,118,124,126,261,423-427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57487d4d7d24540efc75311073feb8edb123a692",
+  "prompts": {},
+  "sessions": {
+    "s_ff64c33e0d67cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f058-06ab-7241-90c1-5963c7aedac2",
+        "model": "unknown"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
