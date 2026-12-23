@@ -1,3 +1,4 @@
+import { enqueueCommunityMember } from "@/services/communityRoleSync"
 import { Event } from "@/classes/Event"
 import { convexBotClient } from "@/services/convexBotClient"
 import { botLog, botLogError } from "@/utils/botLog"
@@ -20,6 +21,7 @@ export default new Event({
       if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
       try {
         await convexBotClient.syncGuildJoined(snapshot, syncedAt)
+        await enqueueCommunityMember(guild.id)
         return
       } catch (error) {
         botLogError("Unexpected Convex guild join sync failure.", error)

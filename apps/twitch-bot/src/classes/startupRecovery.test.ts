@@ -1,3 +1,4 @@
+import { ConvexService } from "../services/ConvexService"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { join } from "node:path"
@@ -15,7 +16,8 @@ import {
 test(
   "real client startup recovers a durable announcement after the actual 30-second send defer",
   { timeout: 45000 },
-  async () => {
+  async (t) => {
+    t.mock.method(ConvexService.prototype, "watch", () => async () => {})
     await withGrant(async (store, directory) => {
       await store.write(createGrant(botToken, apiConfig))
       const controller = new AbortController()
@@ -84,6 +86,7 @@ test(
   "SIGTERM bounds stalled accepted work and preserves its grace before aborting resources",
   { timeout: 5000 },
   async (t) => {
+    t.mock.method(ConvexService.prototype, "watch", () => async () => {})
     await withGrant(async (store, directory) => {
       await store.write(createGrant(botToken, apiConfig))
       const controller = new AbortController(),

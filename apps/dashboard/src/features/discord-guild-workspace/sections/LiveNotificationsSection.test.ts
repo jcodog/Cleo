@@ -209,6 +209,22 @@ test("live notification form fixes owner source, handles linking, destinations, 
     return section
   }
   assert.equal(render().type, "Skeleton")
+  view = ready
+  const form = () => {
+    index = 0
+    return LiveNotificationsSection({ overview, isBotLeft: false }).props as {
+      onDraft: (value?: { channelId: string }) => void
+      draft?: { channelId: string }
+    }
+  }
+  const old = form()
+  old.onDraft({ channelId: "original" })
+  view = { ...ready, ownerKey: "replacement" }
+  form()
+  form().onDraft({ channelId: "replacement" })
+  old.onDraft()
+  assert.equal(form().draft?.channelId, "replacement")
+  view = undefined
   view = { ...ready, source: { status: "needsLink" } }
   let tree = render(true)
   assert.match(text(tree), /server owner must connect Twitch/)

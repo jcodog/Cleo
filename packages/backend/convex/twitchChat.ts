@@ -128,6 +128,40 @@ export const contextForConsumer = internalQuery({
     }
   },
 })
+// A scoped proof keeps the worker secret out of subscription arguments.
+// The signal conveys no message, channel, receipt or account data.
+export const workerChanges = query({
+  args: { proof: v.bytes() },
+  returns: v.object({ revision: v.number(), pending: v.boolean() }),
+  handler: async (ctx, { proof }) => {
+    const secret = backendEnv.TWITCH_WORKER_SECRET
+    if (!secret) throw new ConvexError("Unauthorized Twitch worker.")
+    const encoder = new TextEncoder()
+    const key = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    )
+    if (
+      !(await crypto.subtle.verify(
+        "HMAC",
+        key,
+        proof,
+        encoder.encode("cleo:twitch:workerChanges:v1")
+      ))
+    )
+      throw new ConvexError("Unauthorized Twitch worker.")
+    const change = await ctx.db.query("twitchTimerChanges").unique()
+    const receipt = await ctx.db
+      .query("twitchWebhookReceipts")
+      .withIndex("by_state", (q) => q.eq("state", "pending"))
+      .first()
+    return { revision: change?.revision ?? 0, pending: !!receipt }
+  },
+})
+
 export const reportReadiness = internalMutation({
   args: { clientId: v.string(), botId: v.string() },
   returns: v.null(),

@@ -1,3 +1,4 @@
+import { enqueueCommunityMember } from "@/services/communityRoleSync"
 import { Events } from "discord.js"
 
 import { Event } from "@/classes/Event"
@@ -9,6 +10,7 @@ import {
 export default new Event({
   name: Events.GuildRoleDelete,
   async execute(role) {
+    await enqueueCommunityMember(role.guild.id)
     await handleDiscordGuildEvent(normalizeRoleDelete(role), {
       guild: role.guild,
     })

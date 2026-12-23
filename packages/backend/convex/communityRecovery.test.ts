@@ -928,7 +928,7 @@ test("due reconciliation excludes historical subscriptions and revoked Linked Ro
       encryptedTokens: "fixture",
       expiresAt: Date.now() + 3600000,
       revision: 1,
-      updatedAt: Date.now() - 300001,
+      updatedAt: Date.now() - 3600001,
     })
   })
   assert.deepEqual(

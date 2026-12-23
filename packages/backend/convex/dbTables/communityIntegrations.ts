@@ -85,6 +85,8 @@ export const communityRoleJobs = defineTable({
   attemptedRefreshId: v.optional(v.id("discordGuildRefreshes")),
   attemptedRefreshRevision: v.optional(v.number()),
   authorityUntil: v.optional(v.number()),
+  refreshQueuedRevision: v.optional(v.number()),
+  recoverAt: v.optional(v.number()),
   leaseUntil: v.number(),
   worker: v.optional(v.string()),
   attempts: v.number(),

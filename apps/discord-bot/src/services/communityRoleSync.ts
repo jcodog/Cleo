@@ -38,15 +38,18 @@ export async function recordUserInstallation(
 }
 export async function enqueueCommunityMember(
   guildId: string,
-  discordUserId: string
+  discordUserId?: string,
+  joined = false
 ) {
-  if (guildId !== discordEnv.CLEO_OFFICIAL_GUILD_ID) return
+  const official = guildId === discordEnv.CLEO_OFFICIAL_GUILD_ID
+  if (official && !joined) return
   const service = backend()
   if (service)
     await service.client
       .action(api.communityRuntime.enqueue, {
         secret: service.secret,
         discordUserId,
+        guildId: official ? undefined : guildId,
       })
       .catch(() => botLogError("Community role queue unavailable."))
 }
@@ -58,8 +61,14 @@ export function configureCommunityRoleSync(client: Client<true>) {
   if (!service) return
   const worker = randomUUID()
   let busy = false
+  let nextClaim = 0
   const run = async () => {
-    if (busy || !client.guilds.cache.get(officialGuildId)?.available) return
+    if (
+      busy ||
+      Date.now() < nextClaim ||
+      !client.guilds.cache.get(officialGuildId)?.available
+    )
+      return
     busy = true
     let batch: FunctionReturnType<typeof api.communityRuntime.claimJobs> = null
     const settled = new Set<string>()
@@ -68,7 +77,10 @@ export function configureCommunityRoleSync(client: Client<true>) {
         secret: service.secret,
         worker,
       })
-      if (!batch) return
+      if (!batch?.jobs.length) {
+        nextClaim = Date.now() + 45000
+        return
+      }
       if (batch.guildId !== officialGuildId)
         throw new Error("Official community guild configuration changed.")
       const guild = client.guilds.cache.get(officialGuildId)

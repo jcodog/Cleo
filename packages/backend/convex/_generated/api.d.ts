@@ -1990,7 +1990,7 @@ export declare const api: {
     enqueue: FunctionReference<
       "action",
       "public",
-      { discordUserId: string; secret: string },
+      { discordUserId?: string; guildId?: string; secret: string },
       null
     >;
     installationInteraction: FunctionReference<
@@ -3524,6 +3524,12 @@ export declare const api: {
         lastVerifiedAt?: number;
       }
     >;
+    workerChanges: FunctionReference<
+      "query",
+      "public",
+      { proof: ArrayBuffer },
+      { pending: boolean; revision: number }
+    >;
   };
   twitchChatActions: {
     reportReadiness: FunctionReference<
@@ -3927,6 +3933,7 @@ export declare const internal: {
       { id: Id<"communityAnnouncementOutbox">; messageId?: string },
       null
     >;
+    recover: FunctionReference<"mutation", "internal", {}, null>;
     settle: FunctionReference<
       "mutation",
       "internal",
@@ -4088,7 +4095,7 @@ export declare const internal: {
     enqueue: FunctionReference<
       "mutation",
       "internal",
-      { discordUserId: string },
+      { cursor?: string; discordUserId?: string; guildId?: string },
       null
     >;
     forDiscord: FunctionReference<

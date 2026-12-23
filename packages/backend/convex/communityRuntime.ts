@@ -46,10 +46,12 @@ export const claimJobs = action({
         }
       })
     )
-    const ready = await ctx.runMutation(internal.communityRoles.dispatch, {
-      worker: args.worker,
-      jobs: jobs.map(({ id, revision }) => ({ id, revision })),
-    })
+    const ready = !jobs.length
+      ? []
+      : await ctx.runMutation(internal.communityRoles.dispatch, {
+          worker: args.worker,
+          jobs: jobs.map(({ id, revision }) => ({ id, revision })),
+        })
     return {
       guildId: backendEnv.CLEO_OFFICIAL_GUILD_ID,
       roleIdsJSON: backendEnv.CLEO_MANAGED_ROLE_IDS,
@@ -117,11 +119,20 @@ export const installationInteraction = action({
   },
 })
 export const enqueue = action({
-  args: { secret: v.string(), discordUserId: v.string() },
+  args: {
+    secret: v.string(),
+    discordUserId: v.optional(v.string()),
+    guildId: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, { secret, ...args }) => {
     assertValidBotSecret(secret)
-    if (!/^\d{17,20}$/.test(args.discordUserId))
+    if (
+      (!args.discordUserId && !args.guildId) ||
+      [args.discordUserId, args.guildId].some(
+        (id) => id !== undefined && !/^\d{17,20}$/.test(id)
+      )
+    )
       throw new Error("Invalid Discord user.")
     return ctx.runMutation(internal.communityRoles.enqueue, args)
   },

@@ -80,7 +80,10 @@ export function LiveNotificationsSection({
       key={displayKey}
       draft={draft?.key === displayKey ? draft?.value : undefined}
       onDraft={(value) =>
-        setDraft(value ? { key: displayKey, value } : undefined)
+        setDraft((current) => {
+          if (current && current.key !== displayKey) return current
+          return value ? { key: displayKey, value } : undefined
+        })
       }
       discordGuildId={overview.discordGuildId}
       isBotLeft={isBotLeft || view.botLeft}

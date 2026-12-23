@@ -153,6 +153,9 @@ export class TwitchClient {
     }
     signal.addEventListener("abort", abort, { once: true })
     if (signal.aborted) abort()
+    let closeWatch: (() => Promise<void>) | undefined
+    let pending = false
+    let watchFailed = false
     const identity = {
       version: 1 as const,
       pid: process.pid,
@@ -171,7 +174,18 @@ export class TwitchClient {
       await this.webhook.recoverPending()
       await state("ready")
       await this.reportReadiness()
+      this.timers.configurationChanged(false)
+      closeWatch = this.convex.watch(
+        (connected) => this.timers.configurationChanged(connected),
+        (value) => {
+          pending = value
+        },
+        () => {
+          watchFailed = true
+        }
+      )
       this.timers.start()
+      let heartbeat = false
       this.logger.info("Twitch runtime ready")
       while (!signal.aborted) {
         // Token maintenance and readiness reporting. No subscription lifecycle work.
@@ -184,12 +198,16 @@ export class TwitchClient {
         if (!this.webhook.isListening)
           throw new Error("Twitch webhook listener unavailable.")
         await state("ready")
-        await this.reportReadiness()
-        // Only pre-send durable receipts are recoverable. Retry them after
-        // congestion without requiring another restart or EventSub redelivery.
-        void this.webhook
-          .recoverPending()
-          .catch(() => this.logger.warn("Event recovery unavailable"))
+        if (watchFailed)
+          throw new Error("Twitch worker subscription unavailable.")
+        heartbeat = !heartbeat
+        if (!heartbeat) await this.reportReadiness()
+        // Normal delivery clears pending before this maintenance tick. Only
+        // durable pre-send work left behind needs the existing recovery path.
+        if (pending)
+          void this.webhook
+            .recoverPending()
+            .catch(() => this.logger.warn("Event recovery unavailable"))
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -204,6 +222,7 @@ export class TwitchClient {
       this.timers.stopAccepting()
       let grace: ReturnType<typeof setTimeout> | undefined
       const drain = Promise.allSettled([
+        closeWatch?.(),
         this.timers.stop(),
         this.webhook.stop().catch((failure) =>
           this.logger.error("Webhook shutdown failed", {

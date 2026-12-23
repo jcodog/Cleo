@@ -1,4 +1,5 @@
-import { defineSchema } from "convex/server"
+import { v } from "convex/values"
+import { defineSchema, defineTable } from "convex/server"
 import { billingCatalogueOperations } from "./dbTables/billingCatalogue"
 import {
   communityPayments,
@@ -72,6 +73,7 @@ import {
 } from "./dbTables/cleoPets"
 
 export default defineSchema({
+  twitchTimerChanges: defineTable({ revision: v.number() }),
   billingCatalogueOperations,
   communityPayments,
   stripeReconciliationLocks,

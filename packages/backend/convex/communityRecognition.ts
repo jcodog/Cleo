@@ -1,3 +1,4 @@
+import { internal } from "./_generated/api"
 import { v } from "convex/values"
 import { internalMutation, internalQuery } from "./_generated/server"
 import { announcementDoc } from "./lib/communityValidators"
@@ -12,6 +13,26 @@ const payload = v.object({
   discordUserId: v.string(),
   name: v.string(),
   purchaserKind: v.union(v.literal("owner"), v.literal("administrator")),
+})
+export const recover = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const first = (state: "pending" | "uncertain" | "sending") =>
+      ctx.db
+        .query("communityAnnouncementOutbox")
+        .withIndex("by_state_updated", (q) => q.eq("state", state))
+        .first()
+    const sending = await first("sending")
+    if (
+      (sending && sending.updatedAt < Date.now() - 60000) ||
+      (await first("pending"))
+    )
+      await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
+    if (await first("uncertain"))
+      await ctx.scheduler.runAfter(0, internal.recognitionActions.reconcile, {})
+    return null
+  },
 })
 export const claim = internalMutation({
   args: { attempt: v.string() },

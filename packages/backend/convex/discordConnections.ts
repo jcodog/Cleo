@@ -287,7 +287,7 @@ export const reconcile = internalMutation({
     const rows = await ctx.db
       .query("discordRoleConnections")
       .withIndex("by_active_due", (q) =>
-        q.eq("revokedAt", undefined).lte("updatedAt", Date.now() - 300000)
+        q.eq("revokedAt", undefined).lte("updatedAt", Date.now() - 3600000)
       )
       .take(100)
     for (const row of rows) {

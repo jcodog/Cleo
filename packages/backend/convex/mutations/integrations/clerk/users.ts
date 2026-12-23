@@ -1,3 +1,4 @@
+import { queueRoleSync } from "../../../lib/cleoRoleEligibility"
 import { ConvexError, v } from "convex/values"
 import type { Id } from "../../../_generated/dataModel"
 import { internalMutation, type MutationCtx } from "../../../_generated/server"
@@ -102,6 +103,24 @@ export const deleteFromWebhook = internalMutation({
       updatedAt: Date.now(),
     })
     await removeTwitchConsumers(ctx, user._id)
+    const discord = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_user_provider", (q) =>
+        q.eq("userId", user._id).eq("provider", "discord")
+      )
+      .take(2)
+    for (const account of discord)
+      await queueRoleSync(ctx, account.providerAccountId)
+    const connection = await ctx.db
+      .query("discordRoleConnections")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .unique()
+    if (connection && connection.revokedAt === undefined)
+      await ctx.scheduler.runAfter(
+        0,
+        internal.communityActions.publishLinkedRoles,
+        { userId: user._id }
+      )
 
     return null
   },
@@ -214,10 +233,17 @@ async function syncExternalAccounts(
     if (existing) {
       if (provider === "twitch" && existing.userId !== userId)
         await removeTwitchConsumers(ctx, existing.userId)
+      if (provider === "discord" && existing.userId !== userId)
+        await queueRoleSync(ctx, providerAccountId)
       await ctx.db.patch(existing._id, value)
       continue
     }
 
+    if (
+      provider === "discord" &&
+      backendEnv.CLEO_COMMUNITY_ROLES_ENABLED === "true"
+    )
+      await queueRoleSync(ctx, providerAccountId)
     await ctx.db.insert("linkedAccounts", {
       ...value,
       createdAt: now,

@@ -922,3 +922,48 @@ test("admin test qualifications use actual native metadata publication and revok
     0
   )
 })
+
+test("idle role jobs skip eleven five-minute refreshes and duplicate gateway changes coalesce", async (t) => {
+  const f = await fixture(t, 1)
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  await f.alice.action(api.communityActions.refreshEligibility, {})
+  await f.finish()
+  const job = (await f.claim())!.jobs[0]!
+  await f.db.mutation(internal.communityRoles.settle, {
+    id: job.id,
+    worker: "owner-shard",
+    revision: job.revision,
+    success: true,
+  })
+  const requests = f.requests()
+  const before = await f.db.run((ctx) =>
+    ctx.db.query("discordGuildMemberships").unique()
+  )
+  for (let tick = 1; tick < 12; tick++) {
+    now += 300000
+    assert.deepEqual((await f.claim())?.jobs, [])
+    await f.db.mutation(internal.discordConnections.reconcile, {})
+  }
+  await f.finish()
+  assert.equal(f.requests(), requests)
+  assert.deepEqual(
+    await f.db.run((ctx) => ctx.db.query("discordGuildMemberships").unique()),
+    before
+  )
+  assert.equal((await f.status())?.state, "expired")
+  const args = {
+    discordUserId,
+    guildId: f.guilds[0]!.id,
+    secret: "fixture-secret",
+  }
+  await f.db.action(api.communityRuntime.enqueue, args)
+  const revision = (await f.job())!.revision
+  await f.db.action(api.communityRuntime.enqueue, args)
+  assert.equal((await f.job())!.revision, revision)
+  assert.equal((await f.status())?.state, "failed")
+  now += 1000
+  f.setGuilds([])
+  await f.finish()
+  assert.equal(f.writes.at(-1)?.community_manager_tier, "0")
+})

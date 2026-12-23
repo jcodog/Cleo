@@ -2863,10 +2863,25 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
     publishIdentity: true,
   })
   await f.t.run((ctx) => ctx.db.patch(row._id, { state: "pending" }))
+  const deliveries = async () =>
+    (
+      await f.t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    ).filter((job) => job.name.endsWith("recognitionActions:deliver")).length
+  assert.equal(await deliveries(), 1)
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(
+    await deliveries(),
+    2,
+    "a stranded pending row schedules recovery"
+  )
   const claimed = await f.t.mutation(internal.communityRecognition.claim, {
     attempt: "delivery",
   })
   assert.equal(claimed?.purchaserKind, "administrator")
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(await deliveries(), 2, "a fresh sending lease is not replayed")
   assert.equal(
     await f.t.mutation(internal.communityRecognition.claim, {
       attempt: "duplicate",

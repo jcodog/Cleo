@@ -38,7 +38,7 @@ export function ModerationDraftProvider({
   const [drafts, setDrafts] = useState<Drafts>({})
   if (owner !== discordUserId) {
     setOwner(discordUserId)
-    setDrafts({})
+    if (owner !== "unlinked") setDrafts({})
   }
   const state = useMemo<[Drafts, Dispatch<SetStateAction<Drafts>>]>(
     () => [drafts, setDrafts],
@@ -46,7 +46,7 @@ export function ModerationDraftProvider({
   )
   // The open workspace reconciles its directory and overview before clearing.
   const expired = useExpired(readyDirectory?.completeUntil)
-  if (readyDirectory?.completeUntil && !expired) {
+  if (owner === discordUserId && readyDirectory?.completeUntil && !expired) {
     const removed = Object.keys(drafts).filter(
       (id) =>
         drafts[id] !== undefined &&

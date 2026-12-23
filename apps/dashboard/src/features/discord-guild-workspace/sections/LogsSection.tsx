@@ -58,30 +58,41 @@ export function LogsSection({
   isBotLeft: boolean
   overview: GuildOverview
 }) {
+  const logsResult = useQuery(
+    api.queries.dashboard.discord.guilds.systemLogs.list,
+    { discordGuildId }
+  )
   return (
     <div className="flex max-w-3xl flex-col gap-9">
       <LoggingConfig
         key={overview.discordGuildId}
+        accessReady={logsResult?.status === "ready"}
         isBotLeft={isBotLeft}
         overview={overview}
       />
 
-      <LogEntries discordGuildId={discordGuildId} isBotLeft={isBotLeft} />
+      <LogEntries
+        logsResult={logsResult}
+        discordGuildId={discordGuildId}
+        isBotLeft={isBotLeft}
+      />
     </div>
   )
 }
 
 function LogEntries({
+  logsResult,
   discordGuildId,
   isBotLeft,
 }: {
   discordGuildId: string
+  logsResult:
+    | import("convex/server").FunctionReturnType<
+        typeof api.queries.dashboard.discord.guilds.systemLogs.list
+      >
+    | undefined
   isBotLeft: boolean
 }) {
-  const logsResult = useQuery(
-    api.queries.dashboard.discord.guilds.systemLogs.list,
-    { discordGuildId }
-  )
   const dashboardAuditResult = useQuery(
     api.queries.dashboard.discord.guilds.auditEvents.list,
     { discordGuildId, source: "dashboard" }
@@ -306,14 +317,20 @@ function LogEntries({
 function LoggingConfig({
   isBotLeft,
   overview,
+  accessReady,
 }: {
+  accessReady: boolean
   isBotLeft: boolean
   overview: GuildOverview
 }) {
   const updateWorkspaceSection = useMutation(
     api.mutations.dashboard.discord.guildConfigs.updateWorkspaceSection.update
   )
-  const optionsState = useDiscordConfigOptions(overview.discordGuildId)
+  const optionsState = useDiscordConfigOptions(
+    overview.discordGuildId,
+    0,
+    accessReady
+  )
   const [enabled, setEnabled] = useState(
     overview.guildConfig?.loggingEnabled ?? false
   )

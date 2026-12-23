@@ -83,10 +83,71 @@ export const account = internalQuery({
   },
 })
 export const enqueue = internalMutation({
-  args: { discordUserId: v.string() },
+  args: {
+    discordUserId: v.optional(v.string()),
+    guildId: v.optional(v.string()),
+    cursor: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await queueRoleSync(ctx, args.discordUserId)
+    if (!args.guildId) {
+      if (args.discordUserId) await queueRoleSync(ctx, args.discordUserId)
+      return null
+    }
+    // Gateway events invalidate evidence. Only the verified OAuth read can
+    // grant access, so delayed or duplicate events cannot restore permissions.
+    const invalidate = async (discordUserId: string) => {
+      const refresh = await discordGuildRefresh(ctx, discordUserId)
+      if (!refresh) return
+      if (refresh.state === "failed" && refresh.startedAt >= Date.now()) return
+      await ctx.db.patch(refresh._id, {
+        state: "failed",
+        guilds: [],
+        startedAt: Math.max(refresh.startedAt, Date.now()),
+      })
+      if (refresh.state === "failed") {
+        const job = await ctx.db
+          .query("communityRoleJobs")
+          .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
+          .unique()
+        if (job && job.nextAt <= Date.now()) return
+      }
+      await queueRoleSync(ctx, discordUserId)
+      const connection = await ctx.db
+        .query("discordRoleConnections")
+        .withIndex("by_user", (q) => q.eq("userId", refresh.userId))
+        .unique()
+      if (connection && connection.revokedAt === undefined)
+        await ctx.scheduler.runAfter(
+          100,
+          internal.communityActions.publishLinkedRoles,
+          { userId: refresh.userId }
+        )
+    }
+    if (args.discordUserId) await invalidate(args.discordUserId)
+    else {
+      const guild = await ctx.db
+        .query("guilds")
+        .withIndex("by_discord_guild_id", (q) =>
+          q.eq("discordGuildId", args.guildId!)
+        )
+        .unique()
+      if (!guild) return null
+      const page = await ctx.db
+        .query("discordGuildMemberships")
+        .withIndex("by_guild_id_and_discord_user_id", (q) =>
+          q.eq("guildId", guild._id)
+        )
+        .paginate({ cursor: args.cursor ?? null, numItems: 25 })
+      for (const membership of page.page)
+        if (membership.revokedAt === undefined)
+          await invalidate(membership.discordUserId)
+      if (!page.isDone)
+        await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+          guildId: args.guildId,
+          cursor: page.continueCursor,
+        })
+    }
     return null
   },
 })
@@ -195,6 +256,7 @@ export const dispatch = internalMutation({
         attemptedAccountId: publication.account?._id,
         attemptedRefreshId: snapshot?.ticket.id,
         attemptedRefreshRevision: snapshot?.ticket.revision,
+        recoverAt: Math.min(Date.now() + 3600000, grantExpiresAt),
         authorityUntil: snapshot
           ? Math.min(snapshot.observedAt + 300000, grantExpiresAt)
           : undefined,
@@ -226,15 +288,14 @@ export const settle = internalMutation({
       row.leaseUntil <= Date.now()
     )
       return null
-    const successfulRevision =
-      args.success && row.revision === args.revision
+    const successfulRevision = args.success && row.revision === args.revision
     const now = Date.now()
-    // A five-minute interval starting at settlement can overshoot the
-    // snapshot's observation-based deadline. Recheck before that deadline;
-    // bound already-expired evidence to a five-second retry to avoid loops.
+    // Authority still expires at dispatch. Only a new verification can authorize
+    // another write. Wake earlier for expiring grants and pre-upgrade jobs.
     const nextSuccessfulAt = Math.max(
       now + 5000,
-      Math.min(now + 300000, (row.authorityUntil ?? Infinity) - 1000)
+      row.recoverAt ??
+        Math.min(now + 300000, (row.authorityUntil ?? Infinity) - 1000)
     )
     const needsPublication =
       successfulRevision && row.lastSuccessfulRevision !== args.revision
@@ -258,7 +319,7 @@ export const settle = internalMutation({
           q.eq("provider", "discord").eq("providerAccountId", row.discordUserId)
         )
         .first()
-      if (account)
+      if (account && row.refreshQueuedRevision !== args.revision)
         await ctx.scheduler.runAfter(
           0,
           internal.communityActions.publishLinkedRoles,
@@ -280,7 +341,7 @@ export const bootstrap = internalMutation({
       )
       .paginate({ cursor: args.cursor ?? null, numItems: 100 })
     for (const account of page.page)
-      await queueRoleSync(ctx, account.providerAccountId, true)
+      await queueRoleSync(ctx, account.providerAccountId, "bootstrap")
     if (!page.isDone)
       await ctx.scheduler.runAfter(0, internal.communityRoles.bootstrap, {
         cursor: page.continueCursor,

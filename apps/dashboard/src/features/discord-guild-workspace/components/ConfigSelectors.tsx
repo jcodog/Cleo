@@ -42,7 +42,8 @@ type OptionsState =
 
 export function useDiscordConfigOptions(
   discordGuildId: string,
-  refreshToken = 0
+  refreshToken = 0,
+  enabled = true
 ): OptionsState {
   const loadOptions = useAction(
     api.actions.dashboard.discord.guilds.configOptions.get
@@ -56,6 +57,7 @@ export function useDiscordConfigOptions(
   )
 
   useEffect(() => {
+    if (!enabled) return
     let active = true
 
     void loadOptions({ discordGuildId })
@@ -86,7 +88,7 @@ export function useDiscordConfigOptions(
     return () => {
       active = false
     }
-  }, [discordGuildId, loadOptions, refreshToken])
+  }, [discordGuildId, loadOptions, refreshToken, enabled])
 
   return state.discordGuildId === discordGuildId
     ? state

@@ -744,13 +744,19 @@ export const apply = internalMutation({
           "paidCommunityActivations",
           paidValue
         )
-        if (!priorCoverage)
+        if (!priorCoverage) {
           await ctx.db.insert("communityAnnouncementOutbox", {
             activationId: paidId,
             key: `premium:${args.subscriptionId}:${args.paidInvoice.id}`,
             state: "pending",
             updatedAt: now,
           })
+          await ctx.scheduler.runAfter(
+            0,
+            internal.recognitionActions.deliver,
+            {}
+          )
+        }
       }
     } else if (paid && (revoked || status !== "active"))
       await ctx.db.patch(paid._id, {

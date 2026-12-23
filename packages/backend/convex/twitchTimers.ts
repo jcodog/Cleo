@@ -77,9 +77,15 @@ async function maintainLifecycle(
       ? account.twitch[0]?.providerAccountId
       : undefined
   const groups = await groupsFor(ctx, userId)
-  if (touch)
+  if (touch) {
+    // The worker observes configuration changes, never its own send diagnostics.
+    const change = await ctx.db.query("twitchTimerChanges").unique()
+    if (change)
+      await ctx.db.patch(change._id, { revision: change.revision + 1 })
+    else await ctx.db.insert("twitchTimerChanges", { revision: 1 })
     for (const group of groups)
       await ctx.db.patch(group._id, { updatedAt: Date.now() })
+  }
   const entitlement = broadcasterId
     ? await capacity(ctx, userId, broadcasterId)
     : { limit: 0 }

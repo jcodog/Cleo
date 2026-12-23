@@ -53,7 +53,13 @@ export class TimerScheduler {
   private overflowed = false
   private rescan = false
   private refreshedAt = 0
-  private refreshAt = 0
+  private connected = true
+  private dirty = true
+
+  configurationChanged(connected = true) {
+    this.connected = connected
+    this.dirty = true
+  }
   private reconcileAt = 0
   private reconciliation?: Promise<void>
   private readonly reconcileRetry = new Map<string, number>()
@@ -281,15 +287,21 @@ export class TimerScheduler {
   }
   async tick(): Promise<void> {
     if (this.stopped || this.signal.aborted) return
-    if (this.now() >= this.refreshAt) {
-      this.refreshAt = this.now() + TIMER_REFRESH_MS
+    await this.retrySettlements()
+    if (!this.connected) return
+    if (this.dirty || this.scan || this.rescan) {
+      // A change during pagination must survive until the next overlapping scan.
+      if (!this.scan) this.dirty = false
       try {
         await this.refresh()
       } catch {
         this.logger.warn("Timer configuration refresh unavailable")
+        return
       }
+    } else {
+      // A live subscription keeps the local view current between edits.
+      this.refreshedAt = this.now()
     }
-    await this.retrySettlements()
     if (
       !this.refreshedAt ||
       this.now() - this.refreshedAt > TIMER_CONFIG_TTL_MS
@@ -364,6 +376,7 @@ export class TimerScheduler {
         this.watermark = this.rescan ? undefined : scan.startedAt
         this.scan = undefined
         if (this.rescan) {
+          this.dirty = true
           this.rescan = false
           this.overflowed = false
         }
@@ -479,6 +492,7 @@ export class TimerScheduler {
     return (
       !this.stopped &&
       !this.signal.aborted &&
+      this.connected &&
       this.groups.get(entry.group.id) === entry &&
       this.sessions.get(entry.group.broadcasterId) === session &&
       this.now() - this.refreshedAt <= TIMER_CONFIG_TTL_MS &&
@@ -517,8 +531,11 @@ export class TimerScheduler {
         !timerMessage.safeParse(execution.message).success ||
         execution.message !==
           group.messages[group.cursor % group.messages.length]
-      )
+      ) {
+        // Another worker may have advanced the cursor while this one was offline.
+        this.dirty = true
         return
+      }
       let sent = ""
       // Keep the same prepared lease for one aged readmission. Provider evidence
       // is refreshed outside the queue; attempted or fenced work is never replayed.
