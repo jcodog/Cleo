@@ -1,0 +1,39 @@
+packages/backend/convex/actions/dashboard/discord/guilds/verifyInstalled.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 39
+packages/backend/convex/actions/dashboard/discord/install/createServerInstall.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 180
+packages/backend/convex/actions/dashboard/discord/install/getPendingChannels.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 48
+packages/backend/convex/communityIntegrations.test.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 304-332,356,469-470
+packages/backend/convex/actions/dashboard/discord/lib/dashboardGuildSync.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 195-196
+packages/backend/convex/actions/dashboard/discord/lib/restAccess.ts
+  s_8ebe21c295f4b6::t_76d54d142d9f27 53,55,57-62,78-81,97-100,111-112
+packages/backend/convex/mutations/integrations/clerk/users.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 213-217
+packages/backend/convex/actions/dashboard/discord/install/completeServerInstall.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 47
+packages/backend/convex/linkedAccountAuthority.test.ts
+  s_8ebe21c295f4b6::t_79ba1f99b8b1bb 270,283-288,291-301,307
+packages/backend/convex/mutations/integrations/clerk/users.test.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 4,7,10-13,15-18,192,195-199,205,212-227,229,231,236,238-280,283,286-318
+packages/backend/convex/lib/discordRest.ts
+  s_8ebe21c295f4b6::t_4a2f5a058203f0 145-146,157-163,166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "527b884bd27b438416dd541eddbbb43ce723c5fb",
+  "prompts": {},
+  "sessions": {
+    "s_8ebe21c295f4b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2ac-3775-77d0-8e24-f759aa3a9e3c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
