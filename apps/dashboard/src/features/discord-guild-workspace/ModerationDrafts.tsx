@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -10,6 +11,7 @@ import {
   type SetStateAction,
 } from "react"
 
+import { DiscordVerificationContext } from "@/features/app-shell/discordSync"
 import { useExpired } from "@/features/app-shell/useExpired"
 
 type Drafts = Record<string, string | undefined>
@@ -31,14 +33,20 @@ export function ModerationDraftProvider({
     guilds: readonly { discordGuildId: string }[]
   }
 }) {
+  const { discordUserId } = useContext(DiscordVerificationContext)
+  const [owner, setOwner] = useState(discordUserId)
   const [drafts, setDrafts] = useState<Drafts>({})
+  if (owner !== discordUserId) {
+    setOwner(discordUserId)
+    if (owner !== "unlinked") setDrafts({})
+  }
   const state = useMemo<[Drafts, Dispatch<SetStateAction<Drafts>>]>(
     () => [drafts, setDrafts],
     [drafts]
   )
   // The open workspace reconciles its directory and overview before clearing.
   const expired = useExpired(readyDirectory?.completeUntil)
-  if (readyDirectory?.completeUntil && !expired) {
+  if (owner === discordUserId && readyDirectory?.completeUntil && !expired) {
     const removed = Object.keys(drafts).filter(
       (id) =>
         drafts[id] !== undefined &&

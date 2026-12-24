@@ -17,7 +17,7 @@ export const sync = action({
     guild: gatewayGuild,
     syncedAt: v.number(),
   },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     assertValidBotSecret(args.secret)
 
@@ -35,7 +35,7 @@ export const sync = action({
       }
     )
 
-    if (!guildId) return null
+    if (!guildId) return false
 
     await ctx.runMutation(
       internal.mutations.bot.discord.guildConfigs.ensure.forGuild,
@@ -49,6 +49,6 @@ export const sync = action({
       }
     )
 
-    return null
+    return true
   },
 })

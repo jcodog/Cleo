@@ -203,7 +203,7 @@ export async function reconcileDiscordGuildRefresh(
     state: complete ? "complete" : "pending",
   })
   if (complete) {
-    await queueRoleSync(ctx, refresh.discordUserId)
+    await queueRoleSync(ctx, refresh.discordUserId, "refresh")
     await ctx.scheduler.runAfter(
       0,
       internal.communityActions.publishLinkedRoles,

@@ -7,6 +7,7 @@ import type { Id } from "../_generated/dataModel"
 import schema from "../schema"
 import {
   requireAdmin,
+  requireConfigurableDiscordGuild,
   requireCurrentUser,
   requireDiscordGuildManager,
   requireStaff,
@@ -91,6 +92,49 @@ test("guild management accepts only a current direct verified membership", async
     async (ctx) => await requireDiscordGuildManager(ctx, validGuildId)
   )
   assert.equal(valid._id, validMembershipId)
+
+  const refreshId = await t.run(async (ctx) => {
+    const account = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_user_provider", (q) =>
+        q.eq("userId", userId).eq("provider", "discord")
+      )
+      .unique()
+    assert.ok(account)
+    return ctx.db.insert("discordGuildRefreshes", {
+      discordUserId: "discord-direct-valid",
+      userId,
+      linkedAccountId: account._id,
+      revision: 1,
+      startedAt: Date.now(),
+      state: "complete",
+      phase: "incoming",
+      offset: 0,
+      guilds: [],
+      reconciliation: false,
+      invalidatedAt: Date.now(),
+    })
+  })
+  await assertConvexError(
+    asManager.run(
+      async (ctx) => await requireDiscordGuildManager(ctx, validGuildId)
+    ),
+    "FORBIDDEN"
+  )
+  const retained = await t.run((ctx) => ctx.db.get(validMembershipId))
+  assert.equal(retained?.canManage, true)
+  await t.run((ctx) =>
+    ctx.db.patch(refreshId, {
+      startedAt: Date.now(),
+      invalidatedAt: Date.now() - 1000,
+      state: "complete",
+    })
+  )
+  const stillManaged = await asManager.run(
+    async (ctx) => await requireDiscordGuildManager(ctx, validGuildId)
+  )
+  assert.equal(stillManaged._id, validMembershipId)
+  await t.run((ctx) => ctx.db.delete(refreshId))
 
   const rejectedMemberships = [
     {
@@ -178,6 +222,60 @@ test("guild management falls back through a linked Discord account", async () =>
   assert.equal(membership._id, membershipId)
 })
 
+test("bot departure is disclosed only to a guild manager", async () => {
+  const t = convexTest({ schema, modules })
+  const managerId = await seedUser(t, "departed-manager", "user")
+  const strangerId = await seedUser(t, "departed-stranger", "user")
+  await seedUser(t, "departed-unlinked", "user")
+  await seedDiscordAccount(t, managerId, "discord-departed-manager")
+  await seedDiscordAccount(t, strangerId, "discord-departed-stranger")
+  const guildId = await t.run((ctx) =>
+    ctx.db.insert("guilds", {
+      discordGuildId: "guild-departed",
+      name: "Departed",
+      botLeftAt: 10,
+      createdAt: 1,
+      updatedAt: 10,
+    })
+  )
+  await seedMembership(t, {
+    guildId,
+    userId: managerId,
+    discordUserId: "discord-departed-manager",
+    canManage: true,
+    managementVerifiedAt: 1,
+  })
+  await seedMembership(t, {
+    guildId,
+    userId: strangerId,
+    discordUserId: "discord-departed-stranger",
+    canManage: false,
+    managementVerifiedAt: 1,
+  })
+  await assertConvexError(
+    t
+      .withIdentity({ subject: "departed-stranger" })
+      .run((ctx) => requireConfigurableDiscordGuild(ctx, "guild-departed")),
+    "FORBIDDEN"
+  )
+  await assertConvexError(
+    t
+      .withIdentity({ subject: "departed-unlinked" })
+      .run((ctx) => requireConfigurableDiscordGuild(ctx, "guild-departed")),
+    "FORBIDDEN"
+  )
+  await assert.rejects(
+    t
+      .withIdentity({ subject: "departed-manager" })
+      .run((ctx) => requireConfigurableDiscordGuild(ctx, "guild-departed")),
+    (error: unknown) => {
+      assert.ok(error instanceof ConvexError)
+      assert.equal(error.data.code, "BOT_LEFT")
+      return true
+    }
+  )
+})
+
 test("relinking Discord requires membership evidence from the current account link", async () => {
   const t = convexTest({ schema, modules })
   const userId = await seedUser(t, "relinked-manager", "user")
@@ -216,7 +314,7 @@ test("relinking Discord requires membership evidence from the current account li
 
 async function assertConvexError(
   promise: Promise<unknown>,
-  code: "UNAUTHORIZED" | "USER_DISABLED" | "FORBIDDEN"
+  code: "UNAUTHORIZED" | "USER_DISABLED" | "FORBIDDEN" | "BOT_LEFT"
 ) {
   await assert.rejects(promise, (error: unknown) => {
     assert.ok(error instanceof ConvexError)

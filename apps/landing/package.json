@@ -14,8 +14,8 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.15.2",
-    "@tabler/icons-react": "^3.59.0",
+    "@clerk/nextjs": "^7.15.3",
+    "@tabler/icons-react": "^3.61.0",
     "@workspace/env": "workspace:*",
     "@workspace/shared": "workspace:*",
     "@workspace/ui": "workspace:*",

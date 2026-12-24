@@ -72,6 +72,7 @@ export const discordRoleConnections = defineTable({
   revokedAt: v.optional(v.number()),
   leaseUntil: v.optional(v.number()),
   updatedAt: v.number(),
+  authorizedAt: v.optional(v.number()),
 })
   .index("by_user", ["userId"])
   .index("by_updated", ["updatedAt"])
@@ -85,6 +86,8 @@ export const communityRoleJobs = defineTable({
   attemptedRefreshId: v.optional(v.id("discordGuildRefreshes")),
   attemptedRefreshRevision: v.optional(v.number()),
   authorityUntil: v.optional(v.number()),
+  refreshQueuedRevision: v.optional(v.number()),
+  recoverAt: v.optional(v.number()),
   leaseUntil: v.number(),
   worker: v.optional(v.string()),
   attempts: v.number(),
@@ -148,6 +151,7 @@ export const communityAnnouncementOutbox = defineTable({
   key: v.string(),
   state: v.union(
     v.literal("pending"),
+    v.literal("waiting"),
     v.literal("sending"),
     v.literal("sent"),
     v.literal("uncertain"),

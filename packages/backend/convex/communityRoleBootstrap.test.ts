@@ -6,7 +6,7 @@ import { internal } from "./_generated/api"
 
 process.env.CLEO_COMMUNITY_ROLES_ENABLED = "true"
 
-test("periodic role bootstrap preserves retry backoff and leases while adding missing users", async () => {
+test("targeted role bootstrap preserves retry backoff and leases while adding missing users", async () => {
   const t = convexTest(schema, {
     "./_generated/server.js": () => import("./_generated/server.js"),
     "./communityRoles.ts": () => import("./communityRoles"),
@@ -62,8 +62,7 @@ test("periodic role bootstrap preserves retry backoff and leases while adding mi
   assert.equal(changed?.leaseUntil, job.leaseUntil)
 })
 
-
-test("successful role jobs recheck at the Discord verification TTL and retain revision publication receipts", async () => {
+test("successful role jobs park until a real change or scheduled expiry and retain revision publication receipts", async () => {
   const t = convexTest(schema, {
     "./_generated/server.js": () => import("./_generated/server.js"),
     "./communityRoles.ts": () => import("./communityRoles"),
@@ -104,8 +103,13 @@ test("successful role jobs recheck at the Discord verification TTL and retain re
     success: true,
   })
   const publications = async () =>
-    (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect()))
-      .filter((entry) => entry.name.endsWith("communityActions:publishLinkedRoles"))
+    (
+      await t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    ).filter((entry) =>
+      entry.name.endsWith("communityActions:publishLinkedRoles")
+    )
   const linkedUserId = await t.run(async (ctx) => {
     const account = await ctx.db
       .query("linkedAccounts")
@@ -120,8 +124,7 @@ test("successful role jobs recheck at the Discord verification TTL and retain re
   const first = await t.run((ctx) => ctx.db.get(id))
   assert.equal(first?.lastSuccessfulRevision, 3)
   assert.equal(first?.attempts, 0)
-  assert.ok((first?.nextAt ?? 0) >= now + 300000)
-  assert.ok((first?.nextAt ?? Infinity) <= Date.now() + 300000)
+  assert.equal(first?.nextAt, Number.MAX_SAFE_INTEGER)
 
   // A subsequent periodic success is not a new publication revision.
   await t.run((ctx) =>
@@ -139,7 +142,7 @@ test("successful role jobs recheck at the Discord verification TTL and retain re
   const repeat = await t.run((ctx) => ctx.db.get(id))
   assert.equal(repeat?.lastSuccessfulRevision, 3)
   assert.equal((await publications()).length, 1, "a repeat must not publish")
-  assert.ok((repeat?.nextAt ?? 0) >= now + 300000)
+  assert.equal(repeat?.nextAt, Number.MAX_SAFE_INTEGER)
 
   // Explicit eligibility changes still open a fresh publication generation.
   await t.mutation(internal.communityRoles.enqueue, { discordUserId })
@@ -156,7 +159,10 @@ test("successful role jobs recheck at the Discord verification TTL and retain re
     revision: 4,
     success: true,
   })
-  assert.equal((await t.run((ctx) => ctx.db.get(id)))?.lastSuccessfulRevision, 4)
+  assert.equal(
+    (await t.run((ctx) => ctx.db.get(id)))?.lastSuccessfulRevision,
+    4
+  )
   const scheduled = await publications()
   assert.equal(scheduled.length, 2, "a new revision must publish once")
   for (const entry of scheduled)
@@ -180,7 +186,25 @@ test("successful role jobs recheck at the Discord verification TTL and retain re
   })
   const bounded = await t.run((ctx) => ctx.db.get(id))
   assert.ok(bounded)
-  assert.ok(bounded.nextAt < authorityUntil)
-  assert.ok(bounded.nextAt >= Date.now() + 4990)
+  assert.equal(bounded.authorityUntil, authorityUntil)
+  assert.equal(bounded.nextAt, Number.MAX_SAFE_INTEGER)
   assert.equal((await publications()).length, 3)
+
+  const expiry = Date.now() + 60_000
+  await t.run((ctx) =>
+    ctx.db.patch(id, {
+      revision: 6,
+      attemptedRevision: 6,
+      leaseUntil: Date.now() + 60_000,
+      worker,
+      recoverAt: expiry,
+    })
+  )
+  await t.mutation(internal.communityRoles.settle, {
+    id,
+    worker,
+    revision: 6,
+    success: true,
+  })
+  assert.equal((await t.run((ctx) => ctx.db.get(id)))?.nextAt, expiry)
 })

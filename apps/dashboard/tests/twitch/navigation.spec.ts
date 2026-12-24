@@ -56,7 +56,7 @@ test("slow sign-in and reload never paint a denial before verified access", asyn
   }
 })
 
-test("elapsed membership expiry removes protected settings without a directory change", async ({
+test("idle time alone does not close an authorised workspace", async ({
   page,
 }) => {
   await page.clock.install()
@@ -66,10 +66,416 @@ test("elapsed membership expiry removes protected settings without a directory c
   const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
   await expect(server).toBeVisible()
   await page.clock.fastForward(241000)
-  await expect(server).toHaveCount(0)
+  await expect(server).toBeVisible()
   await expect(
     page.getByText("Verification expired", { exact: true })
+  ).toHaveCount(0)
+})
+
+test("audit sync after idle verifies once and sends a single request", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/logs?community&navigation&workspaceGate&overview=ready"
+  )
+  const sync = page.getByRole("button", { name: "Sync audit log" })
+  await expect(sync).toBeEnabled()
+  await page.clock.fastForward(301000)
+  const calls = page.getByTestId("community-calls")
+  await expect(calls).not.toContainText("refreshEligibility")
+  await sync.click()
+  await expect(page.getByText("Audit log synced")).toBeVisible()
+  const paths = JSON.parse(await calls.innerText()).map(
+    (call: { path: string }) => call.path
+  )
+  expect(
+    paths.filter((path: string) =>
+      /refreshEligibility|syncAuditLogs/.test(path)
+    )
+  ).toEqual([
+    "communityActions:refreshEligibility",
+    "actions/dashboard/discord/guilds/syncAuditLogs:sync",
+  ])
+})
+
+test("live toggle and subscription retry after idle each send once", async ({
+  page,
+}) => {
+  await page.clock.install()
+  for (const retry of [false, true]) {
+    await page.goto(
+      "/dashboard/333333333333333333/live-notifications?community&navigation&workspaceGate&overview=ready&liveActions"
+    )
+    const control = retry
+      ? page.getByRole("button", { name: "Retry subscription" })
+      : page.getByRole("switch", { name: "Twitch live notifications" })
+    await expect(control).toBeEnabled()
+    await page.clock.fastForward(301000)
+    const calls = page.getByTestId("community-calls")
+    await expect(calls).not.toContainText("refreshEligibility")
+    await control.click()
+    await expect(page.getByText("Your changes were saved.")).toBeVisible()
+    const operations = JSON.parse(await calls.innerText()) as {
+      path: string
+      args: { retry?: boolean }
+    }[]
+    expect(
+      operations.filter(({ path }) => path === "liveNotificationActions:get")
+    ).toHaveLength(1)
+    expect(
+      operations.filter(
+        ({ path }) => path === "communityActions:refreshEligibility"
+      )
+    ).toHaveLength(1)
+    const writes = operations.filter(
+      ({ path }) => path === "liveNotificationActions:update"
+    )
+    expect(writes).toHaveLength(1)
+    expect(!!writes[0]?.args.retry).toBe(retry)
+  }
+})
+
+test("welcome and logging keep dirty fields while untouched remote fields reconcile", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready"
+  )
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          welcomeEnabled: true,
+          welcomeChannelId: "555555555555555555",
+          welcomeSubtext: "Hello",
+          loggingEnabled: false,
+          logChannelId: "555555555555555555",
+          logLevel: "medium",
+          updatedAt: 10,
+        },
+      })
+    )
+  )
+  const subtext = page.getByLabel("Card subtext")
+  await expect(subtext).toHaveValue("Hello")
+  await subtext.fill("Keep this draft")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          welcomeEnabled: false,
+          welcomeChannelId: "555555555555555555",
+          welcomeSubtext: "Remote subtext",
+          updatedAt: 11,
+        },
+      })
+    )
+  )
+  await expect(subtext).toHaveValue("Keep this draft")
+  await expect(
+    page.getByRole("switch", { name: "Welcome messages" })
+  ).toHaveAttribute("aria-checked", "false")
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  const welcomeWrites = JSON.parse(
+    (await page.getByTestId("community-calls").innerText()) ?? "[]"
+  ).filter((call: { path: string }) =>
+    call.path.includes("updateWorkspaceSection")
+  )
+  expect(welcomeWrites.at(-1)?.args.welcome.subtext).toBe("Keep this draft")
+  expect(welcomeWrites.at(-1)?.args.modules.welcomeEnabled).toBe(false)
+
+  await page.goto(
+    "/dashboard/333333333333333333/logs?community&navigation&workspaceGate&overview=ready"
+  )
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          loggingEnabled: false,
+          logChannelId: "555555555555555555",
+          logLevel: "medium",
+          updatedAt: 20,
+        },
+      })
+    )
+  )
+  const level = page.getByLabel("Minimum log level")
+  await expect(level).toHaveValue("medium")
+  await level.selectOption("maximum")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("config-fixture", {
+        detail: {
+          loggingEnabled: true,
+          logChannelId: "555555555555555555",
+          logLevel: "medium",
+          updatedAt: 20,
+        },
+      })
+    )
+  )
+  await expect(level).toHaveValue("maximum")
+  await expect(
+    page.getByRole("switch", { name: "Discord logging" })
+  ).toHaveAttribute("aria-checked", "true")
+  await page.getByRole("button", { name: "Save logging" }).click()
+  const loggingWrites = JSON.parse(
+    (await page.getByTestId("community-calls").innerText()) ?? "[]"
+  ).filter((call: { path: string }) =>
+    call.path.includes("updateWorkspaceSection")
+  )
+  expect(loggingWrites.at(-1)?.args.logging.level).toBe("maximum")
+  expect(loggingWrites.at(-1)?.args.modules.loggingEnabled).toBe(true)
+})
+
+test("a superseded live notification save keeps the draft and stays on the server", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/live-notifications?community&navigation&workspaceGate&overview=ready&liveActions&supersededSave"
+  )
+  await page.getByLabel("Mention").click()
+  await page.getByRole("option", { name: "@everyone" }).click()
+  await page.getByRole("button", { name: "Save live notifications" }).click()
+  await expect(page).toHaveURL(/live-notifications/)
+  await expect(page.getByLabel("Mention")).toContainText("everyone")
+  await expect(
+    page.getByText("You no longer have access to this server.")
+  ).toHaveCount(0)
+  await expect(
+    page.getByText("Cleo couldn’t check your Discord permissions. Try again.")
   ).toBeVisible()
+})
+
+test("a pending save waits through the informational timeout and a terminal stale result recovers", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready&queuedRefresh"
+  )
+  await page.getByLabel("Card subtext").fill("Timeout draft")
+  await page.clock.fastForward(301000)
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  const calls = page.getByTestId("community-calls")
+  await expect(calls).toContainText("refreshEligibility")
+  await page.clock.fastForward(21_000)
+  await expect(calls).not.toContainText("updateWorkspaceSection")
+  await expect(page.getByLabel("Card subtext")).toHaveValue("Timeout draft")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: {
+          status: "ready",
+          overview: "ready",
+          refresh: "complete",
+          staleEvidence: true,
+        },
+      })
+    )
+  )
+  await expect(calls).not.toContainText("updateWorkspaceSection")
+  await expect(
+    page.getByText("Cleo couldn't check your Discord permissions. Try again.")
+  ).toBeVisible()
+  await expect(page.getByLabel("Card subtext")).toHaveValue("Timeout draft")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready", refresh: "complete" },
+      })
+    )
+  )
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  await expect(calls).toContainText("updateWorkspaceSection")
+  await expect(page.getByLabel("Card subtext")).toHaveValue("Timeout draft")
+})
+
+test("bot departure is shown to a manager and hidden from a forbidden identity", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=botLeft"
+  )
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Bot Not Present" })
+  ).toBeVisible()
+  await page.goto(
+    "/dashboard/333333333333333333/settings?community&navigation&workspaceGate&overview=forbidden"
+  )
+  await expect(
+    page.getByText("Access not available", { exact: true })
+  ).toBeVisible()
+  await expect(page.getByText("Bot Not Present")).toHaveCount(0)
+})
+
+test("a live action reporting management loss conceals the editor and reports once", async ({
+  page,
+}) => {
+  await page.goto(
+    "/dashboard/333333333333333333/live-notifications?community&navigation&workspaceGate&overview=ready&liveActions&managementLost"
+  )
+  const toggle = page.getByRole("switch", { name: "Twitch live notifications" })
+  await toggle.click()
+  await expect(page).toHaveURL(/dashboard\/servers/)
+  await expect(toggle).toHaveCount(0)
+  await expect(
+    page.getByText("You no longer have access to this server.")
+  ).toHaveCount(1)
+})
+
+test("expired log reads retain the draft across sections and queue one save until reconciliation", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/logs?community&navigation&workspaceGate&overview=ready&queuedRefresh"
+  )
+  const level = page.getByLabel("Minimum log level")
+  await level.selectOption("maximum")
+  await page.clock.fastForward(301000)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "expired", overview: "forbidden" },
+      })
+    )
+  )
+  await expect(
+    page.getByRole("button", { name: "Sync audit log" })
+  ).toBeEnabled()
+  await page.evaluate(() => {
+    history.pushState({}, "", "/dashboard/333333333333333333/welcome")
+    dispatchEvent(new PopStateEvent("popstate"))
+  })
+  await expect(page.getByLabel("Card subtext")).toBeVisible()
+  await page.goBack()
+  await expect(level).toHaveValue("maximum")
+  await page.getByRole("button", { name: "Save logging" }).click()
+  const calls = page.getByTestId("community-calls")
+  await expect(calls).toContainText("refreshEligibility")
+  await expect(calls).not.toContainText("updateWorkspaceSection")
+  await page.clock.fastForward(21_000)
+  await expect(
+    page.getByRole("button", { name: "Verify Discord access" })
+  ).toBeVisible()
+  await expect(calls).not.toContainText("updateWorkspaceSection")
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("directory-fixture", {
+        detail: { status: "ready", overview: "ready", refresh: "complete" },
+      })
+    )
+  )
+  await expect(calls).toContainText("updateWorkspaceSection")
+  const writes = JSON.parse(await calls.innerText()).filter(
+    (call: { path: string }) => call.path.includes("updateWorkspaceSection")
+  )
+  expect(writes).toHaveLength(1)
+  expect(writes[0].args.logging.level).toBe("maximum")
+})
+
+for (const outcome of ["navigate", "identity", "failed", "revoked"] as const)
+  test(`queued save cancels on ${outcome}`, async ({ page }) => {
+    await page.clock.install()
+    await page.goto(
+      "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready&queuedRefresh"
+    )
+    await page.getByLabel("Card subtext").fill("Unsent draft")
+    await page.clock.fastForward(301000)
+    await page.getByRole("button", { name: "Save Welcome" }).click()
+    const calls = page.getByTestId("community-calls")
+    await expect(calls).toContainText("refreshEligibility")
+    if (outcome === "navigate") {
+      await page.evaluate(() => {
+        history.pushState({}, "", "/dashboard/333333333333333333/logs")
+        dispatchEvent(new PopStateEvent("popstate"))
+      })
+      await expect(
+        page.getByRole("region", { name: "Server overview" })
+      ).toBeVisible()
+    }
+    await page.evaluate(
+      (result) =>
+        dispatchEvent(
+          new CustomEvent("directory-fixture", {
+            detail: {
+              status: result === "failed" ? "unavailable" : "ready",
+              identity:
+                result === "identity" ? "222222222222222222" : undefined,
+              overview:
+                result === "navigate" || result === "identity"
+                  ? "ready"
+                  : "forbidden",
+              removed: result === "revoked",
+              refresh: result === "failed" ? "failed" : "complete",
+            },
+          })
+        ),
+      outcome
+    )
+    if (outcome === "revoked") {
+      await expect(page).toHaveURL(/dashboard\/servers/)
+      await expect(
+        page.getByText("You no longer have access to this server.")
+      ).toHaveCount(1)
+    } else if (outcome === "identity") {
+      await expect(page.getByLabel("Card subtext")).toHaveValue("")
+    } else if (outcome === "failed") {
+      await expect(
+        page.getByRole("button", { name: "Verify Discord access" })
+      ).toBeVisible()
+      await page.evaluate(() =>
+        dispatchEvent(
+          new CustomEvent("directory-fixture", {
+            detail: { status: "ready", overview: "ready", refresh: "complete" },
+          })
+        )
+      )
+      await expect(page.getByLabel("Card subtext")).toHaveValue("Unsent draft")
+    } else await expect(page.getByLabel("Minimum log level")).toBeVisible()
+    await expect(calls).not.toContainText("updateWorkspaceSection")
+  })
+
+test("verification recovery preserves an open welcome draft without exposing controls during a gap", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.goto(
+    "/dashboard/333333333333333333/welcome?community&navigation&workspaceGate&overview=ready&refreshFailure"
+  )
+  const subtext = page.getByLabel("Card subtext")
+  await subtext.fill("Keep this draft")
+  await page.clock.fastForward(301000)
+  await page.getByRole("button", { name: "Save Welcome" }).click()
+  await expect(
+    page.getByText(/couldn't check your Discord permissions/)
+  ).toBeVisible()
+  await expect(subtext).toHaveValue("Keep this draft")
+  const change = (status: string, overview: string) =>
+    page.evaluate(
+      (detail) =>
+        dispatchEvent(new CustomEvent("directory-fixture", { detail })),
+      { status, overview }
+    )
+  await change("expired", "forbidden")
+  await expect(subtext).toBeVisible()
+  await expect(page.getByTestId("community-calls")).not.toContainText(
+    "updateWorkspaceSection"
+  )
+  await expect(page.getByText("Verification expired")).toHaveCount(0)
+  await change("unavailable", "forbidden")
+  await expect(
+    page.getByText("Verification unavailable", { exact: true })
+  ).toBeVisible()
+  await expect(subtext).toBeHidden()
+  const calls = page.getByTestId("community-calls")
+  const before = await calls.innerText()
+  await page.getByRole("button", { name: "Verify Discord access" }).click()
+  await expect(calls).not.toHaveText(before)
+  await change("ready", "ready")
+  await expect(subtext).toHaveValue("Keep this draft")
 })
 
 test("a ready overview without directory proof settles without protected access", async ({

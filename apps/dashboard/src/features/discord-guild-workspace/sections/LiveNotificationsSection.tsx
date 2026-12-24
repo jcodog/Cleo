@@ -1,6 +1,7 @@
 "use client"
+import { GuildActionContext, reportGuildError } from "../guildAction"
 
-import { useState, type FormEvent } from "react"
+import { useContext, useState, type FormEvent } from "react"
 import { useClerk } from "@clerk/nextjs"
 import { useAction } from "convex/react"
 import Link from "next/link"
@@ -36,8 +37,14 @@ import {
   getTwitchSourceFeedback,
 } from "../lib/liveNotifications"
 import { SaveStatus } from "../components/workspace-ui"
-import { getErrorMessage } from "../lib/format"
+
 import type { GuildOverview, SaveState } from "../types"
+
+type Destination = {
+  channelId: string
+  mode: "none" | "everyone" | "role"
+  roleId: string
+}
 
 /** Show verification recovery before exposing a server's live-notification controls. */
 export function LiveNotificationsSection({
@@ -50,6 +57,13 @@ export function LiveNotificationsSection({
   const { view, error, displayKey, reload, recovering } = useLiveNotifications(
     overview.discordGuildId
   )
+  // A denied projection unmounts the form. Keep only unsaved input for the
+  // same owner, never a previous projection or verified display.
+  const [draft, setDraft] = useState<{
+    key: string | undefined
+    value: Destination
+  }>()
+  if (draft && displayKey && draft.key !== displayKey) setDraft(undefined)
   if (error)
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3">
@@ -64,6 +78,24 @@ export function LiveNotificationsSection({
   return (
     <LiveNotificationsForm
       key={displayKey}
+      draft={draft?.key === displayKey ? draft?.value : undefined}
+      onDraft={(value, submitted) =>
+        setDraft((current) => {
+          if (current && current.key !== displayKey) return current
+          if (!value) {
+            if (!submitted) return undefined
+            if (
+              !current ||
+              current.value.channelId !== submitted.channelId ||
+              current.value.mode !== submitted.mode ||
+              current.value.roleId !== submitted.roleId
+            )
+              return current
+            return undefined
+          }
+          return { key: displayKey, value }
+        })
+      }
       discordGuildId={overview.discordGuildId}
       isBotLeft={isBotLeft || view.botLeft}
       view={view}
@@ -77,11 +109,15 @@ function LiveNotificationsForm({
   discordGuildId,
   isBotLeft,
   view,
+  draft,
+  onDraft,
   reload,
 }: {
   discordGuildId: string
   isBotLeft: boolean
   view: LiveNotificationsView
+  draft?: Destination
+  onDraft: (value?: Destination, submitted?: Destination) => void
   reload: () => void
 }) {
   const clerk = useClerk()
@@ -89,31 +125,15 @@ function LiveNotificationsForm({
   const [selectorRevision, setSelectorRevision] = useState(0)
   const options = useDiscordConfigOptions(discordGuildId, selectorRevision)
   const [enabled, setEnabled] = useState(view.config.liveNotificationsEnabled)
-  const [channelId, setChannelId] = useState(
-    "liveNotificationChannelId" in view.config
-      ? (view.config.liveNotificationChannelId ?? "")
-      : ""
-  )
-  const [mode, setMode] = useState<"none" | "everyone" | "role">(
-    view.config.liveNotificationMentionMode
-  )
-  const [roleId, setRoleId] = useState(
-    "liveNotificationRoleId" in view.config
-      ? (view.config.liveNotificationRoleId ?? "")
-      : ""
-  )
+  const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [error, setError] = useState<string | null>(null)
   const [persisted, setPersisted] = useState({
     channelId: view.config.liveNotificationChannelId ?? "",
     mode: view.config.liveNotificationMentionMode,
     roleId: view.config.liveNotificationRoleId ?? "",
   })
-  const dirty =
-    channelId !== persisted.channelId ||
-    mode !== persisted.mode ||
-    (mode === "role" ? roleId : "") !==
-      (persisted.mode === "role" ? persisted.roleId : "")
+  const { channelId, mode, roleId } = draft ?? persisted
+  const dirty = !!draft
   const valid =
     options.status === "ready" &&
     options.options.channels.some(
@@ -129,9 +149,6 @@ function LiveNotificationsForm({
   const [remoteRevision, setRemoteRevision] = useState(configRevision)
   if (!dirty && saveState !== "saving" && configRevision > remoteRevision) {
     setEnabled(view.config.liveNotificationsEnabled)
-    setChannelId(view.config.liveNotificationChannelId ?? "")
-    setMode(view.config.liveNotificationMentionMode)
-    setRoleId(view.config.liveNotificationRoleId ?? "")
     setRemoteRevision(configRevision)
     setPersisted({
       channelId: view.config.liveNotificationChannelId ?? "",
@@ -155,9 +172,16 @@ function LiveNotificationsForm({
           },
         }
       : options
-  const markDirty = () => {
+  const edit = (changes: Partial<Destination>) => {
+    const next = { channelId, mode, roleId, ...changes }
+    onDraft(
+      next.channelId === persisted.channelId &&
+        next.mode === persisted.mode &&
+        next.roleId === persisted.roleId
+        ? undefined
+        : next
+    )
     setSaveState("idle")
-    setError(null)
   }
   /** Save either validated draft fields or the persisted destination during lifecycle retries. */
   async function persist(
@@ -167,27 +191,31 @@ function LiveNotificationsForm({
   ) {
     if (disabled || (useDraft && !valid)) return
     setSaveState("saving")
-    setError(null)
     try {
-      const savedRevision = await update({
-        discordGuildId,
-        liveNotificationsEnabled: nextEnabled,
-        ...(retry ? { retry: true } : {}),
-        liveNotificationChannelId:
-          (useDraft ? channelId : persisted.channelId) || undefined,
-        liveNotificationMentionMode: useDraft ? mode : persisted.mode,
-        liveNotificationRoleId:
-          (useDraft ? mode : persisted.mode) === "role"
-            ? (useDraft ? roleId : persisted.roleId) || undefined
-            : undefined,
-      })
+      const savedRevision = await run(() =>
+        update({
+          discordGuildId,
+          liveNotificationsEnabled: nextEnabled,
+          ...(retry ? { retry: true } : {}),
+          liveNotificationChannelId:
+            (useDraft ? channelId : persisted.channelId) || undefined,
+          liveNotificationMentionMode: useDraft ? mode : persisted.mode,
+          liveNotificationRoleId:
+            (useDraft ? mode : persisted.mode) === "role"
+              ? (useDraft ? roleId : persisted.roleId) || undefined
+              : undefined,
+        })
+      )
       setSaveState("success")
       setRemoteRevision(savedRevision)
       setEnabled(nextEnabled)
-      if (useDraft) setPersisted({ channelId, mode, roleId })
+      if (useDraft) {
+        setPersisted({ channelId, mode, roleId })
+        onDraft(undefined, { channelId, mode, roleId })
+      }
     } catch (failure) {
-      setSaveState("error")
-      setError(getErrorMessage(failure))
+      setSaveState("idle")
+      reportGuildError(failure)
     }
   }
   /** Submit changed settings without turning a form submission into page navigation. */
@@ -304,8 +332,7 @@ function LiveNotificationsForm({
         optionsState={destinations}
         value={channelId}
         onChange={(value) => {
-          setChannelId(value)
-          markDirty()
+          edit({ channelId: value })
         }}
       />
       <div className="flex flex-col gap-2">
@@ -317,9 +344,7 @@ function LiveNotificationsForm({
           value={mode}
           onValueChange={(value) => {
             if (value === "none" || value === "everyone" || value === "role") {
-              setMode(value)
-              if (value !== "role") setRoleId("")
-              markDirty()
+              edit({ mode: value, roleId: value === "role" ? roleId : "" })
             }
           }}
         >
@@ -343,8 +368,7 @@ function LiveNotificationsForm({
           optionsState={options}
           value={roleId}
           onChange={(value) => {
-            setRoleId(value)
-            markDirty()
+            edit({ roleId: value })
           }}
         />
       )}
@@ -361,7 +385,7 @@ function LiveNotificationsForm({
             : "The Twitch subscription is unavailable. Retry the subscription or try again later."}
         </p>
       )}
-      <SaveStatus state={saveState} errorMessage={error} />
+      <SaveStatus state={saveState} />
       <div className="flex gap-3">
         <Button
           type="submit"

@@ -24,6 +24,9 @@ const modules = {
 
   "./mutations/dashboard/discord/installSessions/upsert.ts": () =>
     import("../../../../mutations/dashboard/discord/installSessions/upsert"),
+  "./communityRoles.ts": () => import("../../../../communityRoles"),
+  "./communityActions.ts": () => import("../../../../communityActions"),
+  "./discordConnections.ts": () => import("../../../../discordConnections"),
 }
 
 const discordGuildId = "123456789012345678"
@@ -92,10 +95,21 @@ async function checkGuildJoin(readyFirst: boolean) {
     )
   }
 
-  await t.action(api.actions.bot.discord.gateway.guildJoined.sync, {
-    secret: "test-bot-secret",
-    ...input,
-  })
+  assert.equal(
+    await t.action(api.actions.bot.discord.gateway.guildJoined.sync, {
+      secret: "test-bot-secret",
+      ...input,
+    }),
+    true
+  )
+  assert.equal(
+    await t.action(api.actions.bot.discord.gateway.guildJoined.sync, {
+      secret: "test-bot-secret",
+      ...input,
+    }),
+    false,
+    "a duplicate or stale join is rejected"
+  )
 
   const stored = await t.run(async (ctx) => {
     const guild = await ctx.db

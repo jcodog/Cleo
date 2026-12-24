@@ -10,6 +10,14 @@ import { roleConnectionDoc } from "./lib/communityValidators"
 import { currentDiscordAccount } from "./lib/discordGuildMemberships"
 import { requireCurrentUser } from "./lib/auth"
 const purpose = v.union(v.literal("install"), v.literal("roles"))
+const PUBLICATION_LEASE_MS = 60000
+const QUEUED_PUBLICATION_MS = 300000
+function publicationInFlight(leaseUntil: number | undefined, now: number) {
+  return (leaseUntil ?? 0) > now
+}
+function publicationQueued(leaseUntil: number | undefined, now: number) {
+  return (leaseUntil ?? 0) < 0 && -(leaseUntil ?? 0) > now
+}
 export const status = query({
   args: {},
   returns: v.union(
@@ -63,9 +71,12 @@ export const connectClerk = internalMutation({
       existing?.tokenSource === "clerk" &&
       existing.discordUserId === args.discordUserId &&
       existing.revokedAt === undefined
-    )
+    ) {
+      if (existing.publishedMetadata === undefined && existing.updatedAt !== 0)
+        await ctx.db.patch(existing._id, { updatedAt: 0 })
       return null
-    if (existing && (existing.leaseUntil ?? 0) > Date.now())
+    }
+    if (existing && publicationInFlight(existing.leaseUntil, Date.now()))
       throw new Error("Linked Roles are updating. Try again shortly.")
     const value = {
       ...args,
@@ -75,7 +86,8 @@ export const connectClerk = internalMutation({
       revokedAt: undefined,
       leaseUntil: 0,
       revision: (existing?.revision ?? 0) + 1,
-      updatedAt: Date.now(),
+      updatedAt: 0,
+      authorizedAt: Date.now(),
     }
     if (existing) await ctx.db.patch(existing._id, value)
     else await ctx.db.insert("discordRoleConnections", value)
@@ -175,8 +187,13 @@ export const storeTokens = internalMutation({
       revision: (current?.revision ?? 0) + 1,
       leaseUntil:
         args.expectedRevision === undefined ? 0 : (current?.leaseUntil ?? 0),
-      updatedAt: Date.now(),
+      updatedAt:
+        args.expectedRevision === undefined ? 0 : (current?.updatedAt ?? 0),
       revokedAt: undefined,
+      authorizedAt:
+        args.expectedRevision === undefined
+          ? Date.now()
+          : current?.authorizedAt,
     }
     if (current) await ctx.db.patch(current._id, value)
     else await ctx.db.insert("discordRoleConnections", value)
@@ -228,13 +245,20 @@ export const lease = internalMutation({
     if (
       !row ||
       row.revokedAt !== undefined ||
-      (row.leaseUntil ?? 0) > Date.now() ||
+      publicationInFlight(row.leaseUntil, Date.now()) ||
       (args.expectedRevision !== undefined &&
         row.revision !== args.expectedRevision)
     )
       return null
-    await ctx.db.patch(row._id, { leaseUntil: Date.now() + 60000 })
-    return row
+    await ctx.db.patch(row._id, {
+      leaseUntil: Date.now() + PUBLICATION_LEASE_MS,
+      updatedAt: 0,
+    })
+    return {
+      ...row,
+      leaseUntil: Date.now() + PUBLICATION_LEASE_MS,
+      updatedAt: 0,
+    }
   },
 })
 export const release = internalMutation({
@@ -246,7 +270,12 @@ export const release = internalMutation({
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .unique()
     if (row?.revision === args.revision)
-      await ctx.db.patch(row._id, { leaseUntil: 0, updatedAt: Date.now() })
+      await ctx.db.patch(row._id, {
+        leaseUntil: 0,
+        ...(row.publishedMetadata === undefined || row.updatedAt === 0
+          ? { updatedAt: 0 }
+          : {}),
+      })
     return null
   },
 })
@@ -267,7 +296,7 @@ export const published = internalMutation({
       row &&
       row.revokedAt === undefined &&
       row.revision === args.expectedRevision &&
-      (row.leaseUntil ?? 0) > Date.now()
+      publicationInFlight(row.leaseUntil, Date.now())
     ) {
       const current = await guildRefreshLifecycle(ctx, {
         userId: args.userId,
@@ -275,32 +304,157 @@ export const published = internalMutation({
         ticket: args.ticket,
       })
       if (current?.state === "complete")
-        await ctx.db.patch(row._id, { publishedMetadata: args.metadata })
+        await ctx.db.patch(row._id, {
+          publishedMetadata: args.metadata,
+          updatedAt: Date.now(),
+        })
     }
     return null
   },
 })
-export const reconcile = internalMutation({
-  args: { cursor: v.optional(v.string()) },
+export const markPending = internalMutation({
+  args: { userId: v.id("users") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const rows = await ctx.db
+    const row = await ctx.db
+      .query("discordRoleConnections")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .unique()
+    if (row && row.revokedAt === undefined && row.updatedAt !== 0)
+      await ctx.db.patch(row._id, { updatedAt: 0 })
+    return null
+  },
+})
+export const grantForDiscord = internalMutation({
+  args: {
+    discordUserId: v.string(),
+    authorized: v.boolean(),
+    evidenceAt: v.optional(v.number()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const accounts = await ctx.db
+      .query("linkedAccounts")
+      .withIndex("by_provider_and_provider_account_id", (q) =>
+        q.eq("provider", "discord").eq("providerAccountId", args.discordUserId)
+      )
+      .take(2)
+    if (accounts.length !== 1 || !accounts[0]) return null
+    const row = await ctx.db
+      .query("discordRoleConnections")
+      .withIndex("by_user", (q) => q.eq("userId", accounts[0]!.userId))
+      .unique()
+    if (!row || row.discordUserId !== args.discordUserId) return null
+    const now = Date.now()
+    const evidenceAt = args.evidenceAt ?? now
+    if (!args.authorized) {
+      if (row.authorizedAt !== undefined && evidenceAt < row.authorizedAt)
+        return null
+      if (row.revokedAt === undefined) {
+        await ctx.db.patch(row._id, {
+          encryptedTokens: "",
+          revokedAt: now,
+          revision: row.revision + 1,
+          leaseUntil: 0,
+        })
+        await queueRoleSync(ctx, row.discordUserId)
+      }
+      return null
+    }
+    if (row.authorizedAt !== undefined && evidenceAt < row.authorizedAt)
+      return null
+    if (row.revokedAt !== undefined) return null
+    if (
+      publicationInFlight(row.leaseUntil, now) ||
+      publicationQueued(row.leaseUntil, now)
+    ) {
+      await ctx.db.patch(row._id, {
+        authorizedAt: evidenceAt,
+        ...(row.updatedAt !== 0 ? { updatedAt: 0 } : {}),
+      })
+      return null
+    }
+    await ctx.db.patch(row._id, {
+      updatedAt: 0,
+      leaseUntil: -(now + QUEUED_PUBLICATION_MS),
+      authorizedAt: evidenceAt,
+    })
+    await ctx.scheduler.runAfter(
+      0,
+      internal.communityActions.publishLinkedRoles,
+      { userId: row.userId }
+    )
+    return null
+  },
+})
+const UNPUBLISHED_ROLLOUT_KEY = "linked-roles-unpublished-rollout"
+export const reconcile = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    rollout: v.optional(v.boolean()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const now = Date.now()
+    const rolledOut = await ctx.db
+      .query("integrationReceipts")
+      .withIndex("by_provider_key", (q) =>
+        q.eq("provider", "discord").eq("key", UNPUBLISHED_ROLLOUT_KEY)
+      )
+      .unique()
+    if (!rolledOut || args.rollout) {
+      const page = await ctx.db
+        .query("discordRoleConnections")
+        .withIndex("by_active_due", (q) => q.eq("revokedAt", undefined))
+        .paginate({ cursor: args.cursor ?? null, numItems: 100 })
+      for (const row of page.page) {
+        if (row.publishedMetadata === undefined && row.updatedAt !== 0)
+          await ctx.db.patch(row._id, { updatedAt: 0 })
+      }
+      if (!page.isDone)
+        await ctx.scheduler.runAfter(0, internal.discordConnections.reconcile, {
+          cursor: page.continueCursor,
+          rollout: true,
+        })
+      else {
+        if (!rolledOut)
+          await ctx.db.insert("integrationReceipts", {
+            provider: "discord",
+            key: UNPUBLISHED_ROLLOUT_KEY,
+            createdAt: now,
+          })
+        await ctx.scheduler.runAfter(
+          0,
+          internal.discordConnections.reconcile,
+          {}
+        )
+      }
+      return null
+    }
+    const page = await ctx.db
       .query("discordRoleConnections")
       .withIndex("by_active_due", (q) =>
-        q.eq("revokedAt", undefined).lte("updatedAt", Date.now() - 300000)
+        q.eq("revokedAt", undefined).lte("updatedAt", 0)
       )
-      .take(100)
-    for (const row of rows) {
-      await ctx.db.patch(row._id, { updatedAt: Date.now() })
+      .paginate({ cursor: args.cursor ?? null, numItems: 100 })
+    for (const row of page.page) {
+      if (
+        publicationInFlight(row.leaseUntil, now) ||
+        publicationQueued(row.leaseUntil, now)
+      )
+        continue
+      await ctx.db.patch(row._id, {
+        leaseUntil: -(now + QUEUED_PUBLICATION_MS),
+      })
       await ctx.scheduler.runAfter(
         0,
         internal.communityActions.publishLinkedRoles,
         { userId: row.userId }
       )
     }
-    if (rows.length === 100)
+    if (!page.isDone)
       await ctx.scheduler.runAfter(0, internal.discordConnections.reconcile, {
-        cursor: args.cursor,
+        cursor: page.continueCursor,
       })
     return null
   },

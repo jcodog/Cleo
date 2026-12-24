@@ -1,5 +1,11 @@
 import { v, ConvexError } from "convex/values"
-import { query, internalQuery, internalMutation } from "./_generated/server"
+import {
+  query,
+  internalQuery,
+  internalMutation,
+  type MutationCtx,
+} from "./_generated/server"
+import type { Doc } from "./_generated/dataModel"
 import { internal } from "./_generated/api"
 import { requireCurrentUser } from "./lib/auth"
 import { chatRevoked } from "./lib/twitchRevocation"
@@ -22,6 +28,34 @@ const subscriptionDoc = v.object({
   _id: v.id("twitchEventSubscriptions"),
   _creationTime: v.number(),
 })
+
+function chatIsReady(
+  row: Pick<
+    Doc<"twitchEventSubscriptions">,
+    "key" | "status" | "authorizationRevoked"
+  >
+) {
+  return row.key === "chatMessage" && row.status === "ready" && !chatRevoked(row)
+}
+
+async function wakeChatRolesIfReadinessChanged(
+  ctx: MutationCtx,
+  row: Doc<"twitchEventSubscriptions">,
+  status: Doc<"twitchEventSubscriptions">["status"],
+  authorizationRevoked = row.authorizationRevoked
+) {
+  if (row.key !== "chatMessage") return
+  const wasReady = chatIsReady(row)
+  const isReady = chatIsReady({
+    key: row.key,
+    status,
+    authorizationRevoked,
+  })
+  if (wasReady !== isReady)
+    await ctx.scheduler.runAfter(0, internal.twitchChat.wakeChatRoles, {
+      subscription: row._id,
+    })
+}
 
 export const account = internalQuery({
   args: {},
@@ -239,11 +273,13 @@ export const acquire = internalMutation({
     if (!row || (row.lease && (row.leaseExpiresAt ?? 0) > Date.now()))
       return null
     if (chatRevoked(row) && row.consumers.length) return null
+    const status = row.consumers.length ? "connecting" : row.status
     await ctx.db.patch(row._id, {
       lease: args.lease,
       leaseExpiresAt: Date.now() + 60000,
-      status: row.consumers.length ? "connecting" : row.status,
+      status,
     })
+    await wakeChatRolesIfReadinessChanged(ctx, row, status)
     // Recovery is scoped to this operation, never a desired-subscription polling loop.
     await ctx.scheduler.runAfter(
       61000,
@@ -290,10 +326,12 @@ export const settle = internalMutation({
       row.key === "chatMessage" &&
       args.status === "revoked" &&
       !chatRevoked(row)
+    const authorizationRevoked =
+      row.key === "chatMessage" ? chatRevoked(row) || newlyRevoked : undefined
     await ctx.db.patch(row._id, {
       ...(row.key === "chatMessage"
         ? {
-            authorizationRevoked: chatRevoked(row) || newlyRevoked,
+            authorizationRevoked,
             revocationVersion:
               (row.revocationVersion ?? 0) + (newlyRevoked ? 1 : 0),
             ...(newlyRevoked ? { consent: undefined } : {}),
@@ -306,6 +344,12 @@ export const settle = internalMutation({
       failure: rejected ? row.failure : args.failure,
       updatedAt: Date.now(),
     })
+    await wakeChatRolesIfReadinessChanged(
+      ctx,
+      row,
+      status,
+      authorizationRevoked
+    )
     if (row.revision !== args.revision)
       await ctx.scheduler.runAfter(
         0,
@@ -409,6 +453,18 @@ export const webhookState = internalMutation({
         ].includes(args.reason ?? "")
       const authorizationRevoked =
         row.key === "chatMessage" && args.revoked && !repairable
+      const status = args.revoked
+        ? repairable
+          ? "providerUnavailable"
+          : "revoked"
+        : row.key === "chatMessage" &&
+            !args.confirmed &&
+            !(
+              row.status === "ready" &&
+              row.subscriptionId === args.subscriptionId
+            )
+          ? "connecting"
+          : "ready"
       await ctx.db.patch(row._id, {
         ...(authorizationRevoked
           ? {
@@ -418,24 +474,19 @@ export const webhookState = internalMutation({
             }
           : {}),
         subscriptionId: args.subscriptionId,
-        status: args.revoked
-          ? repairable
-            ? "providerUnavailable"
-            : "revoked"
-          : row.key === "chatMessage" &&
-              !args.confirmed &&
-              !(
-                row.status === "ready" &&
-                row.subscriptionId === args.subscriptionId
-              )
-            ? "connecting"
-            : "ready",
+        status,
         failure: args.revoked
           ? (args.reason ?? "authorizationRevoked")
           : undefined,
         revision: args.revoked ? row.revision + 1 : row.revision,
         updatedAt: Date.now(),
       })
+      await wakeChatRolesIfReadinessChanged(
+        ctx,
+        row,
+        status,
+        authorizationRevoked ? true : row.authorizationRevoked
+      )
       if (repairable)
         await ctx.scheduler.runAfter(
           30000,

@@ -267,7 +267,7 @@ test("public sync rejects identity payloads and requires authentication and avai
   )
 })
 
-test("trusted Clerk evidence resolves conflicting ownership while preserving the row and previous user", async () => {
+test("dashboard Clerk sync cannot claim an existing Discord binding or its guild access", async () => {
   const t = convexTest({ schema, modules })
   const sync = internal.mutations.integrations.clerk.users.upsertFromWebhook
   const oldUserId = await t.mutation(sync, {
@@ -280,25 +280,31 @@ test("trusted Clerk evidence resolves conflicting ownership while preserving the
   )
   assert.ok(before)
 
-  const newUserId = await t.mutation(sync, {
-    data: clerkData("verified-owner"),
-  })
-  const verifiedOwner = t.withIdentity({ subject: "verified-owner" })
-  const [after] = await verifiedOwner.query(
-    api.queries.dashboard.account.linkedAccounts.listForCurrentUser,
+  const guildId = await seedManagedGuild(t)
+  const claimant = t.withIdentity({ subject: "claimant" })
+  process.env.CLERK_SECRET_KEY = "test-clerk-secret"
+  globalThis.fetch = async () => Response.json(clerkData("claimant"))
+  const result = await claimant.action(
+    api.actions.dashboard.account.syncLinkedAccounts.sync,
     {}
   )
-  assert.ok(after)
-  assert.notEqual(newUserId, oldUserId)
-  assert.equal(after._id, before._id)
-  assert.equal(after.createdAt, before.createdAt)
-  assert.equal(after.userId, newUserId)
+  assert.deepEqual(result, { status: "ready", linkedAccounts: [] })
+  assert.equal(
+    await claimant.query(api.queries.dashboard.account.discordIdentity.get, {}),
+    null
+  )
+  await assert.rejects(
+    claimant.query(api.queries.dashboard.discord.guildConfigs.byGuildId.get, {
+      guildId,
+    }),
+    isForbidden
+  )
   assert.deepEqual(
     await previousOwner.query(
       api.queries.dashboard.account.linkedAccounts.listForCurrentUser,
       {}
     ),
-    []
+    [before]
   )
   assert.ok(await t.run((ctx) => ctx.db.get(oldUserId)))
   assert.equal(

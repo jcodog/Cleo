@@ -45,6 +45,7 @@ export const get = action({
     }
 
     const userGuildResult = await verifyUserCanManageDiscordGuild({
+      discordUserId: context.discordAccount.providerAccountId,
       clerkUserId: context.user.clerkUserId,
       discordGuildId: context.session.discordGuildId,
     })

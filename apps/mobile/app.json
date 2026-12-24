@@ -6,9 +6,23 @@
     "version": "0.1.0",
     "orientation": "default",
     "userInterfaceStyle": "dark",
-    "ios": { "bundleIdentifier": "uk.co.jconet.cleo", "supportsTablet": true },
-    "android": { "package": "uk.co.jconet.cleo" },
-    "plugins": ["expo-router", "expo-secure-store", "@clerk/expo"],
-    "experiments": { "typedRoutes": true }
+    "ios": {
+      "bundleIdentifier": "cloud.cleoai.app",
+      "supportsTablet": true,
+      "useCocoaPods": false
+    },
+    "android": {
+      "package": "cloud.cleoai.app"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "@clerk/expo",
+      "expo-status-bar",
+      "expo-web-browser"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }

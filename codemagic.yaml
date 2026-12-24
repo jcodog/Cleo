@@ -7,7 +7,6 @@ workflows:
     environment:
       node: 24.15.0
       xcode: edge
-      cocoapods: default
       groups:
         - cleo_mobile_development
       vars:

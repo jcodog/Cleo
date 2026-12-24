@@ -445,6 +445,7 @@ export type DataModel = {
       messageId?: string;
       state:
         | "pending"
+        | "waiting"
         | "sending"
         | "sent"
         | "uncertain"
@@ -535,6 +536,8 @@ export type DataModel = {
       lastSuccessfulRevision?: number;
       leaseUntil: number;
       nextAt: number;
+      recoverAt?: number;
+      refreshQueuedRevision?: number;
       revision: number;
       worker?: string;
       _id: Id<"communityRoleJobs">;
@@ -553,6 +556,8 @@ export type DataModel = {
       | "lastSuccessfulRevision"
       | "leaseUntil"
       | "nextAt"
+      | "recoverAt"
+      | "refreshQueuedRevision"
       | "revision"
       | "worker";
     indexes: {
@@ -1361,6 +1366,7 @@ export type DataModel = {
       cursor?: string;
       discordUserId: string;
       guilds: Array<{ id: string; owner?: boolean; permissions?: string }>;
+      invalidatedAt?: number;
       linkedAccountId: Id<"linkedAccounts">;
       offset: number;
       phase: "existing" | "incoming";
@@ -1378,6 +1384,7 @@ export type DataModel = {
       | "cursor"
       | "discordUserId"
       | "guilds"
+      | "invalidatedAt"
       | "linkedAccountId"
       | "offset"
       | "phase"
@@ -1725,6 +1732,7 @@ export type DataModel = {
   };
   discordRoleConnections: {
     document: {
+      authorizedAt?: number;
       discordUserId: string;
       encryptedTokens: string;
       expiresAt: number;
@@ -1741,6 +1749,7 @@ export type DataModel = {
     fieldPaths:
       | "_creationTime"
       | "_id"
+      | "authorizedAt"
       | "discordUserId"
       | "encryptedTokens"
       | "expiresAt"
@@ -3374,6 +3383,20 @@ export type DataModel = {
       by_creation_time: ["_creationTime"];
       by_scope: ["scopeId", "_creationTime"];
       by_updated: ["updatedAt", "_creationTime"];
+    };
+    searchIndexes: {};
+    vectorIndexes: {};
+  };
+  twitchTimerChanges: {
+    document: {
+      revision: number;
+      _id: Id<"twitchTimerChanges">;
+      _creationTime: number;
+    };
+    fieldPaths: "_creationTime" | "_id" | "revision";
+    indexes: {
+      by_id: ["_id"];
+      by_creation_time: ["_creationTime"];
     };
     searchIndexes: {};
     vectorIndexes: {};

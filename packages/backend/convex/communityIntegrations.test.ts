@@ -72,6 +72,8 @@ function catalogueFixture(url: string) {
   return undefined
 }
 const modules = {
+  "./queries/dashboard/staff/access.ts": () =>
+    import("./queries/dashboard/staff/access"),
   "./queries/dashboard/discord/guilds/overview.ts": () =>
     import("./queries/dashboard/discord/guilds/overview"),
   "./actions/dashboard/discord/install/createServerInstall.ts": () =>
@@ -218,7 +220,7 @@ async function savedServer() {
     }
     const other = await ctx.db.insert("guilds", {
       discordGuildId: "444444444444444444",
-      name: "Historical",
+      name: "444444444444444444",
       botLeftAt: 1,
       ...times,
     })
@@ -299,7 +301,38 @@ async function savedServer() {
   return { ...f, check }
 }
 
+test("a different Discord token cannot grant install access to an existing binding", async (t) => {
+  const f = await fixture()
+  await f.t.run((ctx) => ctx.db.delete(f.membershipId))
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes("oauth_access_tokens"))
+      return Response.json([{ token: "other" }])
+    if (url.endsWith("/users/@me"))
+      return Response.json({ id: "555555555555555555" })
+    const guild = { id: discordGuildId, name: "Private", permissions: "32" }
+    if (url.includes("/users/@me/guilds")) return Response.json([guild])
+    if (url.includes("/guilds/" + discordGuildId)) return Response.json(guild)
+    assert.fail("Unexpected provider request")
+  }
+  const result = await f.alice.action(
+    api.actions.dashboard.discord.guilds.verifyInstalled.verify,
+    { discordGuildId }
+  )
+  assert.equal(
+    await f.t.run((ctx) => ctx.db.query("discordGuildMemberships").unique()),
+    null
+  )
+  assert.equal(result.status, "userGuildDiscoveryUnavailable")
+})
+
 test("Discord install actions wait for Gateway confirmation and never reinstall on REST presence", async (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
   const f = await fixture()
   const { install, guilds } = api.actions.dashboard.discord
   const { guildJoined, guildLeft } = api.actions.bot.discord.gateway
@@ -320,6 +353,7 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
     const url = String(input)
     if (url.includes("oauth_access_tokens"))
       return Response.json([{ token: "fixture" }])
+    if (url.endsWith("/users/@me")) return Response.json({ id: discordUserId })
     if (url.includes("/users/@me/guilds"))
       return Response.json([{ ...guild, permissions: "32" }])
     if (url.includes("/guilds/" + discordGuildId))
@@ -371,8 +405,11 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
     syncedAt: leftAt + 1,
   })
   assert.equal((await sessions())[0]?.status, "bot_joined")
+  now = leftAt + 2
   assert.equal((await complete()).status, "completed")
+  now++
   assert.equal((await verify()).status, "installed")
+  now++
   assert.equal((await create()).status, "alreadyInstalled")
   assert.deepEqual(
     (await sessions()).map((row) => row.status),
@@ -383,6 +420,148 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
     leftAt + 1
   )
 })
+
+for (const evidence of [
+  "revocation",
+  "owner",
+  "direct",
+  "gateway",
+  "relink",
+] as const)
+  for (const delay of [0, 25])
+    test(`delayed REST install cannot supersede ${evidence} at +${delay}ms`, async (t) => {
+      let now = Date.now()
+      t.mock.method(Date, "now", () => now)
+      const f = await fixture()
+      now += 100
+      const session = await f.t.mutation(
+        internal.mutations.dashboard.discord.installSessions.upsert.pending,
+        {
+          userId: f.userId,
+          discordUserId,
+          discordGuildId,
+          expiresAt: now + 60000,
+        }
+      )
+      const complete = () =>
+        f.alice.action(
+          api.actions.dashboard.discord.install.completeServerInstall.complete,
+          { installSessionId: session._id }
+        )
+      const snapshot = () =>
+        f.t.run(async (ctx) => ({
+          guild: await ctx.db.get(f.guildId),
+          membership: await ctx.db.get(f.membershipId),
+          session: await ctx.db.get(session._id),
+          config: await ctx.db.query("guildConfigs").unique(),
+          audits: await ctx.db.query("guildAuditEvents").collect(),
+          refresh: await ctx.db.query("discordGuildRefreshes").unique(),
+        }))
+      let before: Awaited<ReturnType<typeof snapshot>> | undefined
+      const previous = globalThis.fetch
+      t.after(() => {
+        globalThis.fetch = previous
+      })
+      globalThis.fetch = async (input) => {
+        const url = String(input)
+        if (url.includes("oauth_access_tokens"))
+          return Response.json([{ token: "fixture" }])
+        if (url.endsWith("/users/@me"))
+          return Response.json({ id: discordUserId })
+        if (url.includes("/users/@me/guilds")) {
+          if (!before) {
+            now += delay
+            if (evidence === "gateway") {
+              await f.t.mutation(internal.communityRoles.enqueue, {
+                guildId: discordGuildId,
+                discordUserId,
+              })
+            } else if (evidence === "relink") {
+              await f.t.run((ctx) =>
+                ctx.db.patch(f.linkId, {
+                  providerAccountId: "555555555555555555",
+                })
+              )
+            } else if (evidence === "direct") {
+              await f.t.mutation(
+                internal.mutations.dashboard.discord.guilds.upsertRestVerified
+                  .upsert,
+                {
+                  userId: f.userId,
+                  discordUserId,
+                  discordGuildId,
+                  name: "Newer guild",
+                  canManage: true,
+                  permissions: "8",
+                  managementVerifiedAt: now,
+                  managementVerificationSource: "discord-oauth",
+                  lastSyncedAt: now,
+                }
+              )
+            } else {
+              await f.t.mutation(internal.communityRoles.refreshGuilds, {
+                userId: f.userId,
+                discordUserId,
+                observedAt: now,
+                guilds:
+                  evidence === "owner"
+                    ? [{ id: discordGuildId, owner: true, permissions: "8" }]
+                    : [],
+              })
+            }
+            before = await snapshot()
+            now += 1
+          }
+          return Response.json([
+            { id: discordGuildId, name: "REST guild", permissions: "32" },
+          ])
+        }
+        if (url.includes("/guilds/" + discordGuildId))
+          return Response.json({ id: discordGuildId, name: "REST guild" })
+        assert.fail("Unexpected provider request")
+      }
+      const { guilds, install } = api.actions.dashboard.discord
+      const result =
+        evidence === "gateway"
+          ? await f.alice.action(guilds.verifyInstalled.verify, {
+              discordGuildId,
+            })
+          : evidence === "owner"
+            ? await f.alice.action(install.createServerInstall.create, {
+                discordGuildId,
+              })
+            : await complete()
+      assert.equal(result.status, "pendingBotSync")
+      assert.ok(before)
+      assert.deepEqual(await snapshot(), before)
+      if (evidence === "direct") {
+        assert.equal(before.guild?.name, "Newer guild")
+        assert.equal(before.membership?.permissions, "8")
+        return
+      }
+      assert.equal(before.session?.status, "pending")
+      if (evidence === "relink") return
+      if (evidence === "owner")
+        assert.equal(before.guild?.ownerDiscordId, discordUserId)
+      else {
+        if (evidence === "gateway")
+          assert.equal(before.refresh?.invalidatedAt, now - 1)
+        else assert.equal(before.membership?.revokedAt, now - 1)
+        await assert.rejects(
+          f.alice.mutation(
+            api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+            { discordGuildId, modules: { welcomeEnabled: true } }
+          ),
+          /FORBIDDEN|management|permission|verified/i
+        )
+      }
+      assert.equal((await complete()).status, "completed")
+      const after = await snapshot()
+      assert.equal(after.session?.status, "configured")
+      assert.equal(after.membership?.managementVerifiedAt, now)
+      assert.equal(after.membership?.revokedAt, undefined)
+      assert.equal(after.membership?.canManage, true)
+    })
 
 test("a newer leave fences a delayed join and gets its full retention window", async (t) => {
   let now = Date.now()
@@ -441,7 +620,11 @@ test("guild departure blocks edits immediately and purges only saved settings af
     )
     return Response.json({ code: 10004 }, { status: 404 })
   }
-  await f.t.mutation(gateway.markBotLeft.mark, { discordGuildId, leftAt })
+  await f.t.mutation(gateway.markBotLeft.mark, {
+    discordGuildId,
+    name: discordGuildId,
+    leftAt,
+  })
   await assert.rejects(
     f.alice.mutation(
       api.mutations.dashboard.discord.guildConfigs.updateModules.update,
@@ -474,8 +657,23 @@ test("guild departure blocks edits immediately and purges only saved settings af
   await f.t.action(gateway.markBotLeft.sweep, {})
   assert.equal(calls, 1)
   await f.check(false)
-  await f.t.run((ctx) =>
-    ctx.db.patch(f.membershipId, { managementVerifiedAt: now })
+  await f.t.run(async (ctx) => {
+    await ctx.db.patch(f.membershipId, { managementVerifiedAt: now })
+    await ctx.db.patch(f.userId, { role: "staff" })
+  })
+  const staff = await f.alice.query(
+    api.queries.dashboard.staff.access.overview,
+    {}
+  )
+  assert.equal(staff.status, "ready")
+  assert.deepEqual(
+    staff.activity
+      .filter((row) => row.eventType === "botGuildLeave")
+      .map((row) => [row.discordGuildId, row.guildName]),
+    [
+      [discordGuildId, "Private community"],
+      ["444444444444444444", "Unknown server"],
+    ]
   )
   const departed = await f.alice.query(
     api.queries.dashboard.discord.guilds.overview.get,
@@ -1128,7 +1326,7 @@ test("compiled policy expansion cannot exceed the persisted runtime payload limi
   )
 })
 
-test("disabled community rollout makes periodic role bootstrap inert", async () => {
+test("disabled community rollout makes targeted role bootstrap inert", async () => {
   const f = await fixture()
   await f.t.mutation(internal.communityRoles.bootstrap, {})
   assert.deepEqual(
@@ -2286,6 +2484,93 @@ test("signed application webhooks distinguish user and guild installation and re
   )
 })
 
+test("signed application webhooks keep Linked Roles grants separate from user-install state", async () => {
+  const f = await fixture()
+  await f.t.run((ctx) =>
+    ctx.db.insert("discordRoleConnections", {
+      userId: f.userId,
+      discordUserId,
+      encryptedTokens: "fixture",
+      expiresAt: Date.now() + 3600000,
+      revision: 1,
+      publishedMetadata: "{}",
+      leaseUntil: 0,
+      updatedAt: Date.now(),
+    })
+  )
+  async function receive(data: Record<string, unknown>, type: string) {
+    const timestamp = String(Math.floor(Date.now() / 1000))
+    const body = JSON.stringify({
+      type: 1,
+      application_id: process.env.DISCORD_APPLICATION_ID,
+      event: {
+        type,
+        timestamp: new Date(Date.now() - 1).toISOString(),
+        data: { user: { id: discordUserId }, ...data },
+      },
+    })
+    return f.t.action(internal.discordApplicationWebhooks.receive, {
+      body,
+      timestamp,
+      signature: sign(
+        null,
+        Buffer.from(timestamp + body),
+        webhookKeys.privateKey
+      ).toString("hex"),
+    })
+  }
+  assert.equal(
+    await receive(
+      {
+        integration_type: 1,
+        scopes: ["identify", "role_connections.write"],
+      },
+      "APPLICATION_AUTHORIZED"
+    ),
+    true
+  )
+  assert.equal(
+    (await f.alice.query(api.communityRoles.current, {}))?.discordBotUser,
+    "notEligible"
+  )
+  const pending = await f.t.query(internal.discordConnections.connection, {
+    userId: f.userId,
+  })
+  assert.equal(pending?.updatedAt, 0)
+  assert.equal(pending?.revokedAt, undefined)
+  assert.equal(
+    await receive(
+      { integration_type: 1, scopes: ["applications.commands"] },
+      "APPLICATION_AUTHORIZED"
+    ),
+    true
+  )
+  assert.equal(
+    (await f.alice.query(api.communityRoles.current, {}))?.discordBotUser,
+    "eligible"
+  )
+  assert.equal(
+    (
+      await f.t.query(internal.discordConnections.connection, {
+        userId: f.userId,
+      })
+    )?.revokedAt,
+    undefined
+  )
+  assert.equal(await receive({}, "APPLICATION_DEAUTHORIZED"), true)
+  assert.ok(
+    (
+      await f.t.query(internal.discordConnections.connection, {
+        userId: f.userId,
+      })
+    )?.revokedAt
+  )
+  assert.equal(
+    (await f.alice.query(api.communityRoles.current, {}))?.discordBotUser,
+    "verificationNeeded"
+  )
+})
+
 test("moderation saves require verified scope authority, validate limits, and use revision concurrency", async () => {
   const f = await fixture()
   const args = {
@@ -2835,17 +3120,34 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
   const row = await f.t.run((ctx) =>
     ctx.db.query("communityAnnouncementOutbox").first()
   )
-  assert.equal(row?.state, "suppressed")
+  assert.equal(row?.state, "waiting")
   assert.ok(row)
   await f.t.mutation(internal.premiumPurchases.communityConsent, {
     discordGuildId,
     publishIdentity: true,
   })
-  await f.t.run((ctx) => ctx.db.patch(row._id, { state: "pending" }))
+  await f.t.mutation(internal.communityRecognition.wakeWaiting, {
+    guildId: f.guildId,
+  })
+  const deliveries = async () =>
+    (
+      await f.t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    ).filter((job) => job.name.endsWith("recognitionActions:deliver")).length
+  assert.equal(await deliveries(), 2)
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(
+    await deliveries(),
+    3,
+    "a stranded pending row schedules recovery"
+  )
   const claimed = await f.t.mutation(internal.communityRecognition.claim, {
     attempt: "delivery",
   })
   assert.equal(claimed?.purchaserKind, "administrator")
+  await f.t.mutation(internal.communityRecognition.recover, {})
+  assert.equal(await deliveries(), 3, "a fresh sending lease is not replayed")
   assert.equal(
     await f.t.mutation(internal.communityRecognition.claim, {
       attempt: "duplicate",

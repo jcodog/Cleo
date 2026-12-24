@@ -1,9 +1,22 @@
 "use client"
 
 import { useExpired } from "../app-shell/useExpired"
-import { useContext, useEffect, useRef } from "react"
+import {
+  Activity,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
+import { GuildActionContext } from "./guildAction"
+import { ConvexError } from "convex/values"
 import { useAuth } from "@clerk/nextjs"
-import { usePathname, useRouter } from "next/navigation"
+import {
+  usePathname,
+  useRouter,
+  useSelectedLayoutSegment,
+} from "next/navigation"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import type { Id } from "@workspace/backend/convex/_generated/dataModel.js"
 import {
@@ -11,10 +24,13 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@workspace/ui/components/alert"
-import { useConvexAuth, useMutation, useQuery } from "convex/react"
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react"
 
 import { getRouteDiscordGuildId } from "@/features/app-shell/routes"
-import { useDiscordSyncPending } from "../app-shell/discordSync"
+import {
+  DiscordVerificationContext,
+  DiscordSyncContext,
+} from "../app-shell/discordSync"
 
 import {
   BotStatusBadge,
@@ -34,10 +50,34 @@ import { SupportSection } from "./sections/SupportSection"
 import { WelcomeSection } from "./sections/WelcomeSection"
 import { LiveNotificationsSection } from "./sections/LiveNotificationsSection"
 import {
+  DISCORD_GUILD_SECTIONS,
   DISCORD_GUILD_SECTION_TITLES,
   type DiscordGuildSection,
 } from "./sections"
+import { liveDisplayCache } from "./sections/useLiveNotifications"
 import type { GuildOverview } from "./types"
+
+export function GuildWorkspaceLayout({
+  discordGuildId,
+  children,
+}: {
+  discordGuildId: string
+  children: React.ReactNode
+}) {
+  const segment = useSelectedLayoutSegment() ?? "overview"
+  const section = DISCORD_GUILD_SECTIONS.find((value) => value === segment)
+  return (
+    <>
+      {section && (
+        <DiscordGuildWorkspacePageShell
+          discordGuildId={discordGuildId}
+          section={section}
+        />
+      )}
+      {children}
+    </>
+  )
+}
 
 type DiscordGuildWorkspacePageShellProps = {
   discordGuildId: string
@@ -50,7 +90,11 @@ export function DiscordGuildWorkspacePageShell({
   section = "overview",
 }: DiscordGuildWorkspacePageShellProps) {
   const setDrafts = useContext(ModerationDrafts)?.[1]
-  const pending = useDiscordSyncPending()
+  const sync = useContext(DiscordSyncContext)
+  const pending = sync === "idle" || sync === "syncing"
+  const { discordUserId, retry: retryVerification } = useContext(
+    DiscordVerificationContext
+  )
   const { isLoaded, sessionId, userId } = useAuth()
   const pathname = usePathname()
   const router = useRouter()
@@ -84,8 +128,6 @@ export function DiscordGuildWorkspacePageShell({
     overviewResult && "overview" in overviewResult
       ? overviewResult.overview.membership.managementVerifiedAt
       : undefined
-  const expiresAt = verifiedAt ? verifiedAt + 300000 : 0
-  const expired = useExpired(expiresAt)
   const shownOverview =
     authenticated &&
     discordGuildId === routeGuildId &&
@@ -94,15 +136,14 @@ export function DiscordGuildWorkspacePageShell({
     overviewResult &&
     (!("overview" in overviewResult) ||
       (currentDirectory &&
-        expiresAt &&
-        !expired &&
+        verifiedAt &&
         (overviewResult.status === "botLeft" || displayGuild?.verified) &&
         overviewResult.overview.discordGuildId === routeGuildId))
       ? overviewResult
       : undefined
   const accessKey =
     userId && sessionId && routeGuildId
-      ? `${userId}:${sessionId}:${routeGuildId}`
+      ? `${userId}:${sessionId}:${discordUserId}:${routeGuildId}`
       : null
   const hasVerifiedAccess =
     shownOverview?.status === "ready" || shownOverview?.status === "botLeft"
@@ -120,6 +161,13 @@ export function DiscordGuildWorkspacePageShell({
           : { ...drafts, [discordGuildId]: undefined }
       )
     if (confirmedDeparture) clearDraft()
+    if (
+      (confirmedDeparture || !displayGuild) &&
+      userId &&
+      sessionId &&
+      currentDirectory
+    )
+      liveDisplayCache.invalidate(userId, sessionId, discordGuildId)
 
     if (
       hasVerifiedAccess ||
@@ -144,8 +192,10 @@ export function DiscordGuildWorkspacePageShell({
     discordGuildId,
     accessKey,
     completeDirectory,
-    currentDirectory?.status,
-    displayGuild?.verified,
+    displayGuild,
+    currentDirectory,
+    userId,
+    sessionId,
     confirmedDeparture,
     hasVerifiedAccess,
     isAuthenticated,
@@ -171,6 +221,41 @@ export function DiscordGuildWorkspacePageShell({
     })
   }, [isAuthenticated, markOpened, shownOverview])
 
+  const directoryPending =
+    currentDirectory?.status === "pending" && sync !== "error"
+  const temporaryGap =
+    authenticated &&
+    discordGuildId === routeGuildId &&
+    (displayGuild ||
+      currentDirectory?.status === "pending" ||
+      currentDirectory?.status === "unavailable") &&
+    (overviewResult === undefined ||
+      shownOverview?.status === "forbidden" ||
+      (overviewResult?.status === "ready" &&
+        overviewResult.overview.discordGuildId === routeGuildId)) &&
+    (currentDirectory?.status === "expired" ||
+      currentDirectory?.status === "unavailable" ||
+      currentDirectory?.status === "pending")
+  if (hasVerifiedAccess || temporaryGap) {
+    return (
+      <WorkspaceReadyView
+        key={confirmedDeparture ? `${accessKey}:departed` : accessKey}
+        onManagementLoss={() => {
+          if (!userId || !sessionId) return
+          liveDisplayCache.invalidate(userId, sessionId, discordGuildId)
+          setDrafts?.((drafts) => ({ ...drafts, [discordGuildId]: undefined }))
+          router.replace("/dashboard/servers")
+        }}
+        retry={retryVerification}
+        directoryStatus={currentDirectory?.status}
+        isBotLeft={shownOverview?.status === "botLeft"}
+        overview={hasVerifiedAccess ? shownOverview.overview : undefined}
+        section={section}
+        pending={pending || directoryPending || !overviewResult}
+      />
+    )
+  }
+
   const resolved =
     authenticated &&
     discordGuildId === routeGuildId &&
@@ -178,16 +263,6 @@ export function DiscordGuildWorkspacePageShell({
     (currentDirectory || directory.clerkUserId === null) &&
     !pending &&
     directory.status !== "pending"
-  if (resolved && expired) {
-    return (
-      <WorkspaceState
-        icon={IconAlertTriangle}
-        title="Verification expired"
-        description="Refresh this page to verify Discord access again."
-      />
-    )
-  }
-
   if (
     resolved &&
     !shownOverview &&
@@ -199,15 +274,13 @@ export function DiscordGuildWorkspacePageShell({
       <WorkspaceState
         icon={IconAlertTriangle}
         title="Verification unavailable"
-        description="Cleo couldn’t confirm this server in your Discord directory. Refresh the page to verify access again."
+        description="Cleo couldn’t confirm this server in your Discord directory."
+        retry={retryVerification}
       />
     )
   }
 
-  if (
-    !shownOverview ||
-    (!hasVerifiedAccess && (pending || currentDirectory?.status === "pending"))
-  ) {
+  if (!shownOverview || pending || directoryPending) {
     return (
       <WorkspaceSkeleton
         name={displayGuild?.name}
@@ -234,17 +307,15 @@ export function DiscordGuildWorkspacePageShell({
         : (currentDirectory?.status ?? "ready")
     const titles = {
       pending: "Checking Discord access",
-      expired: "Verification expired",
+      expired: "Server unavailable",
       unavailable: "Verification unavailable",
       missingDiscord: "Connect Discord",
       ready: "Access not available",
     }
     const descriptions = {
       pending: "Server tools are currently unavailable.",
-      expired:
-        "Your management evidence has expired. Server tools remain restricted until Discord verification succeeds.",
-      unavailable:
-        "Discord verification is temporarily unavailable. Retry verification from the dashboard notice. Server tools remain restricted.",
+      expired: "Cleo couldn’t load this server right now.",
+      unavailable: "Cleo couldn't confirm your Discord permissions right now.",
       missingDiscord:
         "Connect your Discord identity in your Cleo account before opening this server.",
       ready:
@@ -255,57 +326,234 @@ export function DiscordGuildWorkspacePageShell({
         description={descriptions[state]}
         icon={IconAlertTriangle}
         title={titles[state]}
+        retry={
+          state === "expired" || state === "unavailable"
+            ? retryVerification
+            : undefined
+        }
       />
     )
   }
 
-  return (
-    <WorkspaceReadyView
-      isBotLeft={shownOverview.status === "botLeft"}
-      overview={shownOverview.overview}
-      section={section}
-    />
+  return null
+}
+
+function verificationError() {
+  return new ConvexError(
+    "Cleo couldn't check your Discord permissions. Try again."
   )
 }
 
-/** Retain the selected server context and warn when its bot installation has ended. */
+function useGuildAction({
+  section,
+  isBotLeft,
+  visible,
+  directoryStatus,
+  verifiedAt,
+  onManagementLoss,
+}: {
+  section: DiscordGuildSection
+  isBotLeft: boolean
+  visible: boolean
+  directoryStatus?: string
+  verifiedAt?: number
+  onManagementLoss: () => void
+}) {
+  const refresh = useAction(api.communityActions.refreshEligibility)
+  const progress = useQuery(api.communityRoles.refreshProgress)
+  const checking = useRef<Promise<void> | null>(null)
+  const scope = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    checking.current = null
+    scope.current = controller
+    return () => controller.abort()
+  }, [section, isBotLeft])
+
+  // Completing the action can mean a queued refresh. Release the original
+  // request only when the subscribed overview confirms this guild again.
+  const [delayed, setDelayed] = useState(false)
+  const [waiting, setWaiting] = useState<{
+    signal: AbortSignal
+    before: typeof progress
+    finish: (error?: Error) => void
+  }>()
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setDelayed(true), 20_000)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  useLayoutEffect(() => {
+    if (!waiting) return
+    if (
+      progress?.state === "complete" &&
+      directoryStatus === "ready" &&
+      verifiedAt &&
+      verifiedAt > Date.now() - 300000
+    )
+      waiting.finish()
+    else if (
+      (progress !== waiting.before &&
+        (progress?.state === "failed" || progress?.state === "expired")) ||
+      (delayed &&
+        progress?.state !== "pending" &&
+        directoryStatus !== "pending")
+    )
+      waiting.finish(verificationError())
+  }, [waiting, directoryStatus, verifiedAt, progress, delayed])
+
+  async function verify(signal: AbortSignal) {
+    try {
+      if (progress?.state !== "pending") await refresh({})
+      signal.throwIfAborted()
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => finish(signal.reason)
+        function finish(error?: Error) {
+          signal.removeEventListener("abort", abort)
+          if (error) reject(error)
+          else resolve()
+        }
+        signal.addEventListener("abort", abort)
+        setDelayed(false)
+        setWaiting({ signal, before: progress, finish })
+      })
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof ConvexError) throw error
+      throw verificationError()
+    } finally {
+      if (scope.current?.signal === signal) checking.current = null
+      setWaiting((current) =>
+        current?.signal === signal ? undefined : current
+      )
+    }
+  }
+
+  async function run<T>(request: () => Promise<T>) {
+    const signal = scope.current?.signal
+    if (!signal || signal.aborted || !visible || isBotLeft)
+      throw new DOMException("Unavailable", "AbortError")
+    if (
+      progress?.state === "pending" ||
+      directoryStatus !== "ready" ||
+      !verifiedAt ||
+      verifiedAt <= Date.now() - 300000
+    ) {
+      checking.current ??= verify(signal)
+      await checking.current
+    }
+    signal.throwIfAborted()
+    try {
+      return await request()
+    } catch (error) {
+      if (
+        error instanceof ConvexError &&
+        error.data?.code === "MANAGEMENT_LOST" &&
+        !signal.aborted
+      ) {
+        scope.current?.abort()
+        onManagementLoss()
+      }
+      throw error
+    }
+  }
+  return { run, delayed: !!waiting && delayed }
+}
+
 function WorkspaceReadyView({
   isBotLeft,
-  overview,
+  overview: live,
+  onManagementLoss,
   section,
+  retry,
+  directoryStatus,
+  pending,
 }: {
   isBotLeft: boolean
-  overview: GuildOverview
+  onManagementLoss: () => void
+  overview?: GuildOverview
   section: DiscordGuildSection
+  retry?: () => void
+  directoryStatus?: string
+  pending: boolean
 }) {
+  const [previous, setPrevious] = useState(live)
+  if (live && previous !== live) setPrevious(live)
+  const overview = live ?? previous
+  const visible =
+    !!live || (directoryStatus === "expired" && !!previous && !pending)
+  // Only retain sections with editable drafts. Hidden activities suspend subscriptions.
+  const [visited, setVisited] = useState<DiscordGuildSection[]>([])
+  const editor =
+    section === "logs" ||
+    section === "welcome" ||
+    section === "moderation" ||
+    section === "live-notifications"
+  if (editor && !visited.includes(section)) setVisited([...visited, section])
+  const sections = editor ? visited : [...visited, section]
+
+  const { run, delayed } = useGuildAction({
+    section,
+    isBotLeft,
+    visible,
+    directoryStatus,
+    verifiedAt: live?.membership.managementVerifiedAt,
+    onManagementLoss,
+  })
   const pageTitle = DISCORD_GUILD_SECTION_TITLES[section]
 
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8">
-      <WorkspaceHeader
-        isBotLeft={isBotLeft}
-        overview={overview}
-        title={pageTitle}
-        guildFirst={section !== "moderation" && section !== "logs"}
-      />
+    <>
+      {!visible &&
+        (pending && !delayed ? (
+          <WorkspaceSkeleton title={pageTitle} />
+        ) : (
+          <WorkspaceState
+            retry={retry}
+            title="Verification unavailable"
+            description="Cleo couldn’t load this server right now."
+            icon={IconAlertTriangle}
+          />
+        ))}
+      {overview && (
+        <Activity mode={visible ? "visible" : "hidden"}>
+          <GuildActionContext value={run}>
+            <main className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-8 py-4 wrap-anywhere md:px-4 md:py-8">
+              <WorkspaceHeader
+                isBotLeft={isBotLeft}
+                overview={overview}
+                title={pageTitle}
+                guildFirst={section !== "moderation" && section !== "logs"}
+              />
 
-      {isBotLeft ? (
-        <Alert variant="destructive">
-          <IconAlertTriangle aria-hidden />
-          <AlertTitle>Bot Not Present</AlertTitle>
-          <AlertDescription>
-            Cleo is no longer in this Discord server. Add Cleo again before
-            changing configuration.
-          </AlertDescription>
-        </Alert>
-      ) : null}
+              {isBotLeft ? (
+                <Alert variant="destructive">
+                  <IconAlertTriangle aria-hidden />
+                  <AlertTitle>Bot Not Present</AlertTitle>
+                  <AlertDescription>
+                    Cleo is no longer in this Discord server. Add Cleo again
+                    before changing configuration.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-      <WorkspaceSection
-        isBotLeft={isBotLeft}
-        overview={overview}
-        section={section}
-      />
-    </main>
+              {sections.map((value) => (
+                <Activity
+                  key={value}
+                  mode={section === value ? "visible" : "hidden"}
+                >
+                  <WorkspaceSection
+                    isBotLeft={isBotLeft}
+                    overview={overview}
+                    section={value}
+                  />
+                </Activity>
+              ))}
+            </main>
+          </GuildActionContext>
+        </Activity>
+      )}
+    </>
   )
 }
 
@@ -339,7 +587,6 @@ function WorkspaceHeader({
   )
 }
 
-/** Key section state by guild so drafts cannot carry into a different server. */
 function WorkspaceSection({
   isBotLeft,
   overview,
@@ -349,45 +596,19 @@ function WorkspaceSection({
   overview: GuildOverview
   section: DiscordGuildSection
 }) {
-  const sectionKey = `${overview.discordGuildId}:${section}:${
-    overview.guildConfig?.updatedAt ?? "no-config"
-  }`
-
   switch (section) {
     case "live-notifications":
       return (
-        <LiveNotificationsSection
-          key={sectionKey}
-          isBotLeft={isBotLeft}
-          overview={overview}
-        />
+        <LiveNotificationsSection isBotLeft={isBotLeft} overview={overview} />
       )
     case "overview":
       return <OverviewSection isBotLeft={isBotLeft} overview={overview} />
     case "welcome":
-      return (
-        <WelcomeSection
-          key={sectionKey}
-          isBotLeft={isBotLeft}
-          overview={overview}
-        />
-      )
+      return <WelcomeSection isBotLeft={isBotLeft} overview={overview} />
     case "moderation":
-      return (
-        <ModerationSection
-          key={sectionKey}
-          isBotLeft={isBotLeft}
-          overview={overview}
-        />
-      )
+      return <ModerationSection isBotLeft={isBotLeft} overview={overview} />
     case "support":
-      return (
-        <SupportSection
-          key={sectionKey}
-          isBotLeft={isBotLeft}
-          overview={overview}
-        />
-      )
+      return <SupportSection isBotLeft={isBotLeft} overview={overview} />
     case "logs":
       return (
         <LogsSection

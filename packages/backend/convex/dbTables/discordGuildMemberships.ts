@@ -60,4 +60,6 @@ export const discordGuildRefreshes = defineTable({
   offset: v.number(),
   guilds: v.array(discordGuildEvidence),
   reconciliation: v.boolean(),
+  // Gateway invalidation keeps the OAuth snapshot intact and forces a fresh read.
+  invalidatedAt: v.optional(v.number()),
 }).index("by_discord_user", ["discordUserId"])

@@ -27,19 +27,21 @@ mkdir -p "$artifacts"
 xcodebuild -version | tee "$artifacts/toolchain.log"
 sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
 if (( ${sdk_version%%.*} < 27 )); then
-  echo 'Expo SDK 58 requires an Xcode image with the iOS 27 SDK.' >&2
+  echo 'Expo SDK 59 requires an Xcode image with the iOS 27 SDK.' >&2
   exit 1
 fi
 printf 'iPhoneOS SDK: %s\n' "$sdk_version" >> "$artifacts/toolchain.log"
-bun run prebuild:ios
-(
-  cd ios
-  pod install --repo-update
-) 2>&1 | tee "$artifacts/cocoapods.log"
-grep -q 'expo-dev-launcher' ios/Podfile.lock
+bun run prebuild:ios 2>&1 | tee "$artifacts/prebuild.log"
+project=ios/Cleo.xcodeproj
+test -s "$project/project.pbxproj"
+test -s "$project/.spm-injected.json"
+test -s "$project/xcshareddata/xcschemes/Cleo.xcscheme"
+provider=build/generated/autolinking/expo/ExpoModulesProvider.swift
+test -s "$provider"
+grep -q DevLauncherModule "$provider"
 
 xcodebuild \
-  -workspace ios/Cleo.xcworkspace \
+  -project "$project" \
   -scheme Cleo \
   -configuration Debug \
   -sdk iphoneos \
@@ -52,6 +54,7 @@ xcodebuild \
 
 app="$build_dir/DerivedData/Build/Products/Debug-iphoneos/Cleo.app"
 plist="$app/Info.plist"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = cloud.cleoai.app
 test "$(/usr/libexec/PlistBuddy -c 'Print :DTPlatformName' "$plist")" = iphoneos
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$plist")" = iPhoneOS
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"

@@ -170,16 +170,25 @@ export async function roleEligibility(
 export async function queueRoleSync(
   ctx: MutationCtx,
   discordUserId: string,
-  periodic = false
+  reason: "change" | "bootstrap" | "refresh" = "change"
 ) {
   const current = await ctx.db
     .query("communityRoleJobs")
     .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
     .unique()
-  if (current && periodic) return
+  if (current && reason === "bootstrap") return
+  if (
+    current &&
+    reason === "change" &&
+    current.leaseUntil === 0 &&
+    current.nextAt <= Date.now()
+  )
+    return
+  const publishing = reason === "refresh"
   if (current)
     await ctx.db.patch(current._id, {
       revision: current.revision + 1,
+      refreshQueuedRevision: publishing ? current.revision + 1 : undefined,
       nextAt: Date.now(),
       attempts: 0,
     })
@@ -187,6 +196,7 @@ export async function queueRoleSync(
     await ctx.db.insert("communityRoleJobs", {
       discordUserId,
       revision: 1,
+      refreshQueuedRevision: publishing ? 1 : undefined,
       leaseUntil: 0,
       attempts: 0,
       nextAt: Date.now(),

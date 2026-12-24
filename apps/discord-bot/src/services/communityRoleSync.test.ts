@@ -269,6 +269,28 @@ test("role fetch failures and late leases release jobs without modifying roles",
   assert.equal(f.guild.members.fetch.mock.callCount(), 0)
 })
 
+test("community enqueue skips an unconfigured official guild and ignores official-guild fan-out", async (t) => {
+  const { enqueueCommunityMember } = await import("./communityRoleSync")
+  const calls: unknown[] = []
+  t.mock.method(
+    ConvexHttpClient.prototype,
+    "action",
+    async (_reference: unknown, args: unknown) => {
+      calls.push(args)
+      return null
+    }
+  )
+  await enqueueCommunityMember(officialGuildId, "111111111111111111")
+  assert.equal(calls.length, 0)
+  await enqueueCommunityMember("444444444444444444", "111111111111111111")
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], {
+    secret: "fixture-bot-secret",
+    discordUserId: "111111111111111111",
+    guildId: "444444444444444444",
+  })
+})
+
 test("a failed release does not prevent attempts to settle the rest of the batch", async (t) => {
   const f = await fixture(t)
   f.installGuild()

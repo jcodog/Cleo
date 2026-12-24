@@ -15,6 +15,7 @@ import { setEventConsumer } from "./lib/twitchConsumers"
 import { userDoc, linkedAccountDoc } from "./lib/validators"
 import { chatRevoked } from "./lib/twitchRevocation"
 import { subscriptionStatus } from "./dbTables/twitchEventSub"
+import { queueRoleSync } from "./lib/cleoRoleEligibility"
 const accountFields = {
   user: v.union(userDoc, v.null()),
   discord: v.array(linkedAccountDoc),
@@ -128,6 +129,40 @@ export const contextForConsumer = internalQuery({
     }
   },
 })
+// A scoped proof keeps the worker secret out of subscription arguments.
+// The signal conveys no message, channel, receipt or account data.
+export const workerChanges = query({
+  args: { proof: v.bytes() },
+  returns: v.object({ revision: v.number(), pending: v.boolean() }),
+  handler: async (ctx, { proof }) => {
+    const secret = backendEnv.TWITCH_WORKER_SECRET
+    if (!secret) throw new ConvexError("Unauthorized Twitch worker.")
+    const encoder = new TextEncoder()
+    const key = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    )
+    if (
+      !(await crypto.subtle.verify(
+        "HMAC",
+        key,
+        proof,
+        encoder.encode("cleo:twitch:workerChanges:v1")
+      ))
+    )
+      throw new ConvexError("Unauthorized Twitch worker.")
+    const change = await ctx.db.query("twitchTimerChanges").unique()
+    const receipt = await ctx.db
+      .query("twitchWebhookReceipts")
+      .withIndex("by_state", (q) => q.eq("state", "pending"))
+      .first()
+    return { revision: change?.revision ?? 0, pending: !!receipt }
+  },
+})
+
 export const reportReadiness = internalMutation({
   args: { clientId: v.string(), botId: v.string() },
   returns: v.null(),
@@ -141,9 +176,98 @@ export const reportReadiness = internalMutation({
       .query("twitchBotRuntime")
       .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
       .unique()
-    const value = { key: "chat-v1" as const, ...args, updatedAt: Date.now() }
+    const now = Date.now()
+    const restored = !row || row.updatedAt <= now - 90000
+    const value = { key: "chat-v1" as const, ...args, updatedAt: now }
     if (row) await ctx.db.patch(row._id, value)
     else await ctx.db.insert("twitchBotRuntime", value)
+    await ctx.scheduler.runAfter(90000, internal.twitchChat.expireRuntime, {
+      updatedAt: now,
+    })
+    if (restored)
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {})
+    return null
+  },
+})
+export const expireRuntime = internalMutation({
+  args: { updatedAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await getRuntime(ctx)
+    if (!row || row.updatedAt !== args.updatedAt) return null
+    if (isRuntimeReady(row)) {
+      await ctx.scheduler.runAfter(
+        Math.max(1, row.updatedAt + 90000 - Date.now()),
+        internal.twitchChat.expireRuntime,
+        { updatedAt: row.updatedAt }
+      )
+      return null
+    }
+    await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {})
+    return null
+  },
+})
+export const wakeTwitchRoles = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("twitchEventConsumers")
+      .withIndex("by_consumer", (q) =>
+        q.gte("consumer", "chat:").lt("consumer", "chat;")
+      )
+      .paginate({ cursor: args.cursor ?? null, numItems: 50 })
+    for (const membership of page.page) {
+      if (!membership.consumer.startsWith("chat:")) continue
+      const userId = ctx.db.normalizeId("users", membership.consumer.slice(5))
+      if (!userId) continue
+      const discord = await ctx.db
+        .query("linkedAccounts")
+        .withIndex("by_user_provider", (q) =>
+          q.eq("userId", userId).eq("provider", "discord")
+        )
+        .take(2)
+      if (discord.length === 1 && discord[0])
+        await queueRoleSync(ctx, discord[0].providerAccountId)
+    }
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeTwitchRoles, {
+        cursor: page.continueCursor,
+      })
+    return null
+  },
+})
+export const wakeChatRoles = internalMutation({
+  args: {
+    subscription: v.id("twitchEventSubscriptions"),
+    cursor: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("twitchEventConsumers")
+      .withIndex("by_subscription", (q) =>
+        q.eq("subscription", args.subscription)
+      )
+      .paginate({ cursor: args.cursor ?? null, numItems: 25 })
+    for (const membership of page.page) {
+      if (!membership.consumer.startsWith("chat:")) continue
+      const userId = ctx.db.normalizeId("users", membership.consumer.slice(5))
+      if (!userId) continue
+      const discord = await ctx.db
+        .query("linkedAccounts")
+        .withIndex("by_user_provider", (q) =>
+          q.eq("userId", userId).eq("provider", "discord")
+        )
+        .take(2)
+      if (discord.length === 1 && discord[0])
+        await queueRoleSync(ctx, discord[0].providerAccountId)
+    }
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(0, internal.twitchChat.wakeChatRoles, {
+        subscription: args.subscription,
+        cursor: page.continueCursor,
+      })
     return null
   },
 })
@@ -209,6 +333,8 @@ export const save = internalMutation({
       if (!row || chatRevoked(row)) continue
       touched.push(row._id)
     }
+    for (const discord of account.discord)
+      await queueRoleSync(ctx, discord.providerAccountId)
     return [...new Set(touched)]
   },
 })

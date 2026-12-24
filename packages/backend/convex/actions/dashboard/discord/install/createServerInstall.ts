@@ -42,6 +42,7 @@ export const create = action({
       return { status: "missingDiscordIdentity" as const }
     }
 
+    const observedAt = Date.now()
     const installContextResult = await getRestVerifiedInstallContext(
       ctx,
       args.discordGuildId
@@ -80,7 +81,7 @@ export const create = action({
           discordAccount: installContextResult.discordAccount,
           user: installContextResult.user,
           userGuild: installContextResult.userGuild,
-          verifiedAt: Date.now(),
+          verifiedAt: observedAt,
         })
       )
 
@@ -176,6 +177,7 @@ async function getRestVerifiedInstallContext(
   }
 
   const userGuildResult = await verifyUserCanInstallDiscordGuild({
+    discordUserId: context.discordAccount.providerAccountId,
     clerkUserId: context.user.clerkUserId,
     discordGuildId,
   })

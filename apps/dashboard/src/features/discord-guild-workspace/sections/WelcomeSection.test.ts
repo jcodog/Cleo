@@ -54,9 +54,18 @@ test("welcome studio validates and saves Premium styles only with server-provide
   const saves: unknown[] = []
   let fail = false
   let finishSave: (() => void) | undefined
+  const errors: string[] = []
+  t.mock.module("@workspace/ui/components/sonner", {
+    exports: { toast: { error: (message: string) => errors.push(message) } },
+  })
+  let attempts = 0
   t.mock.module("react", {
     exports: {
       ...React,
+      useContext: () => (request: () => Promise<unknown>) => {
+        attempts++
+        return request()
+      },
       useState: (initial: unknown) => {
         const index = cursor++
         if (!(index in slots)) slots[index] = initial
@@ -211,11 +220,9 @@ test("welcome studio validates and saves Premium styles only with server-provide
   await freeSubmission
   fail = true
   await render().props.onSubmit({ preventDefault() {} })
-  assert.equal(
-    nodes(render()).find((node) => node.type === "SaveStatus")?.props.children,
-    undefined
-  )
-  assert.equal(slots[5], "Cannot save")
+  assert.equal(attempts, 3)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0]!, /couldn't confirm/)
   const before = saves.length
   await render(true).props.onSubmit({ preventDefault() {} })
   assert.equal(saves.length, before)
@@ -262,9 +269,51 @@ test("welcome studio validates and saves Premium styles only with server-provide
     false
   )
 
+  slots = []
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeEnabled: true,
+    welcomeChannelId: "234567890123456789",
+    welcomeSubtext: "Hello",
+    updatedAt: 10,
+  }
+  assert.equal(find("welcome-subtext").value, "Hello")
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeSubtext: "Remote",
+    updatedAt: 11,
+  }
+  render()
+  assert.equal(find("welcome-subtext").value, "Remote")
+  find("welcome-subtext").onChange?.({ target: { value: "Draft" } })
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeSubtext: "Newer remote",
+    updatedAt: 12,
+  }
+  assert.equal(find("welcome-subtext").value, "Draft")
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeChannelId: "345678901234567890",
+    welcomeSubtext: "Newer remote",
+    updatedAt: 12,
+  }
+  render()
+  const channelAfterRemote = nodes(render()).find(
+    (node) => node.type === "DiscordChannelSelect"
+  )
+  assert.equal(channelAfterRemote?.props.value, "345678901234567890")
+  assert.equal(find("welcome-subtext").value, "Draft")
+
   // Convex may return the same style with a different property order.
   slots = []
   fail = false
+  overview.guildConfig = {
+    ...overview.guildConfig!,
+    welcomeEnabled: true,
+    welcomeChannelId: "234567890123456789",
+    welcomeSubtext: "Hello",
+  }
   assert.ok(overview.guildConfig)
   overview.guildConfig.welcomeStyle = {
     align: FREE_WELCOME_STYLE.align,

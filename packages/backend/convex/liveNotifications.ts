@@ -2,6 +2,8 @@ import { ConvexError, v, type Infer } from "convex/values"
 import { internal } from "./_generated/api"
 import { query, internalMutation, internalQuery } from "./_generated/server"
 import { requireCurrentUser, requireDiscordGuildManager } from "./lib/auth"
+import { currentDiscordAccount } from "./lib/discordGuildMemberships"
+import { guildRefreshLifecycle } from "./lib/discordRefreshLifecycle"
 import {
   getOwnerTwitch,
   liveOwnerKey,
@@ -121,6 +123,46 @@ export const projection = query({
   },
 })
 
+export const verificationOutcome = internalQuery({
+  args: { discordGuildId: v.string() },
+  returns: v.union(v.literal("retry"), v.literal("lost")),
+  handler: async (ctx, args) => {
+    const user = await requireCurrentUser(ctx)
+    const guild = await ctx.db
+      .query("guilds")
+      .withIndex("by_discord_guild_id", (q) =>
+        q.eq("discordGuildId", args.discordGuildId)
+      )
+      .unique()
+    if (!guild) throw new ConvexError("Discord server not found.")
+    const account = await currentDiscordAccount(ctx, user._id)
+    const lifecycle = account
+      ? await guildRefreshLifecycle(ctx, {
+          userId: user._id,
+          discordUserId: account.providerAccountId,
+        })
+      : null
+    if (lifecycle?.state !== "complete") return "retry"
+    const membership = account
+      ? await ctx.db
+          .query("discordGuildMemberships")
+          .withIndex("by_guild_id_and_discord_user_id", (q) =>
+            q
+              .eq("guildId", guild._id)
+              .eq("discordUserId", account.providerAccountId)
+          )
+          .unique()
+      : null
+    if (
+      !account ||
+      !membership ||
+      membership.revokedAt !== undefined ||
+      !membership.canManage
+    )
+      return "lost"
+    return "retry"
+  },
+})
 export const managed = internalQuery({
   returns: managedLiveConfig,
   args: { discordGuildId: v.string() },

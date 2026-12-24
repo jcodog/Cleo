@@ -1,3 +1,6 @@
+import guildMemberUpdate from "@/handlers/events/guildMemberUpdate"
+import roleUpdate from "@/handlers/events/roleUpdate"
+import guildUpdate from "@/handlers/events/guildUpdate"
 import clientReady from "@/handlers/events/clientReady"
 import channelCreate from "@/handlers/events/channelCreate"
 import channelDelete from "@/handlers/events/channelDelete"
@@ -18,6 +21,9 @@ const loadedEvents = [
   interactionCreate,
   guildCreate,
   guildDelete,
+  guildMemberUpdate,
+  roleUpdate,
+  guildUpdate,
   guildMemberAdd,
   guildMemberRemove,
   guildBanAdd,

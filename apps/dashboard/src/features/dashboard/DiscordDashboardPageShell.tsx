@@ -22,7 +22,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { useConvexAuth, useQuery } from "convex/react"
 import Image from "next/image"
 import Link from "next/link"
-import { toast } from "@workspace/ui/components/sonner"
+import { reportManagementLoss } from "../discord-guild-workspace/guildAction"
 
 type ManageableGuild = {
   guildId?: Id<"guilds">
@@ -47,10 +47,7 @@ export function DiscordDashboardPageShell() {
   useEffect(() => {
     const url = new URL(window.location.href)
     if (url.searchParams.get("notice") !== "access-changed") return
-    toast.error("You no longer have access to this server.", {
-      description: "Choose another server to continue.",
-      id: "server-access-changed",
-    })
+    reportManagementLoss()
     url.searchParams.delete("notice")
     window.history.replaceState(
       null,

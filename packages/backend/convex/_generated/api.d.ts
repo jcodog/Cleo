@@ -108,7 +108,7 @@ export declare const api: {
                 secret: string;
                 syncedAt: number;
               },
-              null
+              boolean
             >;
           };
           guildLeft: {
@@ -123,7 +123,7 @@ export declare const api: {
                 };
                 secret: string;
               },
-              null
+              boolean
             >;
           };
           syncReady: {
@@ -1990,7 +1990,7 @@ export declare const api: {
     enqueue: FunctionReference<
       "action",
       "public",
-      { discordUserId: string; secret: string },
+      { discordUserId?: string; guildId?: string; secret: string },
       null
     >;
     installationInteraction: FunctionReference<
@@ -3524,6 +3524,12 @@ export declare const api: {
         lastVerifiedAt?: number;
       }
     >;
+    workerChanges: FunctionReference<
+      "query",
+      "public",
+      { proof: ArrayBuffer },
+      { pending: boolean; revision: number }
+    >;
   };
   twitchChatActions: {
     reportReadiness: FunctionReference<
@@ -3927,6 +3933,7 @@ export declare const internal: {
       { id: Id<"communityAnnouncementOutbox">; messageId?: string },
       null
     >;
+    recover: FunctionReference<"mutation", "internal", {}, null>;
     settle: FunctionReference<
       "mutation",
       "internal",
@@ -3950,6 +3957,7 @@ export declare const internal: {
         messageId?: string;
         state:
           | "pending"
+          | "waiting"
           | "sending"
           | "sent"
           | "uncertain"
@@ -3957,6 +3965,12 @@ export declare const internal: {
           | "suppressed";
         updatedAt: number;
       }>
+    >;
+    wakeWaiting: FunctionReference<
+      "mutation",
+      "internal",
+      { cursor?: string; guildId: Id<"guilds"> },
+      null
     >;
   };
   communityRoles: {
@@ -4088,7 +4102,13 @@ export declare const internal: {
     enqueue: FunctionReference<
       "mutation",
       "internal",
-      { discordUserId: string },
+      {
+        cursor?: string;
+        discordUserId?: string;
+        guildId?: string;
+        transition?: "join" | "leave";
+        transitionAt?: number;
+      },
       null
     >;
     forDiscord: FunctionReference<
@@ -4254,6 +4274,7 @@ export declare const internal: {
       {
         _creationTime: number;
         _id: Id<"discordRoleConnections">;
+        authorizedAt?: number;
         discordUserId: string;
         encryptedTokens: string;
         expiresAt: number;
@@ -4271,6 +4292,12 @@ export declare const internal: {
       "internal",
       { stateHash: string; userId: Id<"users"> },
       string
+    >;
+    grantForDiscord: FunctionReference<
+      "mutation",
+      "internal",
+      { authorized: boolean; discordUserId: string; evidenceAt?: number },
+      null
     >;
     installation: FunctionReference<
       "mutation",
@@ -4290,6 +4317,7 @@ export declare const internal: {
       {
         _creationTime: number;
         _id: Id<"discordRoleConnections">;
+        authorizedAt?: number;
         discordUserId: string;
         encryptedTokens: string;
         expiresAt: number;
@@ -4301,6 +4329,12 @@ export declare const internal: {
         updatedAt: number;
         userId: Id<"users">;
       } | null
+    >;
+    markPending: FunctionReference<
+      "mutation",
+      "internal",
+      { userId: Id<"users"> },
+      null
     >;
     published: FunctionReference<
       "mutation",
@@ -4316,7 +4350,7 @@ export declare const internal: {
     reconcile: FunctionReference<
       "mutation",
       "internal",
-      { cursor?: string },
+      { cursor?: string; rollout?: boolean },
       null
     >;
     release: FunctionReference<
@@ -4978,6 +5012,12 @@ export declare const internal: {
       },
       { revision: number; subscriptions: Array<Id<"twitchEventSubscriptions">> }
     >;
+    verificationOutcome: FunctionReference<
+      "query",
+      "internal",
+      { discordGuildId: string },
+      "retry" | "lost"
+    >;
   };
   moderationPolicies: {
     claimEnforcement: FunctionReference<
@@ -5446,7 +5486,7 @@ export declare const internal: {
               "mutation",
               "internal",
               { discordGuildId: string; leftAt: number; name?: string },
-              null
+              boolean
             >;
             sweep: FunctionReference<
               "action",
@@ -8440,6 +8480,12 @@ export declare const internal: {
       { cursor?: string },
       { cursor: string | null; userIds: Array<Id<"users">> }
     >;
+    expireRuntime: FunctionReference<
+      "mutation",
+      "internal",
+      { updatedAt: number },
+      null
+    >;
     reportReadiness: FunctionReference<
       "mutation",
       "internal",
@@ -8456,6 +8502,18 @@ export declare const internal: {
         userId: Id<"users">;
       },
       Array<Id<"twitchEventSubscriptions">>
+    >;
+    wakeChatRoles: FunctionReference<
+      "mutation",
+      "internal",
+      { cursor?: string; subscription: Id<"twitchEventSubscriptions"> },
+      null
+    >;
+    wakeTwitchRoles: FunctionReference<
+      "mutation",
+      "internal",
+      { cursor?: string },
+      null
     >;
   };
   twitchChatActions: {

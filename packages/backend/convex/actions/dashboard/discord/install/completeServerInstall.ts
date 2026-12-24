@@ -42,7 +42,9 @@ export const complete = action({
       return { status: "forbidden" as const }
     }
 
+    const observedAt = Date.now()
     const userGuildResult = await verifyUserCanManageDiscordGuild({
+      discordUserId: context.discordAccount.providerAccountId,
       clerkUserId: context.user.clerkUserId,
       discordGuildId: context.session.discordGuildId,
     })
@@ -78,7 +80,6 @@ export const complete = action({
       }
     }
 
-    const verifiedAt = Date.now()
     const guild = await ctx.runMutation(
       internal.mutations.dashboard.discord.guilds.upsertRestVerified.upsert,
       buildRestVerifiedGuildInput({
@@ -86,7 +87,7 @@ export const complete = action({
         discordAccount: context.discordAccount,
         user: context.user,
         userGuild: userGuildResult.guild,
-        verifiedAt,
+        verifiedAt: observedAt,
       })
     )
 

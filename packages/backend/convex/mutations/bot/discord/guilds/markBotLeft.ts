@@ -20,7 +20,7 @@ export const mark = internalMutation({
     name: v.optional(v.string()),
     leftAt: v.number(),
   },
-  returns: v.null(),
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     const guild = await ctx.db
       .query("guilds")
@@ -31,6 +31,8 @@ export const mark = internalMutation({
 
     const now = Date.now()
     const leftAt = normalizeLeftAt(args.leftAt, now)
+    const name = args.name?.trim()
+    const knownName = name && name !== args.discordGuildId ? name : undefined
     const departure = {
       botLeftAt: leftAt,
       pendingCleanupAt: Math.max(now, leftAt) + RETENTION_MS,
@@ -43,11 +45,17 @@ export const mark = internalMutation({
     if (!guild) {
       await ctx.db.insert("guilds", {
         discordGuildId: args.discordGuildId,
-        name: args.name ?? args.discordGuildId,
+        name: knownName ?? "Unknown server",
         createdAt: now,
         ...departure,
       })
-      return null
+      if (args.discordGuildId !== backendEnv.CLEO_OFFICIAL_GUILD_ID)
+        await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+          guildId: args.discordGuildId,
+          transition: "leave",
+          transitionAt: leftAt,
+        })
+      return true
     }
 
     // Redelivery keeps its timestamp. A newer leave may have overtaken a rejoin.
@@ -59,7 +67,7 @@ export const mark = internalMutation({
         guild.botInstallationVerifiedAt ?? 0
       )
     )
-      return null
+      return false
 
     await applyGuildMetricsTransition(
       ctx,
@@ -69,11 +77,18 @@ export const mark = internalMutation({
     )
 
     await ctx.db.patch(guild._id, {
-      ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(knownName ? { name: knownName } : {}),
       ...departure,
     })
 
-    return null
+    if (args.discordGuildId !== backendEnv.CLEO_OFFICIAL_GUILD_ID)
+      await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+        guildId: args.discordGuildId,
+        transition: "leave",
+        transitionAt: leftAt,
+      })
+
+    return true
   },
 })
 

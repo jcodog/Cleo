@@ -449,6 +449,20 @@ export const preferences = mutation({
       updatedAt: Date.now(),
     })
     await queueRoleSync(ctx, activation.discordUserId)
+    if (args.announce) {
+      const consent = await ctx.db
+        .query("communityPreferences")
+        .withIndex("by_guild", (q) => q.eq("guildId", activation.guildId))
+        .unique()
+      if (consent?.publishIdentity) {
+        await ctx.scheduler.runAfter(
+          0,
+          internal.communityRecognition.wakeWaiting,
+          { guildId: activation.guildId }
+        )
+        await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
+      }
+    }
     return null
   },
 })
@@ -476,6 +490,14 @@ export const communityConsent = internalMutation({
     }
     if (current) await ctx.db.patch(current._id, value)
     else await ctx.db.insert("communityPreferences", value)
+    if (args.publishIdentity) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.communityRecognition.wakeWaiting,
+        { guildId: guild._id }
+      )
+      await ctx.scheduler.runAfter(0, internal.recognitionActions.deliver, {})
+    }
     return null
   },
 })
@@ -744,13 +766,26 @@ export const apply = internalMutation({
           "paidCommunityActivations",
           paidValue
         )
-        if (!priorCoverage)
+        if (!priorCoverage) {
           await ctx.db.insert("communityAnnouncementOutbox", {
             activationId: paidId,
             key: `premium:${args.subscriptionId}:${args.paidInvoice.id}`,
             state: "pending",
             updatedAt: now,
           })
+          if (paidValue.announce) {
+            const consent = await ctx.db
+              .query("communityPreferences")
+              .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
+              .unique()
+            if (consent?.publishIdentity)
+              await ctx.scheduler.runAfter(
+                0,
+                internal.recognitionActions.deliver,
+                {}
+              )
+          }
+        }
       }
     } else if (paid && (revoked || status !== "active"))
       await ctx.db.patch(paid._id, {

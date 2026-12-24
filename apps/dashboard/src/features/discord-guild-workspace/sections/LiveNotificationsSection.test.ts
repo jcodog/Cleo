@@ -75,9 +75,18 @@ test("live notification form fixes owner source, handles linking, destinations, 
       { id: "role", name: "Viewers" },
     ],
   }
+  const errors: string[] = []
+  t.mock.module("@workspace/ui/components/sonner", {
+    exports: { toast: { error: (message: string) => errors.push(message) } },
+  })
+  let attempts = 0
   t.mock.module("react", {
     exports: {
       ...React,
+      useContext: () => (request: () => Promise<unknown>) => {
+        attempts++
+        return request()
+      },
       useId: () => "channel-select",
       useState: (initial: unknown) => {
         if (
@@ -129,6 +138,7 @@ test("live notification form fixes owner source, handles linking, destinations, 
     exports: {
       useLiveNotifications: () => ({
         view,
+        displayKey: hookError ? undefined : view?.ownerKey,
         error: hookError,
         reload: () => {
           reloads++
@@ -199,6 +209,25 @@ test("live notification form fixes owner source, handles linking, destinations, 
     return section
   }
   assert.equal(render().type, "Skeleton")
+  view = ready
+  const form = () => {
+    index = 0
+    return LiveNotificationsSection({ overview, isBotLeft: false }).props as {
+      onDraft: (
+        value?: { channelId: string },
+        submitted?: { channelId: string }
+      ) => void
+      draft?: { channelId: string }
+    }
+  }
+  const old = form()
+  old.onDraft({ channelId: "original" })
+  view = { ...ready, ownerKey: "replacement" }
+  form()
+  form().onDraft({ channelId: "replacement" })
+  old.onDraft(undefined, { channelId: "original" })
+  assert.equal(form().draft?.channelId, "replacement")
+  view = undefined
   view = { ...ready, source: { status: "needsLink" } }
   let tree = render(true)
   assert.match(text(tree), /server owner must connect Twitch/)
@@ -311,6 +340,11 @@ test("live notification form fixes owner source, handles linking, destinations, 
   assert.equal(button().props.disabled, true)
   assert.doesNotMatch(text(tree), /Refresh connection/)
   channel("announcement")
+  hookError = true
+  assert.match(text(render()), /Retry verification/)
+  // The form unmounts on projection failure. Only the parent draft survives.
+  slots = slots.slice(0, 1)
+  hookError = false
   assert.equal(button().props.disabled, false)
   await save()
   assert.deepEqual(saves.at(-1), {
@@ -367,13 +401,13 @@ test("live notification form fixes owner source, handles linking, destinations, 
   mention("none")
   saveFailure = true
   await save()
-  assert.ok(slots.includes("Save failed"))
+  assert.match(errors.at(-1)!, /couldn't confirm/)
   saveFailure = false
   await save()
   assert.equal(button().props.disabled, true)
   saveFailure = true
   await toggle(true)
-  assert.ok(slots.includes("Save failed"))
+  assert.match(errors.at(-1)!, /couldn't confirm/)
   assert.equal(
     elements(render()).find((node) => node.type === "Switch")?.props.checked,
     false
@@ -394,11 +428,14 @@ test("live notification form fixes owner source, handles linking, destinations, 
   assert.match(text(render()), /Discord channels and roles are unavailable/)
   elements(render()).find((node) => text(node) === "Retry Discord selectors")!
     .props.onClick!()
-  assert.equal(slots[0], 1)
+  assert.equal(slots[1], 1, "Retry increments the selector revision")
   optionsStatus = "ready"
+  const beforeRetry = attempts
   elements(render()).find((node) => text(node) === "Retry subscription")!.props
     .onClick!()
   await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(attempts, beforeRetry + 1)
+  assert.equal(errors.length, 2)
   assert.equal((saves.at(-1) as { retry?: boolean }).retry, true)
   hookError = true
   view = { ...ready, isOwner: true }
@@ -413,6 +450,14 @@ test("live notification form fixes owner source, handles linking, destinations, 
     .onClick!()
   assert.equal(reloads, beforeReload + 1)
   hookError = false
+  render(true)
+  channel("announcement")
+  view = { ...ready, ownerKey: "another-owner" }
+  assert.equal(
+    button().props.disabled,
+    true,
+    "Another owner cannot inherit a draft"
+  )
   const state = {
     status: "ready" as const,
     options: {

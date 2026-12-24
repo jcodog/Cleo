@@ -153,6 +153,10 @@ export class TwitchClient {
     }
     signal.addEventListener("abort", abort, { once: true })
     if (signal.aborted) abort()
+    let closeWatch: (() => Promise<void>) | undefined
+    let pending = false
+    let watchConnected = false
+    let watchFailed = false
     const identity = {
       version: 1 as const,
       pid: process.pid,
@@ -170,7 +174,23 @@ export class TwitchClient {
       await this.webhook.start(this.config.TWITCH_WEBHOOK_PORT)
       await this.webhook.recoverPending()
       await state("ready")
-      await this.reportReadiness()
+      let readinessFailed = !(await this.reportReadiness())
+      this.timers.configurationChanged(false)
+      const startWatch = () =>
+        this.convex.watch(
+          (connected) => {
+            watchConnected = connected
+            this.timers.configurationChanged(connected)
+          },
+          (value) => {
+            pending = value
+          },
+          () => {
+            watchConnected = false
+            watchFailed = true
+          }
+        )
+      closeWatch = startWatch()
       this.timers.start()
       this.logger.info("Twitch runtime ready")
       while (!signal.aborted) {
@@ -184,12 +204,19 @@ export class TwitchClient {
         if (!this.webhook.isListening)
           throw new Error("Twitch webhook listener unavailable.")
         await state("ready")
-        await this.reportReadiness()
-        // Only pre-send durable receipts are recoverable. Retry them after
-        // congestion without requiring another restart or EventSub redelivery.
-        void this.webhook
-          .recoverPending()
-          .catch(() => this.logger.warn("Event recovery unavailable"))
+        if (watchFailed) {
+          await closeWatch?.()
+          watchFailed = false
+          closeWatch = startWatch()
+        }
+        readinessFailed = !(await this.reportReadiness())
+        if (readinessFailed) readinessFailed = !(await this.reportReadiness())
+        // Recover durable pre-send work while the watch is down, or when the
+        // connected watch still reports pending receipts.
+        if (pending || !watchConnected)
+          void this.webhook
+            .recoverPending()
+            .catch(() => this.logger.warn("Event recovery unavailable"))
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -204,6 +231,7 @@ export class TwitchClient {
       this.timers.stopAccepting()
       let grace: ReturnType<typeof setTimeout> | undefined
       const drain = Promise.allSettled([
+        closeWatch?.(),
         this.timers.stop(),
         this.webhook.stop().catch((failure) =>
           this.logger.error("Webhook shutdown failed", {
@@ -231,15 +259,17 @@ export class TwitchClient {
       signal.removeEventListener("abort", abort)
     }
   }
-  private async reportReadiness(): Promise<void> {
+  private async reportReadiness(): Promise<boolean> {
     // Compatible with a runtime-first rollout and temporary control-plane outages.
-    await this.convex
-      .reportReadiness(
+    try {
+      await this.convex.reportReadiness(
         this.config.TWITCH_CLIENT_ID,
         this.config.TWITCH_BOT_USER_ID
       )
-      .catch(() =>
-        this.logger.warn("Twitch control-plane readiness unavailable")
-      )
+      return true
+    } catch {
+      this.logger.warn("Twitch control-plane readiness unavailable")
+      return false
+    }
   }
 }

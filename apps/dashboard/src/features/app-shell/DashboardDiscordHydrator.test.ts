@@ -3,7 +3,7 @@ import { test } from "node:test"
 import * as React from "react"
 import { getFunctionName } from "convex/server"
 
-test("reactive progress, route changes and slow Discord never restart hydration; expiry, retry and sessions are bounded", async (t) => {
+test("idle time does not start verification; entry, retries and session changes can", async (t) => {
   const slots: unknown[] = []
   const effects: { deps: unknown[]; cleanup?: () => void }[] = []
   let slot = 0,
@@ -27,6 +27,7 @@ test("reactive progress, route changes and slow Discord never restart hydration;
     value: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
     },
   })
   t.after(() => {
@@ -161,12 +162,19 @@ test("reactive progress, route changes and slow Discord never restart hydration;
   await flush()
   assert.equal(accounts, 1, "Server switching must not refetch the account")
   now += 300001
-  const expire = [...timers.values()][0]
-  assert.ok(expire)
-  expire()
   render()
   await flush()
-  assert.equal(accounts, 2)
+  assert.equal(timers.size, 0)
+  assert.equal(accounts, 1)
+  assert.equal(guilds, 1)
+  pathname = "/dashboard/222222222222222222/settings"
+  render()
+  await flush()
+  assert.equal(accounts, 1, "Moving between sections must not reverify")
+  pathname = "/dashboard/servers"
+  render()
+  await flush()
+  assert.equal(accounts, 2, "Entering the directory renews stale evidence")
   reject?.(new Error("Discord unavailable"))
   await flush()
   render()
@@ -178,6 +186,21 @@ test("reactive progress, route changes and slow Discord never restart hydration;
   render(1)
   await flush()
   assert.equal(accounts, 3)
+  progress = { state: "pending", observedAt: now }
+  complete?.({ status: "verificationPending" })
+  await flush()
+  render(1)
+  assert.equal(guilds, 3)
+  const timeout = [...timers.values()][0]
+  assert.ok(timeout)
+  timeout()
+  render(1)
+  assert.equal(statuses.at(-1), "error")
+  progress = { state: "complete", observedAt: now }
+  render(1)
+  await flush()
+  assert.equal(statuses.at(-1), "ready")
+  assert.equal(guilds, 3, "Reactive completion must not call Discord again")
   sessionId = "two"
   render(1)
   await flush()

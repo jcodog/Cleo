@@ -1,6 +1,8 @@
 "use client"
+import { GuildActionContext, reportGuildError } from "../guildAction"
 
-import { useState, type FormEvent } from "react"
+import { useContext, useState, type FormEvent } from "react"
+import { toast } from "@workspace/ui/components/sonner"
 import { IconRefresh } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import {
@@ -36,10 +38,9 @@ import {
   DiscordChannelSelect,
   useDiscordConfigOptions,
 } from "../components/ConfigSelectors"
-import { formatDateTime, getErrorMessage, toTitleCase } from "../lib/format"
+import { formatDateTime, toTitleCase } from "../lib/format"
 import { toOptionalChannelValue } from "../lib/config"
 import {
-  IconAlertTriangle,
   IconInfoCircle,
   SaveStatus,
   SystemLogRow,
@@ -47,7 +48,7 @@ import {
 } from "../components/workspace-ui"
 import type { GuildAuditEvent, GuildOverview, SaveState } from "../types"
 
-/** Wait for all guild-scoped reads and reject unavailable access before exposing logs or manual sync. */
+/** Keep the editor and manual sync available while protected log reads recover. */
 export function LogsSection({
   discordGuildId,
   isBotLeft,
@@ -61,6 +62,37 @@ export function LogsSection({
     api.queries.dashboard.discord.guilds.systemLogs.list,
     { discordGuildId }
   )
+  return (
+    <div className="flex max-w-3xl flex-col gap-9">
+      <LoggingConfig
+        key={overview.discordGuildId}
+        accessReady={logsResult?.status === "ready"}
+        isBotLeft={isBotLeft}
+        overview={overview}
+      />
+
+      <LogEntries
+        logsResult={logsResult}
+        discordGuildId={discordGuildId}
+        isBotLeft={isBotLeft}
+      />
+    </div>
+  )
+}
+
+function LogEntries({
+  logsResult,
+  discordGuildId,
+  isBotLeft,
+}: {
+  discordGuildId: string
+  logsResult:
+    | import("convex/server").FunctionReturnType<
+        typeof api.queries.dashboard.discord.guilds.systemLogs.list
+      >
+    | undefined
+  isBotLeft: boolean
+}) {
   const dashboardAuditResult = useQuery(
     api.queries.dashboard.discord.guilds.auditEvents.list,
     { discordGuildId, source: "dashboard" }
@@ -76,8 +108,47 @@ export function LogsSection({
   const syncAuditLogs = useAction(
     api.actions.dashboard.discord.guilds.syncAuditLogs.sync
   )
+  const run = useContext(GuildActionContext)
   const [syncState, setSyncState] = useState<SaveState>("idle")
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
+
+  async function handleSyncAuditLogs() {
+    setSyncState("saving")
+    setSyncMessage(null)
+
+    try {
+      const result = await run(() =>
+        syncAuditLogs({ discordGuildId, force: true })
+      )
+
+      if (result.status === "ready") {
+        setSyncState("success")
+        setSyncMessage(
+          `Imported ${result.inserted}; skipped ${result.skipped} already stored.`
+        )
+        return
+      }
+
+      setSyncState("idle")
+      toast.error(toSyncMessage(result.status))
+    } catch (error) {
+      setSyncState("idle")
+      reportGuildError(error)
+    }
+  }
+
+  const syncButton = (
+    <Button
+      disabled={isBotLeft || syncState === "saving"}
+      onClick={handleSyncAuditLogs}
+      type="button"
+      variant="outline"
+    >
+      <IconRefresh aria-hidden data-icon="inline-start" />
+      {syncState === "saving" ? "Syncing…" : "Sync audit log"}
+    </Button>
+  )
+  const syncStatus = <SyncStatus state={syncState} message={syncMessage} />
 
   if (
     logsResult === undefined ||
@@ -115,45 +186,16 @@ export function LogsSection({
     liveEventResult.status === "forbidden"
   ) {
     return (
-      <WorkspaceState
-        description="Your signed-in Discord identity does not have verified management access for these logs."
-        icon={IconAlertTriangle}
-        title="Access not available"
-      />
+      <section className="space-y-4">
+        <h2 className="font-heading text-xl font-medium">Discord audit log</h2>
+        {syncButton}
+        {syncStatus}
+      </section>
     )
   }
 
-  async function handleSyncAuditLogs() {
-    setSyncState("saving")
-    setSyncMessage(null)
-
-    try {
-      const result = await syncAuditLogs({ discordGuildId, force: true })
-
-      if (result.status === "ready") {
-        setSyncState("success")
-        setSyncMessage(
-          `Imported ${result.inserted}; skipped ${result.skipped} already stored.`
-        )
-        return
-      }
-
-      setSyncState("error")
-      setSyncMessage(toSyncMessage(result.status))
-    } catch (error) {
-      setSyncState("error")
-      setSyncMessage(getErrorMessage(error))
-    }
-  }
-
   return (
-    <div className="flex max-w-3xl flex-col gap-9">
-      <LoggingConfig
-        key={overview.discordGuildId}
-        isBotLeft={isBotLeft}
-        overview={overview}
-      />
-
+    <>
       <section
         className="min-w-0 space-y-5"
         aria-labelledby="live-cleo-events-heading"
@@ -195,19 +237,11 @@ export function LogsSection({
                 Sync to import recent changes recorded by Discord.
               </p>
             </div>
-            <Button
-              disabled={isBotLeft || syncState === "saving"}
-              onClick={handleSyncAuditLogs}
-              type="button"
-              variant="outline"
-            >
-              <IconRefresh aria-hidden data-icon="inline-start" />
-              {syncState === "saving" ? "Syncing…" : "Sync audit log"}
-            </Button>
+            {syncButton}
           </div>
         </header>
         <div className="flex flex-col gap-4">
-          <SyncStatus state={syncState} message={syncMessage} />
+          {syncStatus}
           <AuditSyncSummary syncState={serverAuditResult.syncState} />
 
           <AuditEventList
@@ -275,7 +309,7 @@ export function LogsSection({
           )}
         </div>
       </section>
-    </div>
+    </>
   )
 }
 
@@ -283,14 +317,20 @@ export function LogsSection({
 function LoggingConfig({
   isBotLeft,
   overview,
+  accessReady,
 }: {
+  accessReady: boolean
   isBotLeft: boolean
   overview: GuildOverview
 }) {
   const updateWorkspaceSection = useMutation(
     api.mutations.dashboard.discord.guildConfigs.updateWorkspaceSection.update
   )
-  const optionsState = useDiscordConfigOptions(overview.discordGuildId)
+  const optionsState = useDiscordConfigOptions(
+    overview.discordGuildId,
+    0,
+    accessReady
+  )
   const [enabled, setEnabled] = useState(
     overview.guildConfig?.loggingEnabled ?? false
   )
@@ -300,13 +340,53 @@ function LoggingConfig({
   const [level, setLevel] = useState<"none" | "minimal" | "medium" | "maximum">(
     overview.guildConfig?.logLevel ?? "medium"
   )
+  const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const remoteUpdatedAt = overview.guildConfig?.updatedAt ?? 0
+  const remoteEnabled = overview.guildConfig?.loggingEnabled ?? false
+  const remoteChannelId = overview.guildConfig?.logChannelId ?? ""
+  const remoteLevel = overview.guildConfig?.logLevel ?? "medium"
+  const [baseline, setBaseline] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    level: remoteLevel,
+    updatedAt: remoteUpdatedAt,
+  })
+  const [seenRemote, setSeenRemote] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    level: remoteLevel,
+    updatedAt: remoteUpdatedAt,
+  })
+  const remoteChanged =
+    remoteUpdatedAt > seenRemote.updatedAt ||
+    (remoteUpdatedAt === seenRemote.updatedAt &&
+      (remoteEnabled !== seenRemote.enabled ||
+        remoteChannelId !== seenRemote.channelId ||
+        remoteLevel !== seenRemote.level))
+  if (saveState !== "saving" && remoteChanged) {
+    if (enabled === baseline.enabled && enabled !== remoteEnabled)
+      setEnabled(remoteEnabled)
+    if (channelId === baseline.channelId && channelId !== remoteChannelId)
+      setChannelId(remoteChannelId)
+    if (level === baseline.level && level !== remoteLevel) setLevel(remoteLevel)
+    setBaseline({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      level: remoteLevel,
+      updatedAt: remoteUpdatedAt,
+    })
+    setSeenRemote({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      level: remoteLevel,
+      updatedAt: remoteUpdatedAt,
+    })
+  }
   const disabled = isBotLeft || saveState === "saving"
 
   function markDirty() {
     setSaveState("idle")
-    setErrorMessage(null)
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -317,21 +397,28 @@ function LoggingConfig({
     }
 
     setSaveState("saving")
-    setErrorMessage(null)
 
     try {
-      await updateWorkspaceSection({
-        discordGuildId: overview.discordGuildId,
-        modules: { loggingEnabled: enabled },
-        channels: {
-          logChannelId: toOptionalChannelValue(channelId),
-        },
-        logging: { level },
+      await run(() =>
+        updateWorkspaceSection({
+          discordGuildId: overview.discordGuildId,
+          modules: { loggingEnabled: enabled },
+          channels: {
+            logChannelId: toOptionalChannelValue(channelId),
+          },
+          logging: { level },
+        })
+      )
+      setBaseline({
+        enabled,
+        channelId,
+        level,
+        updatedAt: Math.max(baseline.updatedAt, remoteUpdatedAt),
       })
       setSaveState("success")
     } catch (error) {
-      setSaveState("error")
-      setErrorMessage(getErrorMessage(error))
+      setSaveState("idle")
+      reportGuildError(error)
     }
   }
 
@@ -404,7 +491,7 @@ function LoggingConfig({
               </NativeSelect>
             </Field>
 
-            <SaveStatus errorMessage={errorMessage} state={saveState} />
+            <SaveStatus state={saveState} />
 
             <Button className="self-start" disabled={disabled} type="submit">
               {saveState === "saving" ? "Saving…" : "Save logging"}
@@ -556,18 +643,6 @@ function SyncStatus({
         <IconInfoCircle aria-hidden />
         <AlertTitle>Audit log synced</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
-      </Alert>
-    )
-  }
-
-  if (state === "error") {
-    return (
-      <Alert variant="destructive">
-        <IconAlertTriangle aria-hidden />
-        <AlertTitle>Audit sync unavailable</AlertTitle>
-        <AlertDescription>
-          {message ?? "Try syncing again later."}
-        </AlertDescription>
       </Alert>
     )
   }

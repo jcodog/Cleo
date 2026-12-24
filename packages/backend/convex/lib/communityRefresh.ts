@@ -1,9 +1,41 @@
 "use node"
+import { ConvexError } from "convex/values"
 import type { ActionCtx } from "../_generated/server"
 import type { Id } from "../_generated/dataModel"
 import { internal } from "../_generated/api"
-import { verifiedDiscordGuilds } from "./communityDiscord"
+import {
+  DiscordCapabilityError,
+  DiscordTokenError,
+  verifiedDiscordGuilds,
+} from "./communityDiscord"
 import type { RefreshLifecycle } from "./discordRefreshLifecycle"
+
+// Only an explicit Discord 401 warrants another Clerk token lookup.
+// Restart the read from /users/@me so the replacement identity is checked too.
+export async function readDiscordMemberships(
+  clerkUserId: string,
+  discordUserId: string
+) {
+  try {
+    return await verifiedDiscordGuilds(clerkUserId, discordUserId)
+  } catch (error) {
+    if (!(error instanceof DiscordCapabilityError) || error.status !== 401)
+      throw error
+    return verifiedDiscordGuilds(clerkUserId, discordUserId)
+  }
+}
+
+export function throwDiscordCredentialError(error: unknown) {
+  if (
+    (error instanceof DiscordCapabilityError && error.status === 401) ||
+    (error instanceof DiscordTokenError &&
+      error.reason === "discordAccessTokenUnavailable")
+  ) {
+    throw new ConvexError(
+      "Reconnect Discord in Connected accounts, then try again."
+    )
+  }
+}
 
 export async function prepareCommunityRefresh(
   ctx: ActionCtx,
@@ -33,7 +65,7 @@ export async function prepareCommunityRefresh(
   }
   if (!force && current?.state === "complete") return current
   const observedAt = Date.now()
-  const guilds = await verifiedDiscordGuilds(
+  const guilds = await readDiscordMemberships(
     clerkUserId,
     identity.discordUserId
   )

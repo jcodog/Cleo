@@ -15,6 +15,6 @@ export default new Event({
       guild: member.guild,
     })
     await handleGuildMemberWelcome(member)
-    await enqueueCommunityMember(member.guild.id, member.id)
+    await enqueueCommunityMember(member.guild.id, member.id, true)
   },
 })

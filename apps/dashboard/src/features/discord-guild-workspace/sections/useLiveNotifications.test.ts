@@ -159,6 +159,15 @@ test("live authority is freshly verified while query updates remain reactive and
   await flush()
   assert.equal(Render().view?.source.status, "ready")
   assert.equal(Render().view?.discordStatus, "needsRole")
+  const now = Date.now()
+  const clock = t.mock.method(Date, "now", () => now + 301000)
+  assert.equal(Render().view?.source.status, "ready")
+  assert.equal(
+    verifies,
+    1,
+    "Idle display age must not request fresh verification"
+  )
+  clock.mock.restore()
   value = { ...(value as object), subscriptionStatus: "ready" }
   update()
   assert.equal(Render().view?.subscriptionStatus, "ready")
@@ -174,7 +183,18 @@ test("live authority is freshly verified while query updates remain reactive and
     "An expired permission projection retries guild verification"
   )
   queryFailure = false
+  actionFailure = true
   update()
+  assert.equal(
+    Render().view,
+    undefined,
+    "Restored access needs new owner verification"
+  )
+  await flush()
+  assert.equal(Render().error, true)
+  assert.equal(Render().view, undefined)
+  actionFailure = false
+  Render().reload()
   Render()
   await flush()
   const before = verifies

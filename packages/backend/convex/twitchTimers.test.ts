@@ -17,6 +17,7 @@ process.env.CLERK_SECRET_KEY = "timer-test-clerk-secret"
 
 const modules = {
   "./_generated/server.js": () => import("./_generated/server.js"),
+  "./twitchChat.ts": () => import("./twitchChat"),
   "./twitchTimers.ts": () => import("./twitchTimers"),
   "./twitchTimerActions.ts": () => import("./twitchTimerActions"),
 }
@@ -2022,4 +2023,40 @@ test("claims fail closed, fence conflicts, keep cooldowns and advance only confi
   })
   assert.equal((await t.run((ctx) => ctx.db.get(id)))?.cursor, 0)
   assert.equal(await claim(), null)
+})
+
+test("only the worker sees configuration revisions including same-time edits and deletion", async () => {
+  const { t, owner } = await setup()
+  const { createHmac } = await import("node:crypto")
+  const watch = (secret = "timer-test-worker") =>
+    t.query(api.twitchChat.workerChanges, {
+      proof: Uint8Array.from(
+        createHmac("sha256", secret)
+          .update("cleo:twitch:workerChanges:v1")
+          .digest()
+      ).buffer,
+    })
+  await assert.rejects(watch("wrong"), /Unauthorized Twitch worker/)
+  assert.deepEqual(await watch(), { revision: 0, pending: false })
+  const id = await owner.mutation(api.twitchTimers.save, config)
+  assert.equal((await watch()).revision, 1)
+  await owner.mutation(api.twitchTimers.save, {
+    ...config,
+    id,
+    revision: 1,
+    name: "Changed",
+  })
+  assert.equal((await watch()).revision, 2)
+  await owner.mutation(api.twitchTimers.remove, { id })
+  assert.equal((await watch()).revision, 3)
+  const receipt = await t.run((ctx) =>
+    ctx.db.insert("twitchWebhookReceipts", {
+      messageId: "private",
+      createdAt: Date.now(),
+      state: "pending",
+    })
+  )
+  assert.deepEqual(await watch(), { revision: 3, pending: true })
+  await t.run((ctx) => ctx.db.patch(receipt, { state: "sending" }))
+  assert.equal((await watch()).pending, false)
 })

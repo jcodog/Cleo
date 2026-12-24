@@ -119,9 +119,11 @@ function setup() {
       activity.observe("222", "viewer", `${now}-2`, now)
     },
     changes(groups: TimerRuntimeGroup[]) {
+      scheduler.configurationChanged()
       changes = groups
     },
     unavailable(value: boolean) {
+      scheduler.configurationChanged()
       unavailable = value
     },
     live(value: boolean) {
@@ -1427,6 +1429,7 @@ test("oversized incremental feeds resume bounded pages, remove tombstones and ke
     }
   )
   await s.scheduler.tick()
+  s.scheduler.configurationChanged()
   const feed = [
     { ...group, id: "deleted", enabled: false, messages: [] },
     { ...group, id: "disabled", enabled: false },
@@ -1476,6 +1479,7 @@ test("oversized incremental feeds resume bounded pages, remove tombstones and ke
     await s.scheduler.tick()
     assert.ok(pageCalls - before <= 4)
   }
+  s.scheduler.configurationChanged()
   assert.ok(positions.length > 100)
   assert.equal(new Set(positions).size, positions.length)
   assert.ok(
@@ -1786,6 +1790,7 @@ test("the active-group cap defers overflow without blocking feed progress and re
   const groups: Map<string, unknown> = Reflect.get(s.scheduler, "groups")
   assert.equal(groups.size, 10000)
   assert.equal(groups.has("active-10000"), false)
+  s.scheduler.configurationChanged()
   rows = [{ ...group, id: "active-0", enabled: false, messages: [] }]
   finished = false
   await s.scheduler.tick()
@@ -1944,4 +1949,23 @@ test("late offline persistence failures cannot deactivate newer event or reconci
     assert.equal(s.activity.snapshot("222").count, 2)
     await s.scheduler.stop()
   }
+})
+
+test("idle subscription skips 240 page loads per hour and reconnect resumes from the watermark", async (t) => {
+  const s = setup()
+  const pages = t.mock.method(s.convex, "timerPage")
+  await s.scheduler.tick()
+  for (let i = 0; i < 240; i++) {
+    s.advance(15000)
+    await s.scheduler.tick()
+  }
+  assert.equal(pages.mock.callCount(), 1)
+  s.scheduler.configurationChanged(false)
+  await s.scheduler.tick()
+  assert.equal(pages.mock.callCount(), 1)
+  s.scheduler.configurationChanged()
+  await s.scheduler.tick()
+  assert.equal(pages.mock.callCount(), 2)
+  assert.equal(pages.mock.calls[1]!.arguments[0], 1000000)
+  await s.scheduler.stop()
 })

@@ -478,37 +478,47 @@ export const convexBotClient = {
   },
 
   async syncGuildJoined(guild: GuildSnapshot, syncedAt: number) {
+    let accepted = false
     await syncWithConvex("guild join sync", async ({ client, secret }) => {
       const parsedGuild = guildSnapshotSchema.parse(guild)
       const parsedSyncedAt = gatewayEventTimestampSchema.parse(syncedAt)
 
-      await client.action(api.actions.bot.discord.gateway.guildJoined.sync, {
-        secret,
-        guild: parsedGuild,
-        syncedAt: parsedSyncedAt,
-      })
+      accepted = await client.action(
+        api.actions.bot.discord.gateway.guildJoined.sync,
+        {
+          secret,
+          guild: parsedGuild,
+          syncedAt: parsedSyncedAt,
+        }
+      )
 
       botLog(
         `Synced joined guild ${parsedGuild.discordGuildId} to Convex.`,
         "debug"
       )
     })
+    return accepted
   },
 
   async syncGuildLeft(guild: GuildLeftSnapshot) {
+    let accepted = false
     await syncWithConvex("guild leave sync", async ({ client, secret }) => {
       const parsedGuild = guildLeftSnapshotSchema.parse(guild)
 
-      await client.action(api.actions.bot.discord.gateway.guildLeft.sync, {
-        secret,
-        guild: parsedGuild,
-      })
+      accepted = await client.action(
+        api.actions.bot.discord.gateway.guildLeft.sync,
+        {
+          secret,
+          guild: parsedGuild,
+        }
+      )
 
       botLog(
         `Synced left guild ${parsedGuild.discordGuildId} to Convex.`,
         "debug"
       )
     })
+    return accepted
   },
 
   async fetchGuildRuntimeConfig(

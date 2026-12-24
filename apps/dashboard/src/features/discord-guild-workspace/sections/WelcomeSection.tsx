@@ -1,6 +1,7 @@
 "use client"
+import { GuildActionContext, reportGuildError } from "../guildAction"
 
-import { useState, type FormEvent } from "react"
+import { useContext, useState, type FormEvent } from "react"
 import { IconAlignCenter, IconAlignLeft, IconCheck } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import { Button } from "@workspace/ui/components/button"
@@ -28,9 +29,9 @@ import {
   useDiscordConfigOptions,
 } from "../components/ConfigSelectors"
 import { WelcomeCardPreview } from "../components/WelcomeCardPreview"
-import { SaveStatus } from "../components/workspace-ui"
+
 import { toOptionalChannelValue, toOptionalTextValue } from "../lib/config"
-import { getErrorMessage } from "../lib/format"
+
 import type { GuildOverview, SaveState } from "../types"
 
 const presetDescriptions = {
@@ -62,12 +63,75 @@ export function WelcomeSection({
   const [subtext, setSubtext] = useState(
     overview.guildConfig?.welcomeSubtext ?? ""
   )
+  const run = useContext(GuildActionContext)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [style, setStyleValue] = useState<WelcomeCardStyle>(
     overview.guildConfig?.welcomeStyle ?? FREE_WELCOME_STYLE
   )
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [savedStyle, setSavedStyle] = useState(style)
+  const remoteUpdatedAt = overview.guildConfig?.updatedAt ?? 0
+  const remoteEnabled = overview.guildConfig?.welcomeEnabled ?? false
+  const remoteChannelId = overview.guildConfig?.welcomeChannelId ?? ""
+  const remoteSubtext = overview.guildConfig?.welcomeSubtext ?? ""
+  const remoteStyle = overview.guildConfig?.welcomeStyle ?? FREE_WELCOME_STYLE
+  const [baseline, setBaseline] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    subtext: remoteSubtext,
+    style: remoteStyle,
+    updatedAt: remoteUpdatedAt,
+  })
+  const [seenRemote, setSeenRemote] = useState({
+    enabled: remoteEnabled,
+    channelId: remoteChannelId,
+    subtext: remoteSubtext,
+    style: remoteStyle,
+    updatedAt: remoteUpdatedAt,
+  })
+  const remoteChanged =
+    remoteUpdatedAt > seenRemote.updatedAt ||
+    (remoteUpdatedAt === seenRemote.updatedAt &&
+      (remoteEnabled !== seenRemote.enabled ||
+        remoteChannelId !== seenRemote.channelId ||
+        remoteSubtext !== seenRemote.subtext ||
+        remoteStyle.preset !== seenRemote.style.preset ||
+        remoteStyle.palette !== seenRemote.style.palette ||
+        remoteStyle.greeting !== seenRemote.style.greeting ||
+        remoteStyle.align !== seenRemote.style.align))
+  if (saveState !== "saving" && remoteChanged) {
+    const nextEnabled = enabled === baseline.enabled ? remoteEnabled : enabled
+    const nextChannelId =
+      channelId === baseline.channelId ? remoteChannelId : channelId
+    const nextSubtext = subtext === baseline.subtext ? remoteSubtext : subtext
+    const nextStyle =
+      style.preset === baseline.style.preset &&
+      style.palette === baseline.style.palette &&
+      style.greeting === baseline.style.greeting &&
+      style.align === baseline.style.align
+        ? remoteStyle
+        : style
+    if (nextEnabled !== enabled) setEnabled(nextEnabled)
+    if (nextChannelId !== channelId) setChannelId(nextChannelId)
+    if (nextSubtext !== subtext) setSubtext(nextSubtext)
+    if (nextStyle !== style) {
+      setStyleValue(nextStyle)
+      setSavedStyle(nextStyle)
+    }
+    setBaseline({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      subtext: remoteSubtext,
+      style: remoteStyle,
+      updatedAt: remoteUpdatedAt,
+    })
+    setSeenRemote({
+      enabled: remoteEnabled,
+      channelId: remoteChannelId,
+      subtext: remoteSubtext,
+      style: remoteStyle,
+      updatedAt: remoteUpdatedAt,
+    })
+  }
   const styleModified =
     style.preset !== savedStyle.preset ||
     style.palette !== savedStyle.palette ||
@@ -84,7 +148,6 @@ export function WelcomeSection({
   }
   function markDirty() {
     setSaveState("idle")
-    setErrorMessage(null)
   }
   function setStyle(value: WelcomeCardStyle) {
     setStyleValue(value)
@@ -94,25 +157,33 @@ export function WelcomeSection({
     event.preventDefault()
     if (disabled || (overview.welcomeCardStudioAvailable && styleError)) return
     setSaveState("saving")
-    setErrorMessage(null)
     try {
-      await updateWorkspaceSection({
-        discordGuildId: overview.discordGuildId,
-        modules: { welcomeEnabled: enabled },
-        channels: { welcomeChannelId: toOptionalChannelValue(channelId) },
-        welcome: {
-          subtext: toOptionalTextValue(subtext),
-          ...(overview.welcomeCardStudioAvailable && styleModified
-            ? { style: parseWelcomeCardStyle(style) }
-            : {}),
-        },
-      })
+      await run(() =>
+        updateWorkspaceSection({
+          discordGuildId: overview.discordGuildId,
+          modules: { welcomeEnabled: enabled },
+          channels: { welcomeChannelId: toOptionalChannelValue(channelId) },
+          welcome: {
+            subtext: toOptionalTextValue(subtext),
+            ...(overview.welcomeCardStudioAvailable && styleModified
+              ? { style: parseWelcomeCardStyle(style) }
+              : {}),
+          },
+        })
+      )
       if (overview.welcomeCardStudioAvailable && styleModified)
         setSavedStyle(style)
+      setBaseline({
+        enabled,
+        channelId,
+        subtext,
+        style,
+        updatedAt: Math.max(baseline.updatedAt, remoteUpdatedAt),
+      })
       setSaveState("success")
     } catch (error) {
-      setSaveState("error")
-      setErrorMessage(getErrorMessage(error))
+      setSaveState("idle")
+      reportGuildError(error)
     }
   }
   return (
@@ -409,9 +480,7 @@ export function WelcomeSection({
             <p role="status" className="text-sm text-emerald-400">
               Welcome settings saved.
             </p>
-          ) : (
-            <SaveStatus errorMessage={errorMessage} state={saveState} />
-          )}
+          ) : null}
         </div>
       </section>
     </form>

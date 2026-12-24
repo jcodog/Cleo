@@ -1,3 +1,6 @@
+import { ConvexClient } from "convex/browser"
+import { makeFunctionReference } from "convex/server"
+import { createHmac } from "node:crypto"
 import { z } from "zod"
 import type { EventKey } from "@workspace/shared/twitchEventSub"
 import {
@@ -24,7 +27,51 @@ function safeBackendCode(value: unknown): string | undefined {
   if (text.includes("provider unavailable")) return "providerUnavailable"
   return undefined
 }
+const changes = makeFunctionReference<
+  "query",
+  { proof: ArrayBuffer },
+  { revision: number; pending: boolean }
+>("twitchChat:workerChanges")
+
 export class ConvexService {
+  watch(
+    onTimers: (connected: boolean) => void,
+    onPending: (pending: boolean) => void,
+    onError: () => void
+  ) {
+    const client = new ConvexClient(this.url, {
+      logger: false,
+      webSocketConstructor: WebSocket,
+    })
+    const proof = Uint8Array.from(
+      createHmac("sha256", this.secret)
+        .update("cleo:twitch:workerChanges:v1")
+        .digest()
+    ).buffer
+    let revision: number | undefined
+    let connected = false
+    client.subscribeToConnectionState(({ isWebSocketConnected }) => {
+      if (connected === isWebSocketConnected) return
+      connected = isWebSocketConnected
+      if (revision !== undefined) onTimers(connected)
+    })
+    client.onUpdate(
+      changes,
+      { proof },
+      (value) => {
+        if (revision !== value.revision) onTimers(true)
+        revision = value.revision
+        onPending(value.pending)
+      },
+      () => {
+        revision = undefined
+        onTimers(false)
+        onError()
+      }
+    )
+    return () => client.close()
+  }
+
   moderationPolicy(scopeId: string, worker: string) {
     return this.action("moderationActions:runtime", {
       platform: "twitch",

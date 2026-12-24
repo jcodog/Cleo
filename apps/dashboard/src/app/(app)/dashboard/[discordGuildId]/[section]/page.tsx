@@ -1,13 +1,8 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 
-import {
-  DiscordGuildWorkspacePageShell,
-  type DiscordGuildSection,
-} from "@/features/discord-guild-workspace"
 import { DISCORD_GUILD_SECTIONS } from "@/features/discord-guild-workspace/sections"
 import { DISCORD_GUILD_SECTION_TITLES } from "@/features/discord-guild-workspace/sections"
-import { auth } from "@clerk/nextjs/server"
 
 const DISCORD_SECTIONS = new Set<string>(DISCORD_GUILD_SECTIONS)
 
@@ -33,18 +28,11 @@ export async function generateMetadata({
 export default async function DiscordGuildSectionPage({
   params,
 }: DiscordGuildSectionPageProps) {
-  const { discordGuildId, section } = await params
+  const { section } = await params
 
   if (!DISCORD_SECTIONS.has(section)) {
     notFound()
   }
 
-  await auth.protect()
-
-  return (
-    <DiscordGuildWorkspacePageShell
-      discordGuildId={discordGuildId}
-      section={section as DiscordGuildSection}
-    />
-  )
+  return null
 }

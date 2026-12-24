@@ -1,3 +1,4 @@
+import { ConvexService } from "../services/ConvexService"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { join } from "node:path"
@@ -36,6 +37,22 @@ test("client startup, token maintenance, local health, clean shutdown and failur
       },
     },
   })
+  let hasWork = false
+  let rejectWatch = false
+  t.mock.method(
+    ConvexService.prototype,
+    "watch",
+    (
+      timers: (value: boolean) => void,
+      pending: (value: boolean) => void,
+      failed: () => void
+    ) => {
+      if (rejectWatch) failed()
+      timers(true)
+      pending(hasWork)
+      return async () => {}
+    }
+  )
   const { TwitchClient } = await import("./TwitchClient")
   await withGrant(async (store, directory) => {
     await store.write(createGrant(botToken, apiConfig))
@@ -60,9 +77,32 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.ok(calls.every((url) => !url.includes("subscriptions")))
     assert.equal(
       calls.filter((url) => url.includes("convex")).length - timerCalls,
-      4
+      3
     )
     assert.equal(client.webhook.isListening, false)
+    hasWork = true
+    const recovery = new TwitchClient(config, silentLogger, request)
+    let passes = 0
+    t.mock.method(recovery.webhook, "recoverPending", async () => {
+      if (++passes > 1) throw new Error("unavailable")
+    })
+    const recovered = new AbortController()
+    tick = () => {
+      if (passes === 3) recovered.abort()
+    }
+    await recovery.run(recovered.signal)
+    assert.equal(passes, 3)
+    hasWork = false
+    rejectWatch = true
+    const watching = new TwitchClient(config, silentLogger, request)
+    const watchAbort = new AbortController()
+    let watchTicks = 0
+    tick = () => {
+      if (++watchTicks === 2) watchAbort.abort()
+    }
+    await watching.run(watchAbort.signal)
+    assert.equal(JSON.parse(await readFile(path, "utf8")).state, "stopped")
+    rejectWatch = false
     assert.ok(refresh.mock.callCount() > 0)
     refresh.mock.mockImplementation(async () => {
       throw new Error("refresh fixture failure")
@@ -95,6 +135,7 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.deepEqual(warnings, [
       "Twitch control-plane readiness unavailable",
       "Moderation refresh unavailable",
+      "Twitch control-plane readiness unavailable",
       "Twitch control-plane readiness unavailable",
     ])
     assert.ok(refresh.mock.callCount() > 0)

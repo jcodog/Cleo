@@ -83,10 +83,92 @@ export const account = internalQuery({
   },
 })
 export const enqueue = internalMutation({
-  args: { discordUserId: v.string() },
+  args: {
+    discordUserId: v.optional(v.string()),
+    guildId: v.optional(v.string()),
+    cursor: v.optional(v.string()),
+    transition: v.optional(v.union(v.literal("join"), v.literal("leave"))),
+    transitionAt: v.optional(v.number()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await queueRoleSync(ctx, args.discordUserId)
+    if (!args.guildId) {
+      if (args.discordUserId) await queueRoleSync(ctx, args.discordUserId)
+      return null
+    }
+    if (args.guildId === backendEnv.CLEO_OFFICIAL_GUILD_ID) return null
+    // Gateway events mark evidence stale. Only a verified OAuth read can
+    // grant or remove access, so delayed events cannot restore permissions
+    // or strip a manager who still holds the guild.
+    const guild = await ctx.db
+      .query("guilds")
+      .withIndex("by_discord_guild_id", (q) =>
+        q.eq("discordGuildId", args.guildId!)
+      )
+      .unique()
+    if (!guild) return null
+    if (args.transition === "leave" && guild.botLeftAt !== args.transitionAt)
+      return null
+    if (
+      args.transition === "join" &&
+      (guild.botLeftAt !== undefined ||
+        guild.botInstallationVerifiedAt !== args.transitionAt)
+    )
+      return null
+    const invalidatedAt = args.transitionAt ?? Date.now()
+    const invalidate = async (discordUserId: string) => {
+      const refresh = await discordGuildRefresh(ctx, discordUserId)
+      if (refresh) {
+        if (
+          refresh.invalidatedAt === undefined ||
+          refresh.invalidatedAt < invalidatedAt
+        )
+          await ctx.db.patch(refresh._id, { invalidatedAt })
+      } else {
+        const accounts = await ctx.db
+          .query("linkedAccounts")
+          .withIndex("by_provider_and_provider_account_id", (q) =>
+            q.eq("provider", "discord").eq("providerAccountId", discordUserId)
+          )
+          .take(2)
+        const account = accounts.length === 1 ? accounts[0] : undefined
+        if (account)
+          await ctx.db.insert("discordGuildRefreshes", {
+            userId: account.userId,
+            discordUserId,
+            linkedAccountId: account._id,
+            revision: 0,
+            startedAt: 0,
+            state: "failed",
+            phase: "existing",
+            offset: 0,
+            guilds: [],
+            reconciliation: false,
+            invalidatedAt,
+          })
+      }
+      await queueRoleSync(ctx, discordUserId)
+    }
+    if (args.discordUserId) {
+      await invalidate(args.discordUserId)
+    } else {
+      const page = await ctx.db
+        .query("discordGuildMemberships")
+        .withIndex("by_guild_id_and_discord_user_id", (q) =>
+          q.eq("guildId", guild._id)
+        )
+        .paginate({ cursor: args.cursor ?? null, numItems: 25 })
+      for (const membership of page.page)
+        if (membership.revokedAt === undefined)
+          await invalidate(membership.discordUserId)
+      if (!page.isDone)
+        await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+          guildId: args.guildId,
+          cursor: page.continueCursor,
+          transition: args.transition,
+          transitionAt: args.transitionAt,
+        })
+    }
     return null
   },
 })
@@ -189,12 +271,24 @@ export const dispatch = internalMutation({
         testGrant.expiresAt > Date.now()
           ? testGrant.expiresAt
           : Infinity
+      const installation = await ctx.db
+        .query("discordUserInstallations")
+        .withIndex("by_discord_user", (q) =>
+          q.eq("discordUserId", row.discordUserId)
+        )
+        .unique()
+      const installExpiresAt =
+        installation?.state === "active" && installation.expiresAt > Date.now()
+          ? installation.expiresAt
+          : Infinity
+      const recoverAt = Math.min(grantExpiresAt, installExpiresAt)
       await ctx.db.patch(row._id, {
         leaseUntil,
         nextAt: leaseUntil,
         attemptedAccountId: publication.account?._id,
         attemptedRefreshId: snapshot?.ticket.id,
         attemptedRefreshRevision: snapshot?.ticket.revision,
+        recoverAt: Number.isFinite(recoverAt) ? recoverAt : undefined,
         authorityUntil: snapshot
           ? Math.min(snapshot.observedAt + 300000, grantExpiresAt)
           : undefined,
@@ -226,16 +320,10 @@ export const settle = internalMutation({
       row.leaseUntil <= Date.now()
     )
       return null
-    const successfulRevision =
-      args.success && row.revision === args.revision
+    const successfulRevision = args.success && row.revision === args.revision
     const now = Date.now()
-    // A five-minute interval starting at settlement can overshoot the
-    // snapshot's observation-based deadline. Recheck before that deadline;
-    // bound already-expired evidence to a five-second retry to avoid loops.
-    const nextSuccessfulAt = Math.max(
-      now + 5000,
-      Math.min(now + 300000, (row.authorityUntil ?? Infinity) - 1000)
-    )
+    // Authority still expires at dispatch. Successful jobs park until a real
+    // change or a scheduled grant/install expiry.
     const needsPublication =
       successfulRevision && row.lastSuccessfulRevision !== args.revision
     await ctx.db.patch(row._id, {
@@ -245,10 +333,14 @@ export const settle = internalMutation({
       nextAt:
         row.revision !== args.revision
           ? Date.now()
-          : Date.now() +
-            (args.success
-              ? nextSuccessfulAt - now
-              : Math.min(300000, 1000 * 2 ** Math.min(row.attempts, 8))),
+          : args.success
+            ? row.recoverAt !== undefined && Number.isFinite(row.recoverAt)
+              ? row.recoverAt > now
+                ? row.recoverAt
+                : now
+              : PARKED_ROLE_JOB_AT
+            : Date.now() +
+              Math.min(300000, 1000 * 2 ** Math.min(row.attempts, 8)),
       ...(successfulRevision ? { lastSuccessfulRevision: args.revision } : {}),
     })
     if (needsPublication) {
@@ -258,12 +350,23 @@ export const settle = internalMutation({
           q.eq("provider", "discord").eq("providerAccountId", row.discordUserId)
         )
         .first()
-      if (account)
+      if (account) {
+        const connection = await ctx.db
+          .query("discordRoleConnections")
+          .withIndex("by_user", (q) => q.eq("userId", account.userId))
+          .unique()
+        if (
+          connection &&
+          connection.revokedAt === undefined &&
+          connection.updatedAt !== 0
+        )
+          await ctx.db.patch(connection._id, { updatedAt: 0 })
         await ctx.scheduler.runAfter(
           0,
           internal.communityActions.publishLinkedRoles,
           { userId: account.userId }
         )
+      }
     }
     return null
   },
@@ -280,7 +383,7 @@ export const bootstrap = internalMutation({
       )
       .paginate({ cursor: args.cursor ?? null, numItems: 100 })
     for (const account of page.page)
-      await queueRoleSync(ctx, account.providerAccountId, true)
+      await queueRoleSync(ctx, account.providerAccountId, "bootstrap")
     if (!page.isDone)
       await ctx.scheduler.runAfter(0, internal.communityRoles.bootstrap, {
         cursor: page.continueCursor,
@@ -341,6 +444,11 @@ export const refreshGuilds = internalMutation({
     if (previous && previous.startedAt > observedAt)
       return { state: "superseded" as const }
     if (
+      previous?.invalidatedAt !== undefined &&
+      observedAt <= previous.invalidatedAt
+    )
+      return { state: "superseded" as const }
+    if (
       previous &&
       previous.startedAt === observedAt &&
       previous.linkedAccountId === account._id &&
@@ -364,6 +472,7 @@ export const refreshGuilds = internalMutation({
       offset: 0,
       guilds: args.guilds,
       reconciliation: args.reconciliation ?? false,
+      invalidatedAt: undefined,
     }
     const id =
       previous?._id ?? (await ctx.db.insert("discordGuildRefreshes", value))

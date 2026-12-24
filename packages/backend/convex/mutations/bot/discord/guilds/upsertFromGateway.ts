@@ -1,7 +1,25 @@
 import { v } from "convex/values"
 import type { Id } from "../../../../_generated/dataModel"
-import { internalMutation } from "../../../../_generated/server"
+import {
+  internalMutation,
+  type MutationCtx,
+} from "../../../../_generated/server"
+import { internal } from "../../../../_generated/api"
+import { backendEnv } from "@workspace/env/backend"
 import { applyGuildMetricsTransition } from "../../../../lib/staffDiscordMetrics"
+
+async function scheduleJoinInvalidation(
+  ctx: MutationCtx,
+  discordGuildId: string,
+  transitionAt: number
+) {
+  if (discordGuildId === backendEnv.CLEO_OFFICIAL_GUILD_ID) return
+  await ctx.scheduler.runAfter(0, internal.communityRoles.enqueue, {
+    guildId: discordGuildId,
+    transition: "join",
+    transitionAt,
+  })
+}
 
 export const upsert = internalMutation({
   args: {
@@ -53,6 +71,11 @@ export const upsert = internalMutation({
             : {}),
           updatedAt: now,
         })
+        await scheduleJoinInvalidation(
+          ctx,
+          args.discordGuildId,
+          incomingSyncedAt
+        )
         return existing._id
       }
 
@@ -92,6 +115,11 @@ export const upsert = internalMutation({
         updatedAt: now,
       })
 
+      await scheduleJoinInvalidation(
+        ctx,
+        args.discordGuildId,
+        incomingSyncedAt
+      )
       return existing._id
     }
 
@@ -134,6 +162,7 @@ export const upsert = internalMutation({
       now
     )
 
+    await scheduleJoinInvalidation(ctx, args.discordGuildId, incomingSyncedAt)
     return guildId
   },
 })
