@@ -1,12 +1,21 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import { Webhook } from "svix"
 import { convexTest } from "convex-test"
 
-import { internal } from "../../../_generated/api"
+import { api, internal } from "../../../_generated/api"
 import schema from "../../../schema"
 
+const secret = `whsec_${Buffer.from("clerk-webhook-test-only").toString("base64")}`
+process.env.CLERK_WEBHOOK_SECRET = secret
+process.env.TWITCH_CHAT_PRESENCE_ENABLED = "false"
+
 const modules = {
+  "./http.ts": () => import("../../../http"),
+  "./communityRoles.ts": () => import("../../../communityRoles"),
+  "./mutations/dashboard/discord/guildConfigs/updateModules.ts": () =>
+    import("../../dashboard/discord/guildConfigs/updateModules"),
   "./_generated/server.js": () => import("../../../_generated/server.js"),
   "./mutations/integrations/clerk/users.ts": () => import("./users"),
 }
@@ -180,68 +189,131 @@ test("Clerk re-sync updates an existing Discord account and adds a new provider"
   )
 })
 
-test("Discord ownership transfer revokes the previous owner's Linked Roles connection", async () => {
+test("signed Clerk conflict preserves the Discord owner and processes unrelated updates", async () => {
   const t = convexTest({ schema, modules })
   const now = Date.now()
-  const previousUserId = await t.run(async (ctx) => {
-    const previous = await ctx.db.insert("users", {
-      clerkUserId: "user_previous",
-      email: "previous@example.com",
-      role: "user",
-      createdAt: now,
-      updatedAt: now,
-    })
-    await ctx.db.insert("users", {
-      clerkUserId,
-      email: "returning@example.com",
+  const discordGuildId = "333333333333333333"
+  const owner = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {
+      clerkUserId: "original",
+      email: "original@example.com",
       role: "user",
       createdAt: now,
       updatedAt: now,
     })
     await ctx.db.insert("linkedAccounts", {
-      userId: previous,
+      userId,
       provider: "discord",
       providerAccountId: discordUserId,
       scopes: ["identify"],
       createdAt: now,
       updatedAt: now,
     })
-    await ctx.db.insert("discordRoleConnections", {
-      userId: previous,
+    const guildId = await ctx.db.insert("guilds", {
+      discordGuildId,
+      name: "Private",
+      botJoinedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("discordGuildMemberships", {
+      userId,
       discordUserId,
-      encryptedTokens: "previous-tokens",
+      guildId,
+      canManage: true,
+      managementVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await ctx.db.insert("discordRoleConnections", {
+      userId,
+      discordUserId,
+      encryptedTokens: "original-tokens",
       expiresAt: now + 3600000,
       revision: 2,
       updatedAt: now,
     })
-    return previous
+    return userId
   })
-
-  await t.mutation(
-    internal.mutations.integrations.clerk.users.upsertFromWebhook,
-    { data: clerkUserData }
-  )
-
-  const stored = await t.run(async (ctx) => {
-    const account = await ctx.db
+  const discordState = () =>
+    t.run(async (ctx) => ({
+      binding: await ctx.db
+        .query("linkedAccounts")
+        .withIndex("by_provider_and_provider_account_id", (q) =>
+          q.eq("provider", "discord").eq("providerAccountId", discordUserId)
+        )
+        .unique(),
+      memberships: await ctx.db.query("discordGuildMemberships").collect(),
+      connections: await ctx.db.query("discordRoleConnections").collect(),
+      jobs: await ctx.db.query("communityRoleJobs").collect(),
+      scheduled: await ctx.db.system.query("_scheduled_functions").collect(),
+      configs: await ctx.db.query("guildConfigs").collect(),
+    }))
+  const before = await discordState()
+  assert.equal(before.binding?.userId, owner)
+  const body = JSON.stringify({
+    type: "user.updated",
+    data: {
+      ...clerkUserData,
+      external_accounts: [
+        ...clerkUserData.external_accounts,
+        { provider: "oauth_github", provider_user_id: "github-id" },
+      ],
+    },
+  })
+  const timestamp = new Date()
+  const headers = {
+    "svix-id": "msg_conflict",
+    "svix-timestamp": String(Math.floor(timestamp.getTime() / 1000)),
+    "svix-signature": new Webhook(secret).sign("msg_conflict", timestamp, body),
+  }
+  for (let delivery = 0; delivery < 2; delivery++) {
+    const response = await t.fetch("/clerk-users-webhook", {
+      method: "POST",
+      headers,
+      body,
+    })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await discordState(), before)
+  }
+  const github = await t.run((ctx) =>
+    ctx.db
       .query("linkedAccounts")
       .withIndex("by_provider_and_provider_account_id", (q) =>
-        q.eq("provider", "discord").eq("providerAccountId", discordUserId)
+        q.eq("provider", "github").eq("providerAccountId", "github-id")
       )
       .unique()
-    const connection = await ctx.db
-      .query("discordRoleConnections")
-      .withIndex("by_user", (q) => q.eq("userId", previousUserId))
-      .unique()
-    const job = await ctx.db
-      .query("communityRoleJobs")
-      .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
-      .unique()
-    return { account, connection, job }
-  })
-  assert.notEqual(stored.account?.userId, previousUserId)
-  assert.equal(stored.connection?.encryptedTokens, "previous-tokens")
-  assert.equal(stored.connection?.revokedAt, undefined)
-  assert.equal(stored.connection?.revision, 2)
-  assert.equal(stored.job?.revision, 1)
+  )
+  assert.ok(github)
+  assert.equal(
+    (await t.run((ctx) => ctx.db.get(github.userId)))?.clerkUserId,
+    clerkUserId
+  )
+  const claimant = t.withIdentity({ subject: clerkUserId })
+  await assert.rejects(
+    claimant.query(internal.communityRoles.account, {}),
+    /Verified Discord identity required/
+  )
+  await assert.rejects(
+    claimant.mutation(internal.communityRoles.refreshGuilds, {
+      userId: github.userId,
+      discordUserId,
+      observedAt: Date.now(),
+      guilds: [{ id: discordGuildId, permissions: "8" }],
+    }),
+    /Discord identity changed/
+  )
+  await assert.rejects(
+    claimant.mutation(
+      api.mutations.dashboard.discord.guildConfigs.updateModules.update,
+      { discordGuildId, modules: { welcomeEnabled: true } }
+    ),
+    /FORBIDDEN|Verified Discord guild management/
+  )
+  assert.deepEqual(await discordState(), before)
+  const original = t.withIdentity({ subject: "original" })
+  assert.equal(
+    (await original.query(internal.communityRoles.account, {})).discord.userId,
+    owner
+  )
 })

@@ -142,7 +142,8 @@ export type DiscordGuildAuditLogEntry = {
 }
 
 export async function fetchDiscordCurrentUserGuilds(
-  accessToken: string
+  accessToken: string,
+  discordUserId: string
 ): Promise<
   | {
       status: "ready"
@@ -153,13 +154,16 @@ export async function fetchDiscordCurrentUserGuilds(
       reason: DiscordApiUnavailableReason
     }
 > {
+  const headers = { Authorization: `Bearer ${accessToken}` }
+  const me = await fetchDiscordJson(`${DISCORD_API_BASE_URL}/users/@me`, {
+    headers,
+  })
+  if (!me?.ok || !isConvexJsonObject(me.json) || me.json.id !== discordUserId)
+    return { status: "unavailable", reason: "discordApiUnavailable" }
+
   const response = await fetchDiscordJson(
     `${DISCORD_API_BASE_URL}/users/@me/guilds?with_counts=true`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    }
+    { headers }
   )
 
   if (response === null) {

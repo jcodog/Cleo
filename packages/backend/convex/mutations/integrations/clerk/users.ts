@@ -210,6 +210,11 @@ async function syncExternalAccounts(
       )
       .unique()
 
+    // A Clerk relink cannot transfer a Discord identity between Cleo users.
+    // Ignore only the conflicting link so the rest of the event can commit.
+    if (provider === "discord" && existing && existing.userId !== userId)
+      continue
+
     const value = {
       userId,
       provider,
@@ -233,25 +238,6 @@ async function syncExternalAccounts(
     if (existing) {
       if (provider === "twitch" && existing.userId !== userId)
         await removeTwitchConsumers(ctx, existing.userId)
-      if (provider === "discord" && existing.userId !== userId) {
-        await queueRoleSync(ctx, providerAccountId)
-        const previous = await ctx.db
-          .query("discordRoleConnections")
-          .withIndex("by_user", (q) => q.eq("userId", existing.userId))
-          .take(10)
-        if (
-          previous.some(
-            (row) =>
-              row.discordUserId === providerAccountId &&
-              row.revokedAt === undefined
-          )
-        )
-          await ctx.scheduler.runAfter(
-            0,
-            internal.communityActions.publishLinkedRoles,
-            { userId: existing.userId }
-          )
-      }
       await ctx.db.patch(existing._id, value)
       continue
     }

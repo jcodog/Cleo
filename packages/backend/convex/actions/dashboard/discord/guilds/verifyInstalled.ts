@@ -36,6 +36,7 @@ export const verify = action({
 
     const observedAt = Date.now()
     const userGuildResult = await verifyUserCanManageDiscordGuild({
+      discordUserId: context.discordAccount.providerAccountId,
       clerkUserId: context.user.clerkUserId,
       discordGuildId: args.discordGuildId,
     })

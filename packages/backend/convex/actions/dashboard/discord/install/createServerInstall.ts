@@ -177,6 +177,7 @@ async function getRestVerifiedInstallContext(
   }
 
   const userGuildResult = await verifyUserCanInstallDiscordGuild({
+    discordUserId: context.discordAccount.providerAccountId,
     clerkUserId: context.user.clerkUserId,
     discordGuildId,
   })

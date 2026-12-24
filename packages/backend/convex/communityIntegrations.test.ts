@@ -301,6 +301,35 @@ async function savedServer() {
   return { ...f, check }
 }
 
+test("a different Discord token cannot grant install access to an existing binding", async (t) => {
+  const f = await fixture()
+  await f.t.run((ctx) => ctx.db.delete(f.membershipId))
+  const previous = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = previous
+  })
+  globalThis.fetch = async (input) => {
+    const url = String(input)
+    if (url.includes("oauth_access_tokens"))
+      return Response.json([{ token: "other" }])
+    if (url.endsWith("/users/@me"))
+      return Response.json({ id: "555555555555555555" })
+    const guild = { id: discordGuildId, name: "Private", permissions: "32" }
+    if (url.includes("/users/@me/guilds")) return Response.json([guild])
+    if (url.includes("/guilds/" + discordGuildId)) return Response.json(guild)
+    assert.fail("Unexpected provider request")
+  }
+  const result = await f.alice.action(
+    api.actions.dashboard.discord.guilds.verifyInstalled.verify,
+    { discordGuildId }
+  )
+  assert.equal(
+    await f.t.run((ctx) => ctx.db.query("discordGuildMemberships").unique()),
+    null
+  )
+  assert.equal(result.status, "userGuildDiscoveryUnavailable")
+})
+
 test("Discord install actions wait for Gateway confirmation and never reinstall on REST presence", async (t) => {
   let now = Date.now()
   t.mock.method(Date, "now", () => now)
@@ -324,6 +353,7 @@ test("Discord install actions wait for Gateway confirmation and never reinstall 
     const url = String(input)
     if (url.includes("oauth_access_tokens"))
       return Response.json([{ token: "fixture" }])
+    if (url.endsWith("/users/@me")) return Response.json({ id: discordUserId })
     if (url.includes("/users/@me/guilds"))
       return Response.json([{ ...guild, permissions: "32" }])
     if (url.includes("/guilds/" + discordGuildId))
@@ -436,6 +466,8 @@ for (const evidence of [
         const url = String(input)
         if (url.includes("oauth_access_tokens"))
           return Response.json([{ token: "fixture" }])
+        if (url.endsWith("/users/@me"))
+          return Response.json({ id: discordUserId })
         if (url.includes("/users/@me/guilds")) {
           if (!before) {
             now += delay

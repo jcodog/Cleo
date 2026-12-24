@@ -192,7 +192,8 @@ export async function syncDashboardGuilds(ctx: ActionCtx) {
   }
 
   const userGuildsResult = await fetchDiscordCurrentUserGuilds(
-    tokenResult.accessToken
+    tokenResult.accessToken,
+    verifiedDiscordUserId
   )
 
   if (userGuildsResult.status === "unavailable") {

@@ -50,17 +50,16 @@ export type VerifiedBotGuildResult =
       reason: BotVerificationUnavailableReason
     }
 
-export async function verifyUserCanManageDiscordGuild({
-  clerkUserId,
-  discordGuildId,
-}: {
+type GuildAccessInput = {
   clerkUserId: string
+  discordUserId: string
   discordGuildId: string
-}): Promise<VerifiedManagedDiscordGuildResult> {
-  const result = await findUserDiscordGuild({
-    clerkUserId,
-    discordGuildId,
-  })
+}
+
+export async function verifyUserCanManageDiscordGuild(
+  input: GuildAccessInput
+): Promise<VerifiedManagedDiscordGuildResult> {
+  const result = await findUserDiscordGuild(input)
 
   if (result.status !== "ready") {
     return result
@@ -76,17 +75,10 @@ export async function verifyUserCanManageDiscordGuild({
   return result
 }
 
-export async function verifyUserCanInstallDiscordGuild({
-  clerkUserId,
-  discordGuildId,
-}: {
-  clerkUserId: string
-  discordGuildId: string
-}): Promise<VerifiedManagedDiscordGuildResult> {
-  const result = await findUserDiscordGuild({
-    clerkUserId,
-    discordGuildId,
-  })
+export async function verifyUserCanInstallDiscordGuild(
+  input: GuildAccessInput
+): Promise<VerifiedManagedDiscordGuildResult> {
+  const result = await findUserDiscordGuild(input)
 
   if (result.status !== "ready") {
     return result
@@ -102,13 +94,10 @@ export async function verifyUserCanInstallDiscordGuild({
   return result
 }
 
-async function findUserDiscordGuild({
-  clerkUserId,
-  discordGuildId,
-}: {
-  clerkUserId: string
-  discordGuildId: string
-}): Promise<VerifiedManagedDiscordGuildResult> {
+async function findUserDiscordGuild(
+  input: GuildAccessInput
+): Promise<VerifiedManagedDiscordGuildResult> {
+  const { clerkUserId, discordUserId, discordGuildId } = input
   const tokenResult = await getClerkDiscordAccessToken(clerkUserId)
 
   if (tokenResult.status === "unavailable") {
@@ -119,7 +108,8 @@ async function findUserDiscordGuild({
   }
 
   const guildsResult = await fetchDiscordCurrentUserGuilds(
-    tokenResult.accessToken
+    tokenResult.accessToken,
+    discordUserId
   )
 
   if (guildsResult.status === "unavailable") {
