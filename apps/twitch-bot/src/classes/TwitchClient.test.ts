@@ -211,3 +211,154 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.equal(observedAbort, false) // Accepted requests retain their shutdown grace.
   })
 })
+
+test("music routing is opt-in, on demand and uses the shared sender", async (tc) => {
+  const { TwitchClient } = await import("./TwitchClient")
+  const { TwitchApiService } = await import("../services/TwitchApiService")
+  const { createHmac } = await import("node:crypto")
+  tc.mock.method(ModerationRuntime.prototype, "load", async () => {})
+
+  const sent: string[] = []
+  let rejectSend = false
+  tc.mock.method(
+    TwitchApiService.prototype,
+    "sendChatMessage",
+    async (
+      token: string,
+      channel: string,
+      text: string,
+      beforeSend?: () => boolean | Promise<boolean>,
+      durable?: boolean
+    ) => {
+      assert.equal(token, "test-app-token")
+      assert.equal(channel, "222")
+      assert.equal(durable, false)
+      assert.equal(await beforeSend?.(), true)
+      if (rejectSend) throw new Error("Unavailable")
+      sent.push(text)
+      return "sent"
+    }
+  )
+
+  const calls: string[] = []
+  const warnings: string[] = []
+  let token: string | null = "test-spotify-token"
+  let abortOnToken = false
+  let client: InstanceType<typeof TwitchClient>
+  const config = runtimeEnv("/private/test.twitch-grant.json")
+  const request: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    calls.push(url.pathname)
+    if (url.pathname === "/api/action") {
+      assert.equal(
+        JSON.parse(String(init?.body)).path,
+        "twitchMusicActions:accessToken"
+      )
+      if (abortOnToken) Reflect.get(client, "shutdown").abort()
+      return Response.json({ status: "success", value: token })
+    }
+    assert.equal(url.pathname, "/v1/me/player/currently-playing")
+    return Response.json({
+      is_playing: true,
+      item: {
+        type: "track",
+        name: `Test\n\u007fSong${"x".repeat(600)}`,
+        uri: "spotify:track:abc123",
+        artists: [{ name: "Artist" }],
+      },
+    })
+  }
+
+  function make(pilot?: string) {
+    client = new TwitchClient(
+      { ...config, TWITCH_MUSIC_PILOT_BROADCASTER_ID: pilot },
+      {
+        ...silentLogger,
+        warn: (message) => {
+          warnings.push(message)
+        },
+      },
+      request
+    )
+    tc.mock.method(client.auth, "appToken", async () => "test-app-token")
+    return client
+  }
+
+  async function chat(text: string, channel = "222", sender = "333") {
+    const id = "test-chat"
+    const timestamp = new Date().toISOString()
+    const body = JSON.stringify({
+      subscription: {
+        id: "test-sub",
+        type: "channel.chat.message",
+        version: "1",
+        condition: {
+          broadcaster_user_id: channel,
+          user_id: config.TWITCH_BOT_USER_ID,
+        },
+      },
+      event: {
+        broadcaster_user_id: channel,
+        broadcaster_user_login: "channel",
+        broadcaster_user_name: "Channel",
+        chatter_user_id: sender,
+        message_id: id,
+        message: { text },
+      },
+    })
+    const signature = createHmac("sha256", config.TWITCH_EVENTSUB_SECRET)
+      .update(id + timestamp + body)
+      .digest("hex")
+    const response = await client.webhook.handle(
+      new Request("https://test.example/eventsub", {
+        method: "POST",
+        body,
+        headers: {
+          "Twitch-Eventsub-Message-Id": id,
+          "Twitch-Eventsub-Message-Timestamp": timestamp,
+          "Twitch-Eventsub-Message-Signature": `sha256=${signature}`,
+          "Twitch-Eventsub-Message-Type": "notification",
+        },
+      })
+    )
+    assert.equal(response.status, 204)
+    await client.webhook.drain()
+  }
+
+  make()
+  await chat("Cleo what's playing?")
+  make(config.TWITCH_BOT_USER_ID)
+  await chat("Cleo what's playing?")
+  make("222")
+  await chat("Cleo what's playing?", "444")
+  await chat("Cleo what's playing?", "222", config.TWITCH_BOT_USER_ID)
+  await chat("Hello Cleo")
+  assert.deepEqual(calls, [])
+  assert.deepEqual(sent, [])
+
+  await chat("Cleo what's playing?")
+  assert.deepEqual(calls, ["/api/action", "/v1/me/player/currently-playing"])
+  assert.equal([...sent[0]!].length, 500)
+  assert.ok(sent[0]!.startsWith("Now playing: Test  Song"))
+  await chat("Cleo what's playing?")
+  assert.equal(calls.length, 2)
+
+  make("222")
+  token = null
+  await chat("Cleo what's playing?")
+  assert.equal(sent.at(-1), "Music controls are unavailable right now.")
+  assert.equal(calls.length, 3)
+
+  make("222")
+  rejectSend = true
+  await chat("Cleo help")
+  assert.ok(warnings.includes("Music chat response unavailable"))
+  assert.equal(calls.length, 3)
+
+  make("222")
+  token = "test-spotify-token"
+  abortOnToken = true
+  await chat("Cleo what's playing?")
+  assert.equal(calls.length, 4)
+  assert.equal(sent.length, 2)
+})

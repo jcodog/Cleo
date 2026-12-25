@@ -16,14 +16,14 @@ export type MusicPlayer = {
 type Options = {
   broadcasterId?: string
   botId: string
-  player: MusicPlayer
+  getPlayer: () => Promise<MusicPlayer>
 }
 
 const describe = (track: Track) => `${track.title} by ${track.artist}`
 
 export async function handleCommand(
   event: EventPayload<"chatMessage">,
-  { broadcasterId, botId, player }: Options
+  { broadcasterId, botId, getPlayer }: Options
 ): Promise<string | null> {
   if (
     !broadcasterId ||
@@ -41,42 +41,33 @@ export async function handleCommand(
         if (command.query.length > 180) {
           return "That request is a little too long."
         }
-        if ((await player.queue()).length >= 20) {
-          return "The queue is full. Give it a few songs!"
-        }
-
+        const player = await getPlayer()
         const track = await player.request(command.query)
         return track
           ? `Added ${describe(track)} to the queue!`
           : "I couldn't find that song."
       }
-
       case "queue": {
-        const tracks = await player.queue()
+        const tracks = await (await getPlayer()).queue()
         return tracks.length
           ? `Up next: ${tracks.slice(0, 3).map(describe).join(" | ")}`
           : "The queue is empty. Any requests?"
       }
-
       case "current": {
-        const track = await player.current()
+        const track = await (await getPlayer()).current()
         return track
           ? `Now playing: ${describe(track)}`
           : "Nothing is playing right now."
       }
-
       case "skip": {
         const authorised =
           event.chatter_user_id === broadcasterId ||
           event.badges?.some((b) => b.set_id === "moderator")
-
         if (!authorised) return "Nice try. Mods and the streamer only. 😉"
-
-        return (await player.skip())
+        return (await (await getPlayer()).skip())
           ? "Next song coming up!"
           : "There's nothing to skip."
       }
-
       case "help":
         return "Try 'Cleo play <song>', 'Cleo what's next?' or 'Cleo what's playing?'"
     }

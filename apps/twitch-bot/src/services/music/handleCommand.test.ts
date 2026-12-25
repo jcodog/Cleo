@@ -33,7 +33,8 @@ function setup(overrides: Partial<MusicPlayer> = {}) {
     current: mock.fn(overrides.current ?? (async () => track)),
     skip: mock.fn(overrides.skip ?? (async () => true)),
   }
-  const options = { broadcasterId: "1", botId: "3", player }
+  const getPlayer = mock.fn(async () => player)
+  const options = { broadcasterId: "1", botId: "3", getPlayer }
   return { player, options }
 }
 
@@ -158,19 +159,39 @@ function message(text: string, id: string, user = "2", channel = "1") {
   return { ...event(text, user, channel), message_id: id }
 }
 
-test("rejects oversized requests and a full queue", async () => {
-  const { options, player } = setup({
-    queue: async () => Array.from({ length: 20 }, () => track),
-  })
-  assert.match(
-    (await handleCommand(event(`Cleo play ${"a".repeat(181)}`), options)) ?? "",
-    /too long/
-  )
-  assert.match(
-    (await handleCommand(event("Cleo play Test Song"), options)) ?? "",
-    /queue is full/
-  )
+test("only obtains a player for eligible playback commands", async () => {
+  const { options, player } = setup()
+  for (const text of [
+    "Hello Cleo",
+    "Cleo help",
+    "Cleo skip",
+    `Cleo play ${"a".repeat(181)}`,
+  ]) {
+    await handleCommand(event(text), options)
+  }
+  assert.equal(options.getPlayer.mock.callCount(), 0)
+  assert.equal(player.skip.mock.callCount(), 0)
   assert.equal(player.request.mock.callCount(), 0)
+
+  await handleCommand(event("Cleo play Test Song"), options)
+  assert.equal(options.getPlayer.mock.callCount(), 1)
+  assert.equal(player.request.mock.callCount(), 1)
+  assert.equal(player.queue.mock.callCount(), 0)
+})
+
+test("handles unavailable player and releases the command lock", async () => {
+  const { options } = setup()
+  const getPlayer = mock.fn(options.getPlayer)
+  getPlayer.mock.mockImplementationOnce(async () => {
+    throw new Error("Token unavailable")
+  })
+  const handle = createMusicCommandHandler({ ...options, getPlayer })
+  assert.equal(
+    await handle(message("Cleo queue", "first"), 0),
+    "Music controls are unavailable right now."
+  )
+  assert.notEqual(await handle(message("Cleo queue", "second"), 2_000), null)
+  assert.equal(getPlayer.mock.callCount(), 2)
 })
 
 test("factory ignores disabled, unrelated and unapproved messages", async () => {
