@@ -42,16 +42,25 @@ const toTrack = (value: z.infer<typeof item>) =>
 
 export function createSpotifyPlayer(
   accessToken: string,
-  fetcher: typeof fetch = fetch
+  fetcher: typeof fetch = fetch,
+  shutdown?: AbortSignal,
+  onRateLimit?: (delayMs: number) => void
 ) {
   async function call(path: string, method: "GET" | "POST" = "GET") {
+    shutdown?.throwIfAborted()
+    const timeout = AbortSignal.timeout(5_000)
     const response = await fetcher(`https://api.spotify.com/v1${path}`, {
       method,
       headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(5_000),
+      signal: shutdown ? AbortSignal.any([shutdown, timeout]) : timeout,
       redirect: "error",
     })
 
+    if (response.status === 429 && onRateLimit) {
+      const header = response.headers.get("retry-after")
+      const seconds = header && /^\d+$/.test(header) ? Number(header) : 30
+      onRateLimit(Math.max(1, Math.min(seconds, 86_400)) * 1000)
+    }
     if (!response.ok) {
       throw new Error(`Spotify request failed (${response.status})`)
     }

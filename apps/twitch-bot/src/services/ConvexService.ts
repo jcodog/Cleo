@@ -272,7 +272,7 @@ export class ConvexService {
   async spotifyAccessToken(broadcasterId: string): Promise<string | null> {
     return z
       .string()
-      .min(1)
+      .regex(/^\S+$/)
       .nullable()
       .parse(
         await this.action("twitchMusicActions:accessToken", { broadcasterId })

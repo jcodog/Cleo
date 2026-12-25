@@ -70,12 +70,17 @@ export class TwitchClient {
         ? createMusicCommandHandler({
             broadcasterId: pilot,
             botId: config.TWITCH_BOT_USER_ID,
-            getPlayer: async () => {
+            getPlayer: async (onRateLimit) => {
               const token = await convex.spotifyAccessToken(pilot)
               if (!token || this.shutdown.signal.aborted) {
                 throw new Error("Spotify unavailable")
               }
-              return createSpotifyPlayer(token, request)
+              return createSpotifyPlayer(
+                token,
+                request,
+                this.shutdown.signal,
+                onRateLimit
+              )
             },
           })
         : undefined
@@ -86,6 +91,7 @@ export class TwitchClient {
         announcements,
         music: music
           ? async (event) => {
+              if (this.shutdown.signal.aborted) return
               const reply = await music(event)
               if (!reply || this.shutdown.signal.aborted) return
 

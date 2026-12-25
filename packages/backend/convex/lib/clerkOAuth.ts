@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { normalizeClerkUserData, type ClerkUserData } from "./clerkUserData"
 
 const CLERK_API_BASE_URL = "https://api.clerk.com/v1"
@@ -135,19 +136,52 @@ export function getClerkTwitchAccessToken(
   return getClerkProviderAccessToken(clerkUserId, "twitch")
 }
 
+type SpotifyGrant = { externalAccountId: string; scopes: readonly string[] }
+
+function validateSpotifyToken(
+  tokens: ClerkOAuthToken[],
+  spotify: SpotifyGrant
+): ClerkProviderAccessTokenResult {
+  const grant = z
+    .object({
+      provider: z.enum(["spotify", "oauth_spotify"]),
+      external_account_id: z.literal(spotify.externalAccountId),
+      token: z.string().regex(/^\S+$/),
+      scopes: z.array(z.string()),
+      expires_at: z.number().int().positive().optional(),
+    })
+    .safeParse(tokens[0])
+  if (
+    tokens.length !== 1 ||
+    !grant.success ||
+    !spotify.scopes.every((scope) => grant.data.scopes.includes(scope))
+  )
+    return { status: "tokenUnavailable" }
+  const expiry = grant.data.expires_at
+  if (
+    expiry !== undefined &&
+    (expiry < 1_000_000_000_000 ? expiry * 1000 : expiry) <= Date.now()
+  )
+    return { status: "tokenUnavailable" }
+  return { status: "ready", accessToken: grant.data.token }
+}
+
 export async function getClerkProviderAccessToken(
   clerkUserId: string,
-  provider: "discord" | "twitch" | "spotify"
+  provider: "discord" | "twitch" | SpotifyGrant
 ): Promise<ClerkProviderAccessTokenResult> {
   const secret = process.env.CLERK_SECRET_KEY
   if (!secret) return { status: "secretUnavailable" }
-  return fetchClerkOAuthToken(clerkUserId, `oauth_${provider}`, secret)
+  return typeof provider === "string"
+    ? fetchClerkOAuthToken(clerkUserId, `oauth_${provider}`, secret)
+    : fetchClerkOAuthToken(clerkUserId, "oauth_spotify", secret, provider)
 }
 
 async function fetchClerkOAuthToken(
   clerkUserId: string,
   provider: string,
-  clerkSecretKey: string
+  clerkSecretKey: string,
+  spotify?: SpotifyGrant
 ): Promise<ClerkProviderAccessTokenResult> {
   let response: Response
 
@@ -187,6 +221,18 @@ async function fetchClerkOAuthToken(
 
   if (tokens === null) {
     return { status: "providerUnavailable" }
+  }
+
+  if (spotify) {
+    if (
+      typeof json === "object" &&
+      json !== null &&
+      "total_count" in json &&
+      json.total_count !== 1
+    ) {
+      return { status: "tokenUnavailable" }
+    }
+    return validateSpotifyToken(tokens, spotify)
   }
 
   const accessToken = tokens.find((entry) => entry.token)?.token

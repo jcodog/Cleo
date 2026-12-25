@@ -359,6 +359,13 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
   token = "test-spotify-token"
   abortOnToken = true
   await chat("Cleo what's playing?")
+  await chat("Cleo queue")
   assert.equal(calls.length, 4)
   assert.equal(sent.length, 2)
+
+  make("222")
+  rejectSend = false
+  await chat("Cleo skip")
+  assert.equal(calls.length, 4)
+  assert.match(sent.at(-1)!, /Mods/)
 })

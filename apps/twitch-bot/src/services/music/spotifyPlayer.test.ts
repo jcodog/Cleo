@@ -204,3 +204,44 @@ test("keeps unavailable positions and never trusts external links", async () => 
     expected,
   ])
 })
+
+test("reports bounded backoff without retrying a POST", async () => {
+  for (const [header, expected] of [
+    ["45", 45000],
+    ["bad", 30000],
+    ["999999", 86400000],
+  ] as const) {
+    const delays: number[] = []
+    const player = createSpotifyPlayer(
+      "test",
+      httpFake(
+        () =>
+          new Response(null, {
+            status: 429,
+            headers: { "Retry-After": header },
+          })
+      ),
+      undefined,
+      (delay) => delays.push(delay)
+    )
+    await assert.rejects(player.skip(), /429/)
+    assert.deepEqual(delays, [expected])
+  }
+})
+
+test("shutdown during search cancels the signal and prevents enqueue", async () => {
+  const stop = new AbortController()
+  let calls = 0
+  const player = createSpotifyPlayer(
+    "test",
+    httpFake((url, init) => {
+      calls++
+      stop.abort()
+      assert.ok(init.signal?.aborted)
+      return json({ tracks: { items: [track] } })
+    }),
+    stop.signal
+  )
+  await assert.rejects(player.request("song"), { name: "AbortError" })
+  assert.equal(calls, 1)
+})

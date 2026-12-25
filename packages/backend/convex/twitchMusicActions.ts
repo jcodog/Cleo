@@ -53,7 +53,7 @@ export const accessToken = action({
         account.provider === "oauth_spotify" || account.provider === "spotify"
     )
     const account = spotify[0]
-    if (spotify.length !== 1 || !account) return null
+    if (spotify.length !== 1 || !account?.id?.trim()) return null
 
     const approved = account.approved_scopes ?? account.approvedScopes
     const scopes = Array.isArray(approved)
@@ -61,7 +61,10 @@ export const accessToken = action({
       : (approved ?? "").split(/[\s,]+/)
     if (!playbackScopes.every((scope) => scopes.includes(scope))) return null
 
-    const token = await getClerkProviderAccessToken(clerkUserId, "spotify")
+    const token = await getClerkProviderAccessToken(clerkUserId, {
+      externalAccountId: account.id,
+      scopes: playbackScopes,
+    })
     return token.status === "ready" ? token.accessToken : null
   },
 })

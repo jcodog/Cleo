@@ -21,7 +21,11 @@ const scopes = [
   "user-read-currently-playing",
 ]
 const twitch = { provider: "oauth_twitch", provider_user_id: "222" }
-const spotify = { provider: "oauth_spotify", approved_scopes: scopes }
+const spotify = {
+  id: "eac_spotify",
+  provider: "oauth_spotify",
+  approved_scopes: scopes,
+}
 const valid = { id: "user_pilot", external_accounts: [twitch, spotify] }
 
 test("worker token broker fails closed and checks current Clerk links", async (tc) => {
@@ -29,29 +33,37 @@ test("worker token broker fails closed and checks current Clerk links", async (t
   const calls: string[] = []
   let clerkUser: unknown = valid
   let tokenStatus = 200
+  const grant = {
+    token: "test-spotify-token",
+    provider: "oauth_spotify",
+    external_account_id: spotify.id,
+    scopes,
+    expires_at: Date.now() + 60000,
+  }
+  let tokens: unknown = [grant]
 
-  tc.mock.method(
-    globalThis,
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      calls.push(url)
-      assert.equal(
-        new Headers(init?.headers).get("Authorization"),
-        "Bearer test-only-clerk-secret"
-      )
-      if (url === "https://api.clerk.com/v1/users/user_pilot") {
-        return Response.json(clerkUser)
-      }
-      assert.equal(
-        url,
-        "https://api.clerk.com/v1/users/user_pilot/oauth_access_tokens/oauth_spotify"
-      )
-      return Response.json([{ token: "test-spotify-token" }], {
-        status: tokenStatus,
-      })
+  const original = globalThis.fetch
+  tc.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    calls.push(url)
+    assert.equal(
+      new Headers(init?.headers).get("Authorization"),
+      "Bearer test-only-clerk-secret"
+    )
+    if (url === "https://api.clerk.com/v1/users/user_pilot") {
+      return Response.json(clerkUser)
     }
-  )
+    assert.equal(
+      url,
+      "https://api.clerk.com/v1/users/user_pilot/oauth_access_tokens/oauth_spotify"
+    )
+    return Response.json(tokens, {
+      status: tokenStatus,
+    })
+  }
 
   await assert.rejects(
     t.action(api.twitchMusicActions.accessToken, {
@@ -99,6 +111,7 @@ test("worker token broker fails closed and checks current Clerk links", async (t
     },
     { ...valid, external_accounts: [twitch, twitch, spotify] },
     { ...valid, external_accounts: [twitch] },
+    { ...valid, external_accounts: [twitch, { ...spotify, id: null }] },
     { ...valid, external_accounts: [twitch, spotify, spotify] },
     {
       ...valid,
@@ -124,6 +137,24 @@ test("worker token broker fails closed and checks current Clerk links", async (t
     assert.equal(calls.length, 2)
   }
 
+  for (tokens of [
+    [grant, grant],
+    { data: [grant, grant] },
+    { data: [grant], total_count: 2 },
+    [{ ...grant, external_account_id: "eac_old" }],
+    [{ ...grant, provider: "oauth_twitch" }],
+    [{ ...grant, scopes: [] }],
+    [{ ...grant, token: " " }],
+    [{ ...grant, expires_at: Date.now() - 1 }],
+    [{ ...grant, expires_at: Math.floor(Date.now() / 1000) - 1 }],
+  ]) {
+    assert.equal(await t.action(api.twitchMusicActions.accessToken, args), null)
+  }
+  tokens = { data: [grant] }
+  assert.equal(
+    await t.action(api.twitchMusicActions.accessToken, args),
+    grant.token
+  )
   tokenStatus = 404
   assert.equal(await t.action(api.twitchMusicActions.accessToken, args), null)
   await t.run((ctx) => ctx.db.patch(userId, { status: "disabled" }))

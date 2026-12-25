@@ -304,3 +304,18 @@ test("keeps whole graphemes and links for the first three queue slots", async ()
     /[\u{1F469}\u{1F4BB}\u200D\p{Cs}]/u
   )
 })
+
+test("rate limits block token retrieval until a new command after expiry", async (tc) => {
+  const { options, player } = setup()
+  tc.mock.method(performance, "now", () => 1000)
+  const getPlayer = mock.fn(async (pause: (ms: number) => void) => {
+    pause(30000)
+    return player
+  })
+  const handle = createMusicCommandHandler({ ...options, getPlayer })
+  await handle(message("Cleo queue", "a"), 0)
+  assert.equal(await handle(message("Cleo queue", "b"), 30999), null)
+  assert.equal(getPlayer.mock.callCount(), 1)
+  await handle(message("Cleo queue", "c"), 31000)
+  assert.equal(getPlayer.mock.callCount(), 2)
+})

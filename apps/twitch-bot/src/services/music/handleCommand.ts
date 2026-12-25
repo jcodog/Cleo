@@ -17,7 +17,7 @@ export type MusicPlayer = {
 type Options = {
   broadcasterId?: string
   botId: string
-  getPlayer: () => Promise<MusicPlayer>
+  getPlayer: (onRateLimit: (delayMs: number) => void) => Promise<MusicPlayer>
 }
 
 const segments = new Intl.Segmenter()
@@ -62,7 +62,11 @@ function describe(prefix: string, tracks: readonly (Track | null)[]) {
 
 export async function handleCommand(
   event: EventPayload<"chatMessage">,
-  { broadcasterId, botId, getPlayer }: Options
+  {
+    broadcasterId,
+    botId,
+    getPlayer,
+  }: Omit<Options, "getPlayer"> & { getPlayer: () => Promise<MusicPlayer> }
 ): Promise<string | null> {
   if (
     !broadcasterId ||
@@ -121,6 +125,11 @@ export function createMusicCommandHandler(options: Options) {
   let busy = false
   let nextCommandAt = 0
 
+  const getPlayer = () =>
+    options.getPlayer((delayMs) => {
+      nextCommandAt = Math.max(nextCommandAt, performance.now() + delayMs)
+    })
+
   return async (
     event: EventPayload<"chatMessage">,
     now = performance.now()
@@ -152,7 +161,7 @@ export function createMusicCommandHandler(options: Options) {
     busy = true
     nextCommandAt = now + 2_000
     try {
-      return await handleCommand(event, options)
+      return await handleCommand(event, { ...options, getPlayer })
     } finally {
       busy = false
     }
