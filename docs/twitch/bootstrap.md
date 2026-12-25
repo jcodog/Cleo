@@ -53,6 +53,8 @@ Secret rotation requires recreating affected subscriptions after updating both s
 
 ## E. Install VPS host contract 3
 
+Before activating Twitch 0.2.0, refresh the host tooling on existing contract 3 installations. The previous validator accepts only 0.1.0. Activation checks the installed validator against the reviewed workflow revision. The updated validator accepts both versions for rollback.
+
 1. Review `ops/twitch/bootstrap-host.sh`, the systemd unit, ingress example and sudoers file from a trusted checkout. Use the existing `cleo` and `github-runner` accounts. Run `sudo bash ops/twitch/bootstrap-host.sh` only during the separately authorized production rollout. It installs contract 3 and SHA256-verified Linux x64 Node `v24.15.0`, enables the service without starting it, and installs `/usr/local/libexec/cleo/twitch/eventsub.nginx.example` without activating ingress.
 2. Restart the runner session so `cleo-deploy` and `cleo-runtime` memberships take effect. The runtime cannot write releases or use deployment privileges.
 3. Populate `/etc/cleo/twitch-bot.env` privately, `root:cleo`, mode `0640`, using the reviewed example. Required runtime names are:

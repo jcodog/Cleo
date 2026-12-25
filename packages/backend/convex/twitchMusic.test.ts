@@ -33,6 +33,7 @@ test("worker token broker fails closed and checks current Clerk links", async (t
   const calls: string[] = []
   let clerkUser: unknown = valid
   let tokenStatus = 200
+  let conflict: unknown
   const grant = {
     token: "test-spotify-token",
     provider: "oauth_spotify",
@@ -60,6 +61,8 @@ test("worker token broker fails closed and checks current Clerk links", async (t
       url,
       "https://api.clerk.com/v1/users/user_pilot/oauth_access_tokens/oauth_spotify"
     )
+    if (conflict && calls.length === 2)
+      return Response.json(conflict, { status: 409 })
     return Response.json(tokens, {
       status: tokenStatus,
     })
@@ -155,6 +158,33 @@ test("worker token broker fails closed and checks current Clerk links", async (t
     await t.action(api.twitchMusicActions.accessToken, args),
     grant.token
   )
+  const locked = { errors: [{ code: "resource_locked" }] }
+  for (const [first, status, body, expected, count] of [
+    [locked, 200, [grant], grant.token, 3],
+    [locked, 409, locked, null, 3],
+    [locked, 200, [grant, grant], null, 3],
+    [locked, 200, [{ ...grant, external_account_id: "old" }], null, 3],
+    [{ errors: [{ code: "other" }] }, 200, [grant], null, 2],
+    [
+      { errors: [{ code: "resource_locked" }, { code: "other" }] },
+      200,
+      [grant],
+      null,
+      2,
+    ],
+    [undefined, 503, locked, null, 2],
+  ] as const) {
+    calls.length = 0
+    conflict = first
+    tokenStatus = status
+    tokens = body
+    assert.equal(
+      await t.action(api.twitchMusicActions.accessToken, args),
+      expected
+    )
+    assert.equal(calls.length, count)
+    if (count === 3) assert.equal(calls[2], calls[1])
+  }
   tokenStatus = 404
   assert.equal(await t.action(api.twitchMusicActions.accessToken, args), null)
   await t.run((ctx) => ctx.db.patch(userId, { status: "disabled" }))

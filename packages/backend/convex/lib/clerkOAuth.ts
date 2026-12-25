@@ -186,17 +186,23 @@ async function fetchClerkOAuthToken(
   let response: Response
 
   try {
-    response = await fetch(
-      `${CLERK_API_BASE_URL}/users/${encodeURIComponent(
-        clerkUserId
-      )}/oauth_access_tokens/${provider}`,
-      {
-        headers: {
-          Authorization: `Bearer ${clerkSecretKey}`,
-        },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      }
-    )
+    const url = `${CLERK_API_BASE_URL}/users/${encodeURIComponent(clerkUserId)}/oauth_access_tokens/${provider}`
+    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    const init = {
+      headers: { Authorization: `Bearer ${clerkSecretKey}` },
+      signal,
+    }
+    response = await fetch(url, init)
+    if (spotify && response.status === 409) {
+      const locked = z.object({
+        errors: z.tuple([z.object({ code: z.literal("resource_locked") })]),
+      })
+      if (!locked.safeParse(await response.json()).success)
+        return { status: "providerUnavailable" }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      signal.throwIfAborted()
+      response = await fetch(url, init)
+    }
   } catch {
     return { status: "providerUnavailable" }
   }

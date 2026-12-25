@@ -20,6 +20,15 @@ type Options = {
   getPlayer: (onRateLimit: (delayMs: number) => void) => Promise<MusicPlayer>
 }
 
+const maxQueryLength = 180
+
+function canSkip(event: EventPayload<"chatMessage">) {
+  return (
+    event.chatter_user_id === event.broadcaster_user_id ||
+    event.badges?.some((badge) => badge.set_id === "moderator")
+  )
+}
+
 const segments = new Intl.Segmenter()
 
 function shorten(text: string, limit: number) {
@@ -81,7 +90,7 @@ export async function handleCommand(
   try {
     switch (command.type) {
       case "request": {
-        if (command.query.length > 180) {
+        if (command.query.length > maxQueryLength) {
           return "That request is a little too long."
         }
         const player = await getPlayer()
@@ -103,16 +112,13 @@ export async function handleCommand(
           : "Nothing is playing right now."
       }
       case "skip": {
-        const authorised =
-          event.chatter_user_id === broadcasterId ||
-          event.badges?.some((b) => b.set_id === "moderator")
-        if (!authorised) return "Nice try. Mods and the streamer only. 😉"
+        if (!canSkip(event)) return "Nice try. Mods and the streamer only. 😉"
         return (await (await getPlayer()).skip())
           ? "Next song coming up!"
           : "There's nothing to skip."
       }
       case "help":
-        return "Try 'Cleo play <song>', 'Cleo what's next?' or 'Cleo what's playing?'"
+        return "Try 'Cleo play <song>', 'Cleo what's next?', 'Cleo what's playing?' or 'Cleo skip' (mods and the streamer only)."
     }
   } catch {
     return "Music controls are unavailable right now."
@@ -142,7 +148,8 @@ export function createMusicCommandHandler(options: Options) {
       return null
 
     const command = parseCommand(event.message.text)
-    if (!command || busy || now < nextCommandAt) return null
+    if (!command || (command.type === "skip" && !canSkip(event))) return null
+    if (busy || now < nextCommandAt) return null
 
     for (const [id, expires] of seen) {
       if (expires <= now) seen.delete(id)
@@ -154,7 +161,8 @@ export function createMusicCommandHandler(options: Options) {
         if (expires <= now) cooldowns.delete(id)
       }
       if (cooldowns.has(event.chatter_user_id)) return null
-      cooldowns.set(event.chatter_user_id, now + 60_000)
+      if (command.query.length <= maxQueryLength)
+        cooldowns.set(event.chatter_user_id, now + 60_000)
     }
 
     seen.set(event.message_id, now + 120_000)

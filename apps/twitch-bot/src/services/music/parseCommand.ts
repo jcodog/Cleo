@@ -17,7 +17,7 @@ export function parseCommand(message: string): MusicCommand | null {
     return { type: "request", query: request[1]!.trim() }
   }
 
-  switch (input.toLowerCase().replace(/[?!]$/, "")) {
+  switch (input.toLowerCase().replace(/[?!]+$/, "")) {
     case "queue":
     case "what is next":
     case "what's next":

@@ -3,9 +3,12 @@ import { z } from "zod"
 const label = z
   .string()
   .transform((value) =>
-    value.replace(/[\p{Cs}\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, " ").trim()
+    value
+      .replace(/[\u00ad\u200b\u2060-\u2064\u206a-\u206f\ufeff]/gu, "")
+      .replace(/[\p{Cs}\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, " ")
+      .trim()
   )
-  .pipe(z.string().min(1))
+  .pipe(z.string().regex(/[^\s\p{Default_Ignorable_Code_Point}]/u))
 
 const track = z.object({
   type: z.literal("track"),

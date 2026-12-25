@@ -34,3 +34,17 @@ test("recognises alternative command phrases", () => {
   assert.deepEqual(parseCommand("Cleo what is playing"), { type: "current" })
   assert.deepEqual(parseCommand("Cleo next song"), { type: "skip" })
 })
+
+test("strips repeated punctuation only from fixed phrases", () => {
+  for (const phrase of ["what's next", "current song", "next song", "help"]) {
+    assert.deepEqual(
+      parseCommand("Cleo " + phrase + "?!?!!"),
+      parseCommand("Cleo " + phrase)
+    )
+  }
+  assert.deepEqual(parseCommand("Cleo queue Why?!"), {
+    type: "request",
+    query: "Why?!",
+  })
+  assert.equal(parseCommand("Cleo skip?! now"), null)
+})

@@ -245,3 +245,28 @@ test("shutdown during search cancels the signal and prevents enqueue", async () 
   await assert.rejects(player.request("song"), { name: "AbortError" })
   assert.equal(calls, 1)
 })
+
+test("discards invisible labels while preserving emoji and script joiners", async () => {
+  const hidden = "\u200b\u2060\u00ad\ufeff"
+  const title = "\u{1f469}\u200d\u{1f4bb} \u2764\ufe0f"
+  const queue = [
+    { ...track, name: hidden },
+    { ...track, name: "\u200d\ufe0f" },
+    { ...track, artists: [{ name: hidden }] },
+    {
+      ...track,
+      name: hidden + title,
+      artists: [{ name: "A" + hidden + "B\u200cC" }],
+    },
+  ]
+  const player = createSpotifyPlayer(
+    "test",
+    httpFake(() => json({ queue }))
+  )
+  assert.deepEqual(await player.queue(), [
+    null,
+    null,
+    null,
+    { ...expected, title, artist: "AB\u200cC" },
+  ])
+})

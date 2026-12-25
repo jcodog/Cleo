@@ -143,7 +143,7 @@ test("shows help", async () => {
   const { options } = setup()
   assert.match(
     (await handleCommand(event("Cleo help"), options)) ?? "",
-    /Cleo play/
+    /Cleo play.*Cleo skip.*mods and the streamer only/i
   )
 })
 
@@ -319,4 +319,41 @@ test("rate limits block token retrieval until a new command after expiry", async
   assert.equal(getPlayer.mock.callCount(), 1)
   await handle(message("Cleo queue", "c"), 31000)
   assert.equal(getPlayer.mock.callCount(), 2)
+})
+
+test("viewer skips cannot reserve a slot or trigger chat replies", async () => {
+  const { options, player } = setup()
+  const handle = createMusicCommandHandler(options)
+  for (const text of ["Cleo skip", "Cleo next song?!"]) {
+    assert.equal(await handle(message(text, "first"), 0), null)
+  }
+  assert.equal(options.getPlayer.mock.callCount(), 0)
+  const mod = {
+    ...event("Cleo skip", "2", "1", [{ set_id: "moderator" }]),
+    message_id: "first",
+  }
+  assert.equal(await handle(mod, 0), "Next song coming up!")
+  const owner = message("Cleo next song", "second", "1")
+  assert.equal(await handle(owner, 1999), null)
+  assert.equal(await handle(mod, 2000), null)
+  assert.equal(await handle(owner, 2000), "Next song coming up!")
+  assert.equal(player.skip.mock.callCount(), 2)
+})
+
+test("overlong requests keep reply throttling and dedup but allow a corrected request", async () => {
+  const { options, player } = setup()
+  const handle = createMusicCommandHandler(options)
+  const long = message("Cleo play " + "a".repeat(181), "long")
+  const valid = message("Cleo play " + "a".repeat(180), "valid")
+  assert.match((await handle(long, 0)) ?? "", /too long/)
+  assert.equal(await handle(valid, 1999), null)
+  assert.equal(await handle(long, 2000), null)
+  assert.equal(options.getPlayer.mock.callCount(), 0)
+  assert.match((await handle(valid, 2000)) ?? "", /Added/)
+  assert.equal(await handle(message("Cleo play again", "early"), 61999), null)
+  assert.match(
+    (await handle(message("Cleo play again", "again"), 62000)) ?? "",
+    /Added/
+  )
+  assert.equal(player.request.mock.callCount(), 2)
 })

@@ -56,6 +56,23 @@ test("provider token helper uses exact trusted endpoint with bounded fetch and k
         reason: discordReason,
       })
     }
+    let conflicts = 0
+    globalThis.fetch = async () => {
+      conflicts++
+      return Response.json(
+        { errors: [{ code: "resource_locked" }] },
+        { status: 409 }
+      )
+    }
+    assert.equal(
+      (await getClerkTwitchAccessToken("user")).status,
+      "providerUnavailable"
+    )
+    assert.equal(
+      (await getClerkDiscordAccessToken("user")).status,
+      "unavailable"
+    )
+    assert.equal(conflicts, 2)
     globalThis.fetch = async () => new Response("malformed")
     assert.deepEqual(await getClerkTwitchAccessToken("user"), {
       status: "providerUnavailable",
