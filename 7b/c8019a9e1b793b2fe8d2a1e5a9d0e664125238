@@ -1,0 +1,42 @@
+apps/twitch-bot/src/services/ConvexService.ts
+  s_1904330f82e74c::t_dd15c784f1e005 275
+apps/twitch-bot/src/services/music/spotifyPlayer.ts
+  s_1904330f82e74c::t_abed1293e04423 45-47,50-51,55,59-63
+packages/backend/convex/twitchMusic.test.ts
+  s_1904330f82e74c::t_974137f4662b2b 24-28,36-43,45-57,59-66,114,140-157
+apps/twitch-bot/src/services/music/spotifyPlayer.test.ts
+  s_1904330f82e74c::t_abed1293e04423 208-211,213-220,222-224,226-247
+  s_1904330f82e74c::t_cd7da4539aaf54 207,212,221,225
+apps/twitch-bot/src/services/music/handleCommand.ts
+  s_1904330f82e74c::t_abed1293e04423 20,65-67,69,128,130-132,164
+  s_1904330f82e74c::t_031a945db23ce4 68,129
+apps/twitch-bot/src/classes/TwitchClient.ts
+  s_1904330f82e74c::t_abed1293e04423 73,78-83,94
+packages/backend/convex/lib/clerkOAuth.ts
+  s_1904330f82e74c::t_dd15c784f1e005 1,139-140,171,175-177,183-184,226-227,233
+  s_1904330f82e74c::t_974137f4662b2b 141-168,228-232,234-235
+  s_1904330f82e74c::t_184134aa3b12e1 236-237
+packages/backend/convex/twitchMusicActions.ts
+  s_1904330f82e74c::t_dd15c784f1e005 56,64-67
+apps/twitch-bot/src/services/music/handleCommand.test.ts
+  s_1904330f82e74c::t_abed1293e04423 308-321
+  s_1904330f82e74c::t_66cbd83a4cd385 307
+apps/twitch-bot/src/classes/TwitchClient.test.ts
+  s_1904330f82e74c::t_dd15c784f1e005 362,365-370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7bc8019a9e1b793b2fe8d2a1e5a9d0e664125238",
+  "prompts": {},
+  "sessions": {
+    "s_1904330f82e74c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ae28-2dbc-7123-aaef-5e9cffc32367",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
