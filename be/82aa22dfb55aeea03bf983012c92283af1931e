@@ -1,0 +1,30 @@
+apps/twitch-bot/src/services/ConvexService.test.ts
+  h_2bc691fceb4fe5 239-268
+apps/twitch-bot/src/services/ConvexService.ts
+  h_2bc691fceb4fe5 271-281
+packages/backend/convex/_generated/api.d.ts
+  h_2bc691fceb4fe5 3642-3649,8959-8966
+packages/backend/convex/lib/clerkOAuth.ts
+  h_2bc691fceb4fe5 140
+packages/backend/convex/tsconfig.json
+  h_2bc691fceb4fe5 17
+packages/backend/convex/twitchMusic.test.ts
+  h_2bc691fceb4fe5 1-133
+packages/backend/convex/twitchMusic.ts
+  h_2bc691fceb4fe5 1-15
+packages/backend/convex/twitchMusicActions.ts
+  h_2bc691fceb4fe5 1-67
+packages/env/src/backend.ts
+  h_2bc691fceb4fe5 45-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be82aa22dfb55aeea03bf983012c92283af1931e",
+  "prompts": {},
+  "humans": {
+    "h_2bc691fceb4fe5": {
+      "author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
