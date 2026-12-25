@@ -137,7 +137,7 @@ export function getClerkTwitchAccessToken(
 
 export async function getClerkProviderAccessToken(
   clerkUserId: string,
-  provider: "discord" | "twitch"
+  provider: "discord" | "twitch" | "spotify"
 ): Promise<ClerkProviderAccessTokenResult> {
   const secret = process.env.CLERK_SECRET_KEY
   if (!secret) return { status: "secretUnavailable" }

@@ -3639,6 +3639,14 @@ export declare const api: {
       null
     >;
   };
+  twitchMusicActions: {
+    accessToken: FunctionReference<
+      "action",
+      "public",
+      { broadcasterId: string; secret: string },
+      string | null
+    >;
+  };
   twitchTimerActions: {
     begin: FunctionReference<
       "action",
@@ -8946,6 +8954,14 @@ export declare const internal: {
       "internal",
       { cursor: string; key: string; userId: Id<"users"> },
       null
+    >;
+  };
+  twitchMusic: {
+    accountEnabled: FunctionReference<
+      "query",
+      "internal",
+      { clerkUserId: string },
+      boolean
     >;
   };
   twitchTimers: {
