@@ -38,6 +38,13 @@ export async function handleCommand(
   try {
     switch (command.type) {
       case "request": {
+        if (command.query.length > 180) {
+          return "That request is a little too long."
+        }
+        if ((await player.queue()).length >= 20) {
+          return "The queue is full. Give it a few songs!"
+        }
+
         const track = await player.request(command.query)
         return track
           ? `Added ${describe(track)} to the queue!`
@@ -75,5 +82,53 @@ export async function handleCommand(
     }
   } catch {
     return "Music controls are unavailable right now."
+  }
+}
+
+export function createMusicCommandHandler(options: Options) {
+  const seen = new Map<string, number>()
+  const cooldowns = new Map<string, number>()
+  let busy = false
+  let nextCommandAt = 0
+
+  return async (
+    event: EventPayload<"chatMessage">,
+    now = Date.now()
+  ): Promise<string | null> => {
+    if (
+      !options.broadcasterId ||
+      event.broadcaster_user_id !== options.broadcasterId ||
+      event.chatter_user_id === options.botId
+    )
+      return null
+
+    const command = parseCommand(event.message.text)
+    if (!command) return null
+
+    for (const [id, expires] of seen) {
+      if (expires <= now) seen.delete(id)
+    }
+    if (seen.has(event.message_id) || seen.size >= 2048) return null
+    seen.set(event.message_id, now + 120_000)
+
+    if (busy || now < nextCommandAt) return null
+
+    if (command.type === "request") {
+      for (const [id, expires] of cooldowns) {
+        if (expires <= now) cooldowns.delete(id)
+      }
+      if (cooldowns.has(event.chatter_user_id) || cooldowns.size >= 1024) {
+        return null
+      }
+      cooldowns.set(event.chatter_user_id, now + 60_000)
+    }
+
+    busy = true
+    nextCommandAt = now + 2_000
+    try {
+      return await handleCommand(event, options)
+    } finally {
+      busy = false
+    }
   }
 }

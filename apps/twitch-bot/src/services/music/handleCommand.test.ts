@@ -1,7 +1,11 @@
 import { test, mock } from "node:test"
 import assert from "node:assert/strict"
 import { eventDefinitions } from "@workspace/shared/twitchEventSub"
-import { handleCommand, type MusicPlayer } from "./handleCommand"
+import {
+  handleCommand,
+  createMusicCommandHandler,
+  type MusicPlayer,
+} from "./handleCommand"
 
 const track = { title: "Test Song", artist: "Test Artist" }
 
@@ -148,4 +152,103 @@ test("handles provider failures", async () => {
     await handleCommand(event("Cleo play Test Song"), options),
     "Music controls are unavailable right now."
   )
+})
+
+function message(text: string, id: string, user = "2", channel = "1") {
+  return { ...event(text, user, channel), message_id: id }
+}
+
+test("rejects oversized requests and a full queue", async () => {
+  const { options, player } = setup({
+    queue: async () => Array.from({ length: 20 }, () => track),
+  })
+  assert.match(
+    (await handleCommand(event(`Cleo play ${"a".repeat(181)}`), options)) ?? "",
+    /too long/
+  )
+  assert.match(
+    (await handleCommand(event("Cleo play Test Song"), options)) ?? "",
+    /queue is full/
+  )
+  assert.equal(player.request.mock.callCount(), 0)
+})
+
+test("factory ignores disabled, unrelated and unapproved messages", async () => {
+  const { options, player } = setup()
+  const disabled = createMusicCommandHandler({
+    ...options,
+    broadcasterId: undefined,
+  })
+  const handle = createMusicCommandHandler(options)
+
+  assert.equal(await disabled(message("Cleo queue", "1"), 0), null)
+  assert.equal(await handle(message("Cleo queue", "2", "2", "4"), 0), null)
+  assert.equal(await handle(message("Cleo queue", "3", "3"), 0), null)
+  assert.equal(await handle(message("Hello Cleo", "4"), 0), null)
+  assert.equal(player.queue.mock.callCount(), 0)
+})
+
+test("deduplicates events and expires them", async () => {
+  const { options, player } = setup()
+  const handle = createMusicCommandHandler(options)
+  const chat = message("Cleo queue", "same-id")
+
+  assert.notEqual(await handle(chat, 0), null)
+  assert.equal(await handle(chat, 2_000), null)
+  assert.notEqual(await handle(chat, 120_000), null)
+  assert.equal(player.queue.mock.callCount(), 2)
+})
+
+test("enforces channel and viewer cooldowns", async () => {
+  const { options, player } = setup()
+  const handle = createMusicCommandHandler(options)
+  assert.notEqual(await handle(message("Cleo play Test Song", "1"), 0), null)
+  assert.equal(
+    await handle(message("Cleo play Test Song", "2", "4"), 1_000),
+    null
+  )
+  assert.equal(await handle(message("Cleo play Test Song", "3"), 2_000), null)
+  assert.notEqual(
+    await handle(message("Cleo play Test Song", "4", "4"), 2_000),
+    null
+  )
+  assert.notEqual(
+    await handle(message("Cleo play Test Song", "5"), 60_000),
+    null
+  )
+  assert.equal(player.request.mock.callCount(), 3)
+})
+
+test("suppresses overlapping player operations", async () => {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { options, player } = setup({
+    queue: async () => {
+      await pending
+      return [track]
+    },
+  })
+  const handle = createMusicCommandHandler(options)
+  const first = handle(message("Cleo queue", "1"), 0)
+  assert.equal(await handle(message("Cleo queue", "2"), 2_000), null)
+  release()
+  assert.notEqual(await first, null)
+  assert.notEqual(await handle(message("Cleo queue", "3"), 4_000), null)
+  assert.equal(player.queue.mock.callCount(), 2)
+})
+
+test("bounds replay metadata and recovers after expiry", async () => {
+  const { options, player } = setup()
+  const handle = createMusicCommandHandler(options)
+  for (let i = 0; i < 2048; i++) {
+    await handle(message("Cleo queue", `event-${i}`), 0)
+  }
+  assert.equal(await handle(message("Cleo queue", "overflow"), 2_000), null)
+  assert.notEqual(
+    await handle(message("Cleo queue", "after-expiry"), 120_000),
+    null
+  )
+  assert.equal(player.queue.mock.callCount(), 2)
 })
