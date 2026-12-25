@@ -334,7 +334,7 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
   await chat("Cleo what's playing?", "222", config.TWITCH_BOT_USER_ID)
   await chat("Hello Cleo")
   assert.deepEqual(calls, [])
-  assert.deepEqual(sent, [])
+  assert.equal(sent.length, 0)
 
   await chat("Cleo what's playing?")
   assert.deepEqual(calls, ["/api/action", "/v1/me/player/currently-playing"])

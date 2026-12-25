@@ -99,7 +99,6 @@ export class TwitchClient {
                 .slice(0, 500)
                 .join("")
                 .trim()
-              if (!message) return
 
               try {
                 await api.sendChatMessage(
