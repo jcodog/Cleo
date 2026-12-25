@@ -1,0 +1,79 @@
+import type { EventPayload } from "@workspace/shared/twitchEventSub"
+import { parseCommand } from "./parseCommand"
+
+export type Track = {
+  title: string
+  artist: string
+}
+
+export type MusicPlayer = {
+  request(quest: string): Promise<Track | null>
+  queue(): Promise<readonly Track[]>
+  current(): Promise<Track | null>
+  skip(): Promise<boolean>
+}
+
+type Options = {
+  broadcasterId?: string
+  botId: string
+  player: MusicPlayer
+}
+
+const describe = (track: Track) => `${track.title} by ${track.artist}`
+
+export async function handleCommand(
+  event: EventPayload<"chatMessage">,
+  { broadcasterId, botId, player }: Options
+): Promise<string | null> {
+  if (
+    !broadcasterId ||
+    event.broadcaster_user_id !== broadcasterId ||
+    event.chatter_user_id === botId
+  )
+    return null
+
+  const command = parseCommand(event.message.text)
+  if (!command) return null
+
+  try {
+    switch (command.type) {
+      case "request": {
+        const track = await player.request(command.query)
+        return track
+          ? `Added ${describe(track)} to the queue!`
+          : "I couldn't find that song."
+      }
+
+      case "queue": {
+        const tracks = await player.queue()
+        return tracks.length
+          ? `Up next: ${tracks.slice(0, 3).map(describe).join(" | ")}`
+          : "The queue is empty. Any requests?"
+      }
+
+      case "current": {
+        const track = await player.current()
+        return track
+          ? `Now playing: ${describe(track)}`
+          : "Nothing is playing right now."
+      }
+
+      case "skip": {
+        const authorised =
+          event.chatter_user_id === broadcasterId ||
+          event.badges?.some((b) => b.set_id === "moderator")
+
+        if (!authorised) return "Nice try. Mods and the streamer only. 😉"
+
+        return (await player.skip())
+          ? "Next song coming up!"
+          : "There's nothing to skip."
+      }
+
+      case "help":
+        return "Try 'Cleo play <song', 'Cleo what's next?' or 'Cleo what's playing?'"
+    }
+  } catch {
+    return "Music controls are unavailable right now."
+  }
+}
