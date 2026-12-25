@@ -123,3 +123,35 @@ test("announcement service renders plain outbound text with a maintained app tok
   )
   assert.equal(sent.length, 2)
 })
+
+test("chat dispatch calls moderation and music hooks", async () => {
+  const calls: string[] = []
+  const router = new EventSubRouter(
+    {
+      announcements: {
+        send: async () => {
+          assert.fail("Unexpected announcement")
+        },
+      },
+      convex: {
+        streamOnline: async () => {
+          assert.fail("Unexpected backend call")
+        },
+      },
+      moderation: async () => {
+        calls.push("moderation")
+      },
+      music: async (event) => {
+        calls.push(event.message.text)
+      },
+    },
+    silentLogger
+  )
+  const route = routes.find((route) => route.key === "chatMessage")!
+  await router.dispatch(
+    route.parse({ ...payload, message: { text: "Cleo play Test Song" } }),
+    "chatMessage",
+    "music-event"
+  )
+  assert.deepEqual(calls, ["moderation", "Cleo play Test Song"])
+})

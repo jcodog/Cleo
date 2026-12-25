@@ -239,16 +239,24 @@ test("suppresses overlapping player operations", async () => {
   assert.equal(player.queue.mock.callCount(), 2)
 })
 
-test("bounds replay metadata and recovers after expiry", async () => {
+test("throttled spam cannot block the next eligible command", async () => {
   const { options, player } = setup()
   const handle = createMusicCommandHandler(options)
+  assert.notEqual(await handle(message("Cleo queue", "first"), 0), null)
+
   for (let i = 0; i < 2048; i++) {
-    await handle(message("Cleo queue", `event-${i}`), 0)
+    assert.equal(await handle(message("Cleo queue", `spam-${i}`), 0), null)
   }
-  assert.equal(await handle(message("Cleo queue", "overflow"), 2_000), null)
+
   assert.notEqual(
-    await handle(message("Cleo queue", "after-expiry"), 120_000),
+    await handle(message("Cleo queue", "legitimate"), 2_000),
     null
   )
   assert.equal(player.queue.mock.callCount(), 2)
+})
+
+test("uses a monotonic clock by default", async () => {
+  const { options } = setup()
+  const handle = createMusicCommandHandler(options)
+  assert.notEqual(await handle(message("Cleo queue", "1")), null)
 })

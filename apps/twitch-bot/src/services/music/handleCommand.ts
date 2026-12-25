@@ -78,7 +78,7 @@ export async function handleCommand(
       }
 
       case "help":
-        return "Try 'Cleo play <song', 'Cleo what's next?' or 'Cleo what's playing?'"
+        return "Try 'Cleo play <song>', 'Cleo what's next?' or 'Cleo what's playing?'"
     }
   } catch {
     return "Music controls are unavailable right now."
@@ -93,7 +93,7 @@ export function createMusicCommandHandler(options: Options) {
 
   return async (
     event: EventPayload<"chatMessage">,
-    now = Date.now()
+    now = performance.now()
   ): Promise<string | null> => {
     if (
       !options.broadcasterId ||
@@ -103,26 +103,22 @@ export function createMusicCommandHandler(options: Options) {
       return null
 
     const command = parseCommand(event.message.text)
-    if (!command) return null
+    if (!command || busy || now < nextCommandAt) return null
 
     for (const [id, expires] of seen) {
       if (expires <= now) seen.delete(id)
     }
-    if (seen.has(event.message_id) || seen.size >= 2048) return null
-    seen.set(event.message_id, now + 120_000)
-
-    if (busy || now < nextCommandAt) return null
+    if (seen.has(event.message_id)) return null
 
     if (command.type === "request") {
       for (const [id, expires] of cooldowns) {
         if (expires <= now) cooldowns.delete(id)
       }
-      if (cooldowns.has(event.chatter_user_id) || cooldowns.size >= 1024) {
-        return null
-      }
+      if (cooldowns.has(event.chatter_user_id)) return null
       cooldowns.set(event.chatter_user_id, now + 60_000)
     }
 
+    seen.set(event.message_id, now + 120_000)
     busy = true
     nextCommandAt = now + 2_000
     try {
