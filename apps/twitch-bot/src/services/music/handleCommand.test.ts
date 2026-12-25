@@ -7,7 +7,11 @@ import {
   type MusicPlayer,
 } from "./handleCommand"
 
-const track = { title: "Test Song", artist: "Test Artist" }
+const track = {
+  url: "https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA",
+  title: "Test Song",
+  artist: "Test Artist",
+}
 
 function event(
   text: string,
@@ -64,7 +68,7 @@ test("queues a requested track", async () => {
   const { player, options } = setup()
   assert.equal(
     await handleCommand(event("Cleo play Test Song"), options),
-    "Added Test Song by Test Artist to the queue!"
+    "Added to queue: Test Song by Test Artist on Spotify: https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
   )
   assert.deepEqual(player.request.mock.calls[0]?.arguments, ["Test Song"])
 })
@@ -81,11 +85,11 @@ test("reports the queue and current track", async () => {
   const { options } = setup()
   assert.equal(
     await handleCommand(event("Cleo what's next?"), options),
-    "Up next: Test Song by Test Artist"
+    "Up next: Test Song by Test Artist on Spotify: https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
   )
   assert.equal(
     await handleCommand(event("Cleo what's playing?"), options),
-    "Now playing: Test Song by Test Artist"
+    "Now playing: Test Song by Test Artist on Spotify: https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
   )
 })
 
@@ -280,4 +284,23 @@ test("uses a monotonic clock by default", async () => {
   const { options } = setup()
   const handle = createMusicCommandHandler(options)
   assert.notEqual(await handle(message("Cleo queue", "1")), null)
+})
+
+test("keeps whole graphemes and links for the first three queue slots", async () => {
+  const long = {
+    ...track,
+    title: "\u{1F469}\u200D\u{1F4BB}".repeat(200),
+    artist: "\u{1F3A4}".repeat(200),
+  }
+  const { options } = setup({ queue: async () => [long, null, long, track] })
+  const reply = await handleCommand(event("Cleo queue"), options)
+  assert.ok(reply && reply.length <= 500)
+  assert.equal(reply.split(track.url).length, 3)
+  assert.match(reply, /Unavailable item/)
+  assert.doesNotMatch(
+    reply
+      .replaceAll("\u{1F469}\u200D\u{1F4BB}", "")
+      .replaceAll("\u{1F3A4}", ""),
+    /[\u{1F469}\u{1F4BB}\u200D\p{Cs}]/u
+  )
 })

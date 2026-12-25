@@ -263,7 +263,7 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
       item: {
         type: "track",
         name: `Test\n\u007fSong${"x".repeat(600)}`,
-        uri: "spotify:track:abc123",
+        uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA",
         artists: [{ name: "Artist" }],
       },
     })

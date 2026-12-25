@@ -4,11 +4,12 @@ import { parseCommand } from "./parseCommand"
 export type Track = {
   title: string
   artist: string
+  url: string
 }
 
 export type MusicPlayer = {
-  request(quest: string): Promise<Track | null>
-  queue(): Promise<readonly Track[]>
+  request(query: string): Promise<Track | null>
+  queue(): Promise<readonly (Track | null)[]>
   current(): Promise<Track | null>
   skip(): Promise<boolean>
 }
@@ -19,7 +20,45 @@ type Options = {
   getPlayer: () => Promise<MusicPlayer>
 }
 
-const describe = (track: Track) => `${track.title} by ${track.artist}`
+const segments = new Intl.Segmenter()
+
+function shorten(text: string, limit: number) {
+  if (text.length <= limit) return text
+  let result = ""
+  for (const { segment } of segments.segment(text)) {
+    if (result.length + segment.length >= limit) break
+    result += segment
+  }
+  return result + "�"
+}
+
+function describe(prefix: string, tracks: readonly (Track | null)[]) {
+  const separator = " | "
+  const budget = Math.floor(
+    (500 - prefix.length - separator.length * (tracks.length - 1)) /
+      tracks.length
+  )
+  return (
+    prefix +
+    tracks
+      .map((track) => {
+        if (!track) return "Unavailable item"
+        const link = " on Spotify: " + track.url
+        const available = budget - link.length - " by ".length
+        const artist = shorten(
+          track.artist,
+          Math.max(Math.floor(available / 2), available - track.title.length)
+        )
+        return (
+          shorten(track.title, available - artist.length) +
+          " by " +
+          artist +
+          link
+        )
+      })
+      .join(separator)
+  )
+}
 
 export async function handleCommand(
   event: EventPayload<"chatMessage">,
@@ -44,19 +83,19 @@ export async function handleCommand(
         const player = await getPlayer()
         const track = await player.request(command.query)
         return track
-          ? `Added ${describe(track)} to the queue!`
+          ? describe("Added to queue: ", [track])
           : "I couldn't find that song."
       }
       case "queue": {
         const tracks = await (await getPlayer()).queue()
         return tracks.length
-          ? `Up next: ${tracks.slice(0, 3).map(describe).join(" | ")}`
+          ? describe("Up next: ", tracks.slice(0, 3))
           : "The queue is empty. Any requests?"
       }
       case "current": {
         const track = await (await getPlayer()).current()
         return track
-          ? `Now playing: ${describe(track)}`
+          ? describe("Now playing: ", [track])
           : "Nothing is playing right now."
       }
       case "skip": {

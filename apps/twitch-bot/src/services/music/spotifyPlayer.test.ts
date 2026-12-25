@@ -6,16 +6,22 @@ import { createSpotifyPlayer } from "./spotifyPlayer"
 const track = {
   type: "track",
   name: "Test Song",
-  uri: "spotify:track:abc123",
+  uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA",
   artists: [{ name: "Test Artist" }],
 }
 const episode = {
   type: "episode",
+  uri: "spotify:episode:BBBBBBBBBBBBBBBBBBBBBB",
   name: "Test Episode",
   show: { publisher: "Test Publisher" },
 }
-const expected = { title: "Test Song", artist: "Test Artist" }
+const expected = {
+  url: "https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA",
+  title: "Test Song",
+  artist: "Test Artist",
+}
 const expectedEpisode = {
+  url: "https://open.spotify.com/episode/BBBBBBBBBBBBBBBBBBBBBB",
   title: "Test Episode",
   artist: "Test Publisher",
 }
@@ -170,4 +176,31 @@ test("propagates network failures and rejects malformed responses", async () => 
     httpFake(() => json({}))
   )
   await assert.rejects(invalid.queue())
+})
+
+test("keeps unavailable positions and never trusts external links", async () => {
+  const queue = [
+    null,
+    { ...track, is_local: true },
+    { ...track, uri: track.uri + "/bad" },
+    { ...episode, show: {} },
+    { ...episode, show: { name: "Show" } },
+    {
+      ...track,
+      external_urls: { spotify: "https://example.org" },
+      name: "Test\u202eSong",
+    },
+  ]
+  const player = createSpotifyPlayer(
+    "test",
+    httpFake(() => json({ queue }))
+  )
+  assert.deepEqual(await player.queue(), [
+    null,
+    null,
+    null,
+    { ...expectedEpisode, artist: "Unknown show" },
+    { ...expectedEpisode, artist: "Show" },
+    expected,
+  ])
 })

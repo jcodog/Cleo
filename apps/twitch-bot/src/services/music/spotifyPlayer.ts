@@ -1,29 +1,44 @@
 import { z } from "zod"
 
+const label = z
+  .string()
+  .transform((value) =>
+    value.replace(/[\p{Cs}\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu, " ").trim()
+  )
+  .pipe(z.string().min(1))
+
 const track = z.object({
   type: z.literal("track"),
-  name: z.string(),
-  uri: z.string(),
-  artists: z.array(z.object({ name: z.string() })),
-  is_playable: z.boolean().optional(),
-  is_local: z.boolean().optional(),
+  name: label,
+  uri: z.string().regex(/^spotify:track:[a-zA-Z0-9]{22}$/),
+  artists: z.array(z.object({ name: label })).min(1),
+  is_playable: z.literal(true).optional(),
+  is_local: z.literal(false).optional(),
 })
 
 const episode = z.object({
   type: z.literal("episode"),
-  name: z.string(),
-  show: z.object({ publisher: z.string() }),
+  name: label,
+  uri: z.string().regex(/^spotify:episode:[a-zA-Z0-9]{22}$/),
+  is_playable: z.literal(true).optional(),
+  show: z.object({ name: label.optional(), publisher: label.optional() }),
 })
 
-const item = z.discriminatedUnion("type", [track, episode])
+const item = z
+  .discriminatedUnion("type", [track, episode])
+  .nullable()
+  .catch(null)
 
-const toTrack = (value: z.infer<typeof item>) => ({
-  title: value.name,
-  artist:
-    value.type === "track"
-      ? value.artists.map((artist) => artist.name).join(", ")
-      : value.show.publisher,
-})
+const toTrack = (value: z.infer<typeof item>) =>
+  value && {
+    url:
+      "https://open.spotify.com/" + value.type + "/" + value.uri.split(":")[2],
+    title: value.name,
+    artist:
+      value.type === "track"
+        ? value.artists.map((artist) => artist.name).join(", ")
+        : (value.show.name ?? value.show.publisher ?? "Unknown show"),
+  }
 
 export function createSpotifyPlayer(
   accessToken: string,
@@ -55,16 +70,11 @@ export function createSpotifyPlayer(
       const response = await call(`/search?${params}`)
       const result = z
         .object({
-          tracks: z.object({ items: z.array(track) }),
+          tracks: z.object({ items: z.array(track.nullable().catch(null)) }),
         })
         .parse(await response.json())
 
-      const match = result.tracks.items.find(
-        (entry) =>
-          entry.is_playable !== false &&
-          !entry.is_local &&
-          /^spotify:track:[A-Za-z0-9]+$/.test(entry.uri)
-      )
+      const match = result.tracks.items.find((entry) => entry !== null)
 
       if (!match) return null
 
@@ -90,11 +100,11 @@ export function createSpotifyPlayer(
       const result = z
         .object({
           is_playing: z.boolean(),
-          item: item.nullable(),
+          item,
         })
         .parse(await response.json())
 
-      return result.is_playing && result.item ? toTrack(result.item) : null
+      return result.is_playing ? toTrack(result.item) : null
     },
 
     async skip() {

@@ -89,22 +89,11 @@ export class TwitchClient {
               const reply = await music(event)
               if (!reply || this.shutdown.signal.aborted) return
 
-              const message = [...reply]
-                .map((character) => {
-                  const code = character.charCodeAt(0)
-                  return code < 32 || (code >= 127 && code <= 159)
-                    ? " "
-                    : character
-                })
-                .slice(0, 500)
-                .join("")
-                .trim()
-
               try {
                 await api.sendChatMessage(
                   await this.auth.appToken(),
                   event.broadcaster_user_id,
-                  message,
+                  reply,
                   () => !this.shutdown.signal.aborted,
                   false
                 )
