@@ -236,3 +236,33 @@ test("worker watch uses the deployment origin even when configured with a traili
     globalThis.WebSocket = original
   }
 })
+
+test("Spotify token requests use the existing worker authentication", async () => {
+  for (const value of ["test-spotify-token", null]) {
+    let calls = 0
+    const service = new ConvexService(
+      "https://test.convex.cloud",
+      "worker-secret",
+      httpFake((url, init) => {
+        calls++
+        assert.equal(url.pathname, "/api/action")
+        assert.equal(init.method, "POST")
+        assert.deepEqual(JSON.parse(String(init.body)), {
+          path: "twitchMusicActions:accessToken",
+          args: { broadcasterId: "222", secret: "worker-secret" },
+          format: "json",
+        })
+        return json({ status: "success", value })
+      })
+    )
+    assert.equal(await service.spotifyAccessToken("222"), value)
+    assert.equal(calls, 1)
+  }
+
+  const invalid = new ConvexService(
+    "https://test.convex.cloud",
+    "worker-secret",
+    httpFake(() => json({ status: "success", value: {} }))
+  )
+  await assert.rejects(invalid.spotifyAccessToken("222"))
+})

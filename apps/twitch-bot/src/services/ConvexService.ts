@@ -268,6 +268,17 @@ export class ConvexService {
   async reportReadiness(clientId: string, botId: string): Promise<void> {
     await this.action("twitchChatActions:reportReadiness", { clientId, botId })
   }
+
+  async spotifyAccessToken(broadcasterId: string): Promise<string | null> {
+    return z
+      .string()
+      .regex(/^\S+$/)
+      .nullable()
+      .parse(
+        await this.action("twitchMusicActions:accessToken", { broadcasterId })
+      )
+  }
+
   private async action(
     name: string,
     args: Record<string, unknown>

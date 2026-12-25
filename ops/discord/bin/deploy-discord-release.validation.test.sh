@@ -227,7 +227,7 @@ const manifest = {
   commandFingerprint: criticalFileSha256[contract.commandRegistrationEntrypoint],
   commandRegistrationEntrypoint: contract.commandRegistrationEntrypoint,
   commandVerificationVersion: 1,
-  botVersion: "3.1.2",
+  botVersion: "3.2.0",
   globalCommandNames: ["8ball", "ping"],
   commitSha,
   criticalFileSha256,
@@ -239,7 +239,7 @@ writeFileSync(
   path.join(root, contract.releaseManifest),
   `${JSON.stringify(manifest, null, 2)}\n`
 )
-writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "@workspace/discord-bot", version: "3.1.2" }))
+writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "@workspace/discord-bot", version: "3.2.0" }))
 NODE
 }
 
@@ -498,7 +498,7 @@ fi
 [[ ! -s "$CLEO_DISCORD_TEST_COMMAND_LOG" ]]
 bash "$fixture_root/workflow-commands-0.sh"
 [[ "$(wc -l < "$CLEO_DISCORD_TEST_COMMAND_LOG")" -eq 1 ]]
-grep -F 'bot=3.1.2' "$GITHUB_STEP_SUMMARY" >/dev/null
+grep -F 'bot=3.2.0' "$GITHUB_STEP_SUMMARY" >/dev/null
 grep -F 'Intended global commands (2): 8ball, ping' "$GITHUB_STEP_SUMMARY" >/dev/null
 
 # An equal fingerprint still requires the explicit step, including a routine

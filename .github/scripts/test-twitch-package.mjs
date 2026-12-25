@@ -103,6 +103,7 @@ try {
     "scripts/package-release.mjs",
     "src/deployment/validateArtifact.mjs",
     "runtime-artifact.json",
+    "package.json",
   ])
     await cp(join(repository, "apps/twitch-bot", path), join(app, path))
   await cp(join(repository, "apps/twitch-bot/dist"), join(app, "dist"), {

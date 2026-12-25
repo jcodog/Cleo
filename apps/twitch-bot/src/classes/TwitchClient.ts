@@ -16,6 +16,8 @@ import { ModerationRuntime } from "@workspace/shared/moderationRuntime"
 import { MODERATION_ROLLOUT_LOCKED } from "@workspace/shared/moderation"
 import { randomUUID } from "node:crypto"
 import { eventDefinitions } from "@workspace/shared/twitchEventSub"
+import { createMusicCommandHandler } from "../services/music/handleCommand"
+import { createSpotifyPlayer } from "../services/music/spotifyPlayer"
 
 export class TwitchClient {
   readonly auth: TwitchAuthService
@@ -61,10 +63,51 @@ export class TwitchClient {
     this.moderation = new ModerationRuntime((scope) =>
       convex.moderationPolicy(scope, worker)
     )
+
+    const pilot = config.TWITCH_MUSIC_PILOT_BROADCASTER_ID
+    const music =
+      pilot && pilot !== config.TWITCH_BOT_USER_ID
+        ? createMusicCommandHandler({
+            broadcasterId: pilot,
+            botId: config.TWITCH_BOT_USER_ID,
+            getPlayer: async (onRateLimit) => {
+              const token = await convex.spotifyAccessToken(pilot)
+              if (!token || this.shutdown.signal.aborted) {
+                throw new Error("Spotify unavailable")
+              }
+              return createSpotifyPlayer(
+                token,
+                request,
+                this.shutdown.signal,
+                onRateLimit
+              )
+            },
+          })
+        : undefined
+
     const router = new EventSubRouter(
       {
         convex,
         announcements,
+        music: music
+          ? async (event) => {
+              if (this.shutdown.signal.aborted) return
+              const reply = await music(event)
+              if (!reply || this.shutdown.signal.aborted) return
+
+              try {
+                await api.sendChatMessage(
+                  await this.auth.appToken(),
+                  event.broadcaster_user_id,
+                  reply,
+                  () => !this.shutdown.signal.aborted,
+                  false
+                )
+              } catch {
+                logger.warn("Music chat response unavailable")
+              }
+            }
+          : undefined,
         moderation: async (event) => {
           if (MODERATION_ROLLOUT_LOCKED) return
           const parsed = eventDefinitions.chatMessage.parse(event)

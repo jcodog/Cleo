@@ -42,6 +42,8 @@ export const backendEnv = createEnv({
     DISCORD_BOT_TOKEN: optionalString,
     TWITCH_EVENTSUB_SECRET: twitchEventSubSecret.optional(),
     TWITCH_WORKER_SECRET: optionalString,
+    TWITCH_MUSIC_PILOT_BROADCASTER_ID: optionalString,
+    TWITCH_MUSIC_PILOT_CLERK_USER_ID: optionalString,
     TWITCH_CLIENT_ID: optionalString,
     TWITCH_CLIENT_SECRET: optionalString,
     TWITCH_BOT_USER_ID: optionalString,

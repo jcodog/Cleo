@@ -12,6 +12,7 @@ export type HandlerContext = {
   messageId: string
   template?: string
   moderation?: (event: EventPayload<"chatMessage">) => Promise<void>
+  music?: (event: EventPayload<"chatMessage">) => Promise<void>
 }
 import { chatMessage } from "../../handlers/eventsub/chatMessage"
 import { streamOnline } from "../../handlers/eventsub/streamOnline"
@@ -65,7 +66,7 @@ export class EventSubRouter {
   constructor(
     private readonly services: Pick<
       HandlerContext,
-      "announcements" | "convex" | "moderation"
+      "announcements" | "convex" | "moderation" | "music"
     >,
     private readonly logger: Logger
   ) {}

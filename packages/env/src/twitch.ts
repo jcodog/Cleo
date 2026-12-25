@@ -39,6 +39,7 @@ export function resolveTwitchRuntimeEnv(
   const schema = credentials
     .extend({
       TWITCH_BOOTSTRAP_BROADCASTER_USER_ID: userId.optional(),
+      TWITCH_MUSIC_PILOT_BROADCASTER_ID: userId.optional(),
       TWITCH_EVENTSUB_CALLBACK_URL: createOptionalUrl({
         nodeEnv: () => env.NODE_ENV,
       }).pipe(

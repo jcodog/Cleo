@@ -62,7 +62,7 @@ export async function validateArtifact(directory, expectedSha) {
     contract.contractVersion !== 1 ||
     contract.service !== "twitch-bot" ||
     contract.packageName !== "@workspace/twitch-bot" ||
-    contract.packageVersion !== "0.1.0" ||
+    !["0.1.0", "0.2.0"].includes(contract.packageVersion) ||
     contract.nodeVersion !== "v24.15.0" ||
     contract.platform !== "linux-x64" ||
     contract.runtimeEntrypoint !== "dist/index.js" ||
@@ -70,7 +70,7 @@ export async function validateArtifact(directory, expectedSha) {
     contract.readinessEntrypoint !== "dist/scripts/checkReadiness.js" ||
     !pkg ||
     pkg.name !== "@workspace/twitch-bot" ||
-    pkg.version !== "0.1.0" ||
+    pkg.version !== contract.packageVersion ||
     pkg.type !== "module" ||
     pkg.dependencies
   )

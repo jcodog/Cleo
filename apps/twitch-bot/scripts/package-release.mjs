@@ -100,7 +100,8 @@ for (const file of releaseFiles) {
       join(release, file),
       JSON.stringify({
         name: "@workspace/twitch-bot",
-        version: "0.1.0",
+        version: JSON.parse((await sourceContent(file)).toString("utf8"))
+          .version,
         type: "module",
       })
     )
