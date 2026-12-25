@@ -1,0 +1,31 @@
+apps/twitch-bot/src/services/music/spotifyPlayer.test.ts
+  s_1904330f82e74c::t_d912daf038ebde 181-190,193-203,205-206
+  s_1904330f82e74c::t_f1a023512693b2 9,14,18-22,24,180,191-192,204
+apps/twitch-bot/src/services/music/spotifyPlayer.ts
+  s_1904330f82e74c::t_d912daf038ebde 3-9,12-16,21-24,27-41,73,77,103,107
+apps/twitch-bot/src/services/music/handleCommand.test.ts
+  s_1904330f82e74c::t_d912daf038ebde 289-292,294-306
+  s_1904330f82e74c::t_559a339f2a9a96 10-14,71,88,92,288,293
+apps/twitch-bot/src/classes/TwitchClient.test.ts
+  s_1904330f82e74c::t_8a26fb0f76f975 266
+apps/twitch-bot/src/classes/TwitchClient.ts
+  s_1904330f82e74c::t_5b2fefd6bb74e4 96
+apps/twitch-bot/src/services/music/handleCommand.ts
+  s_1904330f82e74c::t_73766df0df7b6f 7,11-12,23-61,86,92,98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8d1ccca8d4050ba55a0bc7105c0bf7bd1258395",
+  "prompts": {},
+  "sessions": {
+    "s_1904330f82e74c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ae28-2dbc-7123-aaef-5e9cffc32367",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
