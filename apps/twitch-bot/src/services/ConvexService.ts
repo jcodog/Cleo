@@ -39,7 +39,7 @@ export class ConvexService {
     onPending: (pending: boolean) => void,
     onError: () => void
   ) {
-    const client = new ConvexClient(this.url, {
+    const client = new ConvexClient(new URL(this.url).origin, {
       logger: false,
       webSocketConstructor: WebSocket,
     })
