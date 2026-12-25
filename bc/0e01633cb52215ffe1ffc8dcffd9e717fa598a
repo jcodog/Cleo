@@ -1,0 +1,22 @@
+apps/twitch-bot/src/classes/TwitchClient.test.ts
+  h_2bc691fceb4fe5 214-364
+apps/twitch-bot/src/classes/TwitchClient.ts
+  h_2bc691fceb4fe5 19-20,66-82,87-116
+apps/twitch-bot/src/services/music/handleCommand.test.ts
+  h_2bc691fceb4fe5 36-37,162-186,188-191,193-194
+apps/twitch-bot/src/services/music/handleCommand.ts
+  h_2bc691fceb4fe5 19,26,44,51,57,67
+packages/env/src/twitch.ts
+  h_2bc691fceb4fe5 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc0e01633cb52215ffe1ffc8dcffd9e717fa598a",
+  "prompts": {},
+  "humans": {
+    "h_2bc691fceb4fe5": {
+      "author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
