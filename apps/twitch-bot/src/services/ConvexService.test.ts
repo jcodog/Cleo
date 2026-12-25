@@ -205,3 +205,34 @@ test("action errors preserve safe status and backend codes without leaking respo
     timeout.mock.restore()
   }
 })
+
+test("worker watch uses the deployment origin even when configured with a trailing slash", async () => {
+  const original = globalThis.WebSocket
+  const urls: string[] = []
+  class TestSocket {
+    onclose?: () => void
+    constructor(url: string) {
+      urls.push(url)
+      queueMicrotask(() => this.onclose?.())
+    }
+  }
+  globalThis.WebSocket = TestSocket as unknown as typeof WebSocket
+  try {
+    for (const url of [
+      "https://test.convex.cloud",
+      "https://test.convex.cloud/",
+    ]) {
+      const close = new ConvexService(url, "test-secret").watch(
+        () => {},
+        () => {},
+        () => {}
+      )
+      await close()
+    }
+    assert.equal(urls.length, 2)
+    assert.equal(urls[0], urls[1])
+    assert.match(urls[0]!, /^wss:\/\/test\.convex\.cloud\/api\/[^/]+\/sync$/)
+  } finally {
+    globalThis.WebSocket = original
+  }
+})
