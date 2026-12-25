@@ -73,7 +73,7 @@ const { releaseFiles, validateArtifact } = await import(`file://${repo}/apps/twi
 for (const sha of shas) {
   const root = join(output, sha)
   mkdirSync(join(root, "dist/scripts"), { recursive: true })
-  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@workspace/twitch-bot", version: "0.1.0", type: "module" }))
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@workspace/twitch-bot", version: "0.2.0", type: "module" }))
   writeFileSync(join(root, "runtime-artifact.json"), readFileSync(join(repo, "apps/twitch-bot/runtime-artifact.json")))
   for (const path of releaseFiles.filter(p => p.endsWith(".js"))) writeFileSync(join(root, path), `// ${sha}\nexport {}\n`)
   const files = releaseFiles.map(path => { const data = readFileSync(join(root, path)); return { path, size: data.length, sha256: createHash("sha256").update(data).digest("hex") } })

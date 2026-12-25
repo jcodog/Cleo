@@ -21,22 +21,33 @@ async function fixture(
       files: { path: string; size: number; sha256: string }[]
       [key: string]: unknown
     }
-  ) => Promise<void>
+  ) => Promise<void>,
+  version?: string
 ) {
   const root = await mkdtemp(join(tmpdir(), "cleo-twitch-artifact-"))
   try {
     await mkdir(join(root, "dist/scripts"), { recursive: true })
+    const pkg = JSON.parse(
+      await readFile(new URL("../../package.json", import.meta.url), "utf8")
+    )
+    const contract = JSON.parse(
+      await readFile(
+        new URL("../../runtime-artifact.json", import.meta.url),
+        "utf8"
+      )
+    )
+    if (version) contract.packageVersion = version
     await writeFile(
       join(root, "package.json"),
       JSON.stringify({
         name: "@workspace/twitch-bot",
-        version: "0.1.0",
+        version: version ?? pkg.version,
         type: "module",
       })
     )
     await writeFile(
       join(root, "runtime-artifact.json"),
-      await readFile(new URL("../../runtime-artifact.json", import.meta.url))
+      JSON.stringify(contract)
     )
     const files = []
     for (const path of releaseFiles) {
@@ -62,6 +73,12 @@ async function fixture(
     await rm(root, { recursive: true, force: true })
   }
 }
+
+test("accepts matching prior metadata for rollback", async () => {
+  await fixture(async (root) => {
+    await validateArtifact(root, sha)
+  }, "0.1.0")
+})
 
 test("artifact validation accepts only the intended complete immutable package", async () => {
   await fixture(async (root) => {
@@ -158,10 +175,11 @@ test("rejects forged contract, package and integrity claims", async () => {
     null,
     {},
     { name: "@workspace/twitch-bot", version: "wrong" },
-    { name: "@workspace/twitch-bot", version: "0.1.0", type: "commonjs" },
+    { name: "@workspace/twitch-bot", version: "0.1.0", type: "module" },
+    { name: "@workspace/twitch-bot", version: "0.2.0", type: "commonjs" },
     {
       name: "@workspace/twitch-bot",
-      version: "0.1.0",
+      version: "0.2.0",
       type: "module",
       dependencies: {},
     },

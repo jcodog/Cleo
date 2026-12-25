@@ -29,7 +29,7 @@ function shorten(text: string, limit: number) {
     if (result.length + segment.length >= limit) break
     result += segment
   }
-  return result + "�"
+  return result + "…"
 }
 
 function describe(prefix: string, tracks: readonly (Track | null)[]) {

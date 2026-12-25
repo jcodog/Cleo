@@ -295,6 +295,7 @@ test("keeps whole graphemes and links for the first three queue slots", async ()
   const { options } = setup({ queue: async () => [long, null, long, track] })
   const reply = await handleCommand(event("Cleo queue"), options)
   assert.ok(reply && reply.length <= 500)
+  assert.match(reply, /\u2026 by /u)
   assert.equal(reply.split(track.url).length, 3)
   assert.match(reply, /Unavailable item/)
   assert.doesNotMatch(

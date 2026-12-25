@@ -3,7 +3,7 @@
     "name": "Cleo",
     "slug": "cleo-mobile",
     "scheme": "cleo",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "ios": {
