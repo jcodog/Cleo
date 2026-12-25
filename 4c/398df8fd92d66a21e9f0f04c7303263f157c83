@@ -1,0 +1,62 @@
+apps/twitch-bot/src/services/music/handleCommand.ts
+  s_1904330f82e74c::t_db3cb3dddefcc1 32
+apps/twitch-bot/src/services/music/handleCommand.test.ts
+  s_1904330f82e74c::t_db3cb3dddefcc1 298
+apps/twitch-bot/scripts/package-release.mjs
+  s_1904330f82e74c::t_52adcc7694f9e8 103-104
+apps/landing/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+apps/twitch-bot/package.json
+  s_1904330f82e74c::t_52adcc7694f9e8 3
+apps/twitch-bot/src/deployment/validateArtifact.mjs
+  s_1904330f82e74c::t_52adcc7694f9e8 65,73
+ops/discord/bin/deploy-discord-release.validation.test.sh
+  s_1904330f82e74c::t_01872068d87b56 230,242,501
+apps/mobile/app.json
+  s_1904330f82e74c::t_01872068d87b56 6
+packages/shared/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+packages/ui/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+apps/mobile/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+apps/twitch-bot/src/deployment/validateArtifact.test.ts
+  s_1904330f82e74c::t_52adcc7694f9e8 24,77-82,178-179,182
+  s_1904330f82e74c::t_67eda509efcce6 25,30-39,44,50
+ops/twitch/test.sh
+  s_1904330f82e74c::t_52adcc7694f9e8 76
+apps/twitch-bot/runtime-artifact.json
+  s_1904330f82e74c::t_52adcc7694f9e8 5
+apps/discord-bot/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+packages/backend/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+packages/logger/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+packages/typescript-config/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+apps/dashboard/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+packages/env/package.json
+  s_1904330f82e74c::t_01872068d87b56 3
+bun.lock
+  s_1904330f82e74c::t_965e30226c18e3 25,56,78,100,130,146,166,179,190,202,206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c398df8fd92d66a21e9f0f04c7303263f157c83",
+  "prompts": {},
+  "sessions": {
+    "s_1904330f82e74c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ae28-2dbc-7123-aaef-5e9cffc32367",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
