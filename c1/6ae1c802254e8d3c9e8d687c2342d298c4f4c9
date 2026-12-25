@@ -1,0 +1,14 @@
+apps/twitch-bot/src/classes/TwitchClient.test.ts
+  h_2bc691fceb4fe5 337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c16ae1c802254e8d3c9e8d687c2342d298c4f4c9",
+  "prompts": {},
+  "humans": {
+    "h_2bc691fceb4fe5": {
+      "author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
