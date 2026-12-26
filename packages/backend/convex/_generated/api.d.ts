@@ -1215,6 +1215,7 @@ export declare const api: {
                   providerAccountId: string;
                   refreshTokenSecretId?: string;
                   scopes: Array<string>;
+                  songRequestsEnabled?: boolean;
                   updatedAt: number;
                   userId: Id<"users">;
                   username?: string;
@@ -2594,6 +2595,7 @@ export declare const api: {
               providerAccountId: string;
               refreshTokenSecretId?: string;
               scopes: Array<string>;
+              songRequestsEnabled?: boolean;
               updatedAt: number;
               userId: Id<"users">;
               username?: string;
@@ -2618,6 +2620,7 @@ export declare const api: {
               providerAccountId: string;
               refreshTokenSecretId?: string;
               scopes: Array<string>;
+              songRequestsEnabled?: boolean;
               updatedAt: number;
               userId: Id<"users">;
               username?: string;
@@ -3484,6 +3487,7 @@ export declare const api: {
               clerkUserId: string;
               displayName?: string;
               hasBootstrapPermission: boolean;
+              songRequestsEnabled?: boolean;
               providerAccountId: string;
               syncedAt: number;
               username?: string;
@@ -3637,6 +3641,20 @@ export declare const api: {
         subscriptionId: string;
       },
       null
+    >;
+  };
+  twitchMusic: {
+    setEnabled: FunctionReference<
+      "mutation",
+      "public",
+      { broadcasterId: string; enabled: boolean },
+      null
+    >;
+    workerEnabled: FunctionReference<
+      "query",
+      "public",
+      { broadcasterId: string; nonce: string; proof: ArrayBuffer },
+      boolean
     >;
   };
   twitchMusicActions: {
@@ -4000,6 +4018,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -4137,6 +4156,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -4517,6 +4537,7 @@ export declare const internal: {
               providerAccountId: string;
               refreshTokenSecretId?: string;
               scopes: Array<string>;
+              songRequestsEnabled?: boolean;
               updatedAt: number;
               userId: Id<"users">;
               username?: string;
@@ -4560,6 +4581,7 @@ export declare const internal: {
               providerAccountId: string;
               refreshTokenSecretId?: string;
               scopes: Array<string>;
+              songRequestsEnabled?: boolean;
               updatedAt: number;
               userId: Id<"users">;
               username?: string;
@@ -4577,6 +4599,7 @@ export declare const internal: {
               providerAccountId: string;
               refreshTokenSecretId?: string;
               scopes: Array<string>;
+              songRequestsEnabled?: boolean;
               updatedAt: number;
               userId: Id<"users">;
               username?: string;
@@ -4787,6 +4810,7 @@ export declare const internal: {
                 providerAccountId: string;
                 refreshTokenSecretId?: string;
                 scopes: Array<string>;
+                songRequestsEnabled?: boolean;
                 updatedAt: number;
                 userId: Id<"users">;
                 username?: string;
@@ -4830,6 +4854,7 @@ export declare const internal: {
                 providerAccountId: string;
                 refreshTokenSecretId?: string;
                 scopes: Array<string>;
+                songRequestsEnabled?: boolean;
                 updatedAt: number;
                 userId: Id<"users">;
                 username?: string;
@@ -4847,6 +4872,7 @@ export declare const internal: {
                 providerAccountId: string;
                 refreshTokenSecretId?: string;
                 scopes: Array<string>;
+                songRequestsEnabled?: boolean;
                 updatedAt: number;
                 userId: Id<"users">;
                 username?: string;
@@ -4910,6 +4936,7 @@ export declare const internal: {
             providerAccountId: string;
             refreshTokenSecretId?: string;
             scopes: Array<string>;
+            songRequestsEnabled?: boolean;
             updatedAt: number;
             userId: Id<"users">;
             username?: string;
@@ -4953,6 +4980,7 @@ export declare const internal: {
             providerAccountId: string;
             refreshTokenSecretId?: string;
             scopes: Array<string>;
+            songRequestsEnabled?: boolean;
             updatedAt: number;
             userId: Id<"users">;
             username?: string;
@@ -4970,6 +4998,7 @@ export declare const internal: {
             providerAccountId: string;
             refreshTokenSecretId?: string;
             scopes: Array<string>;
+            songRequestsEnabled?: boolean;
             updatedAt: number;
             userId: Id<"users">;
             username?: string;
@@ -5058,6 +5087,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -5076,6 +5106,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8120,6 +8151,7 @@ export declare const internal: {
                     providerAccountId: string;
                     refreshTokenSecretId?: string;
                     scopes: Array<string>;
+                    songRequestsEnabled?: boolean;
                     updatedAt: number;
                     userId: Id<"users">;
                     username?: string;
@@ -8162,6 +8194,7 @@ export declare const internal: {
                     providerAccountId: string;
                     refreshTokenSecretId?: string;
                     scopes: Array<string>;
+                    songRequestsEnabled?: boolean;
                     updatedAt: number;
                     userId: Id<"users">;
                     username?: string;
@@ -8253,6 +8286,7 @@ export declare const internal: {
                     providerAccountId: string;
                     refreshTokenSecretId?: string;
                     scopes: Array<string>;
+                    songRequestsEnabled?: boolean;
                     updatedAt: number;
                     userId: Id<"users">;
                     username?: string;
@@ -8385,6 +8419,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8404,6 +8439,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8443,6 +8479,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8461,6 +8498,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8615,6 +8653,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8632,6 +8671,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8735,6 +8775,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8753,6 +8794,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -8770,6 +8812,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -9001,6 +9044,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;
@@ -9064,6 +9108,7 @@ export declare const internal: {
           providerAccountId: string;
           refreshTokenSecretId?: string;
           scopes: Array<string>;
+          songRequestsEnabled?: boolean;
           updatedAt: number;
           userId: Id<"users">;
           username?: string;

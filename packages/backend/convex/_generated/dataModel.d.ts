@@ -2784,6 +2784,7 @@ export type DataModel = {
       providerAccountId: string;
       refreshTokenSecretId?: string;
       scopes: Array<string>;
+      songRequestsEnabled?: boolean;
       updatedAt: number;
       userId: Id<"users">;
       username?: string;
@@ -2803,6 +2804,7 @@ export type DataModel = {
       | "providerAccountId"
       | "refreshTokenSecretId"
       | "scopes"
+      | "songRequestsEnabled"
       | "updatedAt"
       | "userId"
       | "username";

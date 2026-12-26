@@ -1,5 +1,6 @@
 import { v } from "convex/values"
 import { query } from "../../../_generated/server"
+import { musicAccount } from "../../../lib/twitchMusic"
 import { requireCurrentUser } from "../../../lib/auth"
 
 export const get = query({
@@ -13,6 +14,7 @@ export const get = query({
       displayName: v.optional(v.string()),
       avatarUrl: v.optional(v.string()),
       hasBootstrapPermission: v.boolean(),
+      songRequestsEnabled: v.optional(v.boolean()),
       syncedAt: v.number(),
     })
   ),
@@ -22,7 +24,8 @@ export const get = query({
       .query("linkedAccounts")
       .withIndex("by_user_id", (q) => q.eq("userId", user._id))
       .collect()
-    const account = accounts.find((entry) => entry.provider === "twitch")
+    const twitch = accounts.filter((entry) => entry.provider === "twitch")
+    const account = twitch[0]
     if (!account) return null
     // Public metadata is a display projection, never a runtime authorization grant.
     return {
@@ -32,6 +35,9 @@ export const get = query({
       ...(account.displayName ? { displayName: account.displayName } : {}),
       ...(account.avatarUrl ? { avatarUrl: account.avatarUrl } : {}),
       hasBootstrapPermission: account.scopes.includes("channel:bot"),
+      ...(musicAccount(user, twitch)
+        ? { songRequestsEnabled: account.songRequestsEnabled ?? false }
+        : {}),
       syncedAt: account.updatedAt,
     }
   },

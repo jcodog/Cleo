@@ -3,7 +3,7 @@ import type { TwitchRuntimeEnv } from "@workspace/env/twitch"
 import type { Logger } from "@workspace/logger"
 import { TwitchApiService } from "../services/TwitchApiService"
 import { TwitchAuthService } from "../services/TwitchAuthService"
-import { ConvexService } from "../services/ConvexService"
+import { ConvexService, type MusicWatch } from "../services/ConvexService"
 import { AnnouncementService } from "../services/announcements/AnnouncementService"
 import { EventSubRouter } from "../services/eventsub/EventSubRouter"
 import { TwitchWebhookServer } from "../services/eventsub/TwitchWebhookServer"
@@ -24,6 +24,7 @@ export class TwitchClient {
   readonly webhook: TwitchWebhookServer
   private readonly convex: ConvexService
   private readonly shutdown = new AbortController()
+  private readonly musicWatch?: MusicWatch
   private readonly timers: TimerScheduler
   private readonly moderation: ModerationRuntime
   constructor(
@@ -65,14 +66,17 @@ export class TwitchClient {
     )
 
     const pilot = config.TWITCH_MUSIC_PILOT_BROADCASTER_ID
+    let grant: symbol | undefined
     const music =
       pilot && pilot !== config.TWITCH_BOT_USER_ID
         ? createMusicCommandHandler({
             broadcasterId: pilot,
             botId: config.TWITCH_BOT_USER_ID,
             getPlayer: async (onRateLimit) => {
+              const admitted = grant
               const session = this.timers.liveSession(pilot)
-              const current = () => this.timers.liveSession(pilot) === session
+              const current = () =>
+                grant === admitted && this.timers.liveSession(pilot) === session
               const token = await convex.spotifyAccessToken(pilot)
               if (!token || !current() || this.shutdown.signal.aborted) {
                 throw new Error("Spotify unavailable")
@@ -90,7 +94,16 @@ export class TwitchClient {
           })
         : undefined
 
-    if (music) this.timers.setMusicPilot(pilot)
+    if (music && pilot) {
+      this.musicWatch = {
+        broadcasterId: pilot,
+        setEnabled: (enabled) => {
+          if (enabled === !!grant) return
+          grant = enabled ? Symbol() : undefined
+          this.timers.setMusicPilot(enabled ? pilot : undefined)
+        },
+      }
+    }
 
     const router = new EventSubRouter(
       {
@@ -98,9 +111,12 @@ export class TwitchClient {
         announcements,
         music: music
           ? async (event) => {
+              const admitted = grant
+              if (!admitted || event.broadcaster_user_id !== pilot) return
               const session = this.timers.liveSession(event.broadcaster_user_id)
               if (!session || this.shutdown.signal.aborted) return
               const current = () =>
+                grant === admitted &&
                 !this.shutdown.signal.aborted &&
                 this.timers.liveSession(event.broadcaster_user_id) === session
               const reply = await music(event)
@@ -242,7 +258,8 @@ export class TwitchClient {
           () => {
             watchConnected = false
             watchFailed = true
-          }
+          },
+          this.musicWatch
         )
       closeWatch = startWatch()
       this.timers.start()

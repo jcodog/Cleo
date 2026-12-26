@@ -120,6 +120,8 @@ test("actual Twitch callback and workspace handle provider evidence, actions and
   })
   t.mock.module("convex/react", {
     exports: {
+      useMutation: () =>
+        assert.fail("Unexpected mutation outside the music pilot"),
       useAction: () => async () => {
         events.push("sync")
         await pendingSync

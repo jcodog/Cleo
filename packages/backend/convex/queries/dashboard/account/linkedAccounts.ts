@@ -13,9 +13,13 @@ export const listForCurrentUser = query({
       return []
     }
 
-    return await ctx.db
+    const accounts = await ctx.db
       .query("linkedAccounts")
       .withIndex("by_user_id", (q) => q.eq("userId", user._id))
       .collect()
+    // The private setting is exposed only by the authorized Twitch projection.
+    return accounts.map(
+      ({ songRequestsEnabled: _private, ...account }) => account
+    )
   },
 })

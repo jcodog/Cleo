@@ -87,7 +87,10 @@ let health = {
   lastVerifiedAt: Date.now(),
 }
 const settings = { configs: [], subscriptions: [] }
-const connection = {
+let connection = {
+  ...(new URLSearchParams(location.search).has("music")
+    ? { songRequestsEnabled: false }
+    : {}),
   ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   providerAccountId: "222",
   displayName: "Example broadcaster",
@@ -174,6 +177,13 @@ client.mutation = async (reference, args) => {
     return communityWrite(getFunctionName(reference), args, () =>
       listeners.forEach((callback) => callback())
     )
+  if (getFunctionName(reference) === "twitchMusic:setEnabled") {
+    if (args?.broadcasterId !== "222" || failure === "music")
+      throw new Error("Unavailable")
+    connection = { ...connection, songRequestsEnabled: args.enabled }
+    listeners.forEach((callback) => callback())
+    return null
+  }
   if (getFunctionName(reference) === "twitchTimers:save") {
     const value = args as View["groups"][number]
     if (

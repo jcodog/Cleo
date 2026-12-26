@@ -74,7 +74,11 @@ export async function chatAccount(
 export function chatEvidence(
   account: Awaited<ReturnType<typeof chatAccount>>
 ): string {
-  return JSON.stringify([account.user, account.discord, account.twitch])
+  // A preference edit does not change the identity or scopes of an in-flight timer.
+  const twitch = account.twitch.map(
+    ({ songRequestsEnabled: _private, ...link }) => link
+  )
+  return JSON.stringify([account.user, account.discord, twitch])
 }
 function getRuntime(ctx: QueryCtx | MutationCtx) {
   return ctx.db
@@ -129,31 +133,28 @@ export const contextForConsumer = internalQuery({
     }
   },
 })
+export async function verifyWorkerProof(proof: ArrayBuffer, scope: string) {
+  const secret = backendEnv.TWITCH_WORKER_SECRET
+  if (!secret) throw new ConvexError("Unauthorized Twitch worker.")
+  const encoder = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  )
+  if (!(await crypto.subtle.verify("HMAC", key, proof, encoder.encode(scope))))
+    throw new ConvexError("Unauthorized Twitch worker.")
+}
+
 // A scoped proof keeps the worker secret out of subscription arguments.
 // The signal conveys no message, channel, receipt or account data.
 export const workerChanges = query({
   args: { proof: v.bytes() },
   returns: v.object({ revision: v.number(), pending: v.boolean() }),
   handler: async (ctx, { proof }) => {
-    const secret = backendEnv.TWITCH_WORKER_SECRET
-    if (!secret) throw new ConvexError("Unauthorized Twitch worker.")
-    const encoder = new TextEncoder()
-    const key = await crypto.subtle.importKey(
-      "raw",
-      encoder.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["verify"]
-    )
-    if (
-      !(await crypto.subtle.verify(
-        "HMAC",
-        key,
-        proof,
-        encoder.encode("cleo:twitch:workerChanges:v1")
-      ))
-    )
-      throw new ConvexError("Unauthorized Twitch worker.")
+    await verifyWorkerProof(proof, "cleo:twitch:workerChanges:v1")
     const change = await ctx.db.query("twitchTimerChanges").unique()
     const receipt = await ctx.db
       .query("twitchWebhookReceipts")
