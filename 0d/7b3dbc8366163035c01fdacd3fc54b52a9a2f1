@@ -1,0 +1,24 @@
+apps/twitch-bot/src/services/timers/TimerScheduler.ts
+  s_1904330f82e74c::t_ac705dcbe7bdf9 46-47,126-132,160-183,185,188-192,206-213,251-257,268,283,313-320,449-454,523-526
+apps/twitch-bot/src/classes/TwitchClient.ts
+  s_1904330f82e74c::t_3efeeb79a1c846 74-75,77,82-85,93-94,101-105,107,114
+apps/twitch-bot/src/services/timers/TimerScheduler.test.ts
+  s_1904330f82e74c::t_ac705dcbe7bdf9 986-988,991,993,996,998-1000,1002-1003,1005,1007-1008,1010-1013,2001-2069
+  s_1904330f82e74c::t_c106950bc41883 985,989-990,992,994-995,997,1001,1004,1006,1009
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0d7b3dbc8366163035c01fdacd3fc54b52a9a2f1",
+  "prompts": {},
+  "sessions": {
+    "s_1904330f82e74c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ae28-2dbc-7123-aaef-5e9cffc32367",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
