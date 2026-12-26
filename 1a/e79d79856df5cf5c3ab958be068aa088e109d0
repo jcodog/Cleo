@@ -1,0 +1,16 @@
+apps/twitch-bot/src/services/music/handleCommand.test.ts
+  h_2bc691fceb4fe5 71,88,92-107,304,312,314,367,371
+apps/twitch-bot/src/services/music/handleCommand.ts
+  h_2bc691fceb4fe5 46-51,58,63,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ae79d79856df5cf5c3ab958be068aa088e109d0",
+  "prompts": {},
+  "humans": {
+    "h_2bc691fceb4fe5": {
+      "author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
