@@ -43,6 +43,8 @@ export class TimerScheduler {
   private readonly groups = new Map<string, Entry>()
   private readonly activeGroups = new Map<string, Entry>()
   private readonly broadcasters = new Map<string, Entry[]>()
+  private musicPilot?: string
+  private musicPending = false
   private readonly sessions = new Map<string, Session>()
   private readonly generations = new Map<string, number>()
   private readonly events = new Map<string, number>()
@@ -102,42 +104,69 @@ export class TimerScheduler {
   lifecycle(
     broadcasterId: string,
     online: boolean,
-    eventAt: number
+    eventAt: number,
+    stream?: Pick<Session, "id" | "startedAt">
   ): Promise<void> {
     const receivedAt = this.now()
     const observedAt = Math.min(eventAt, receivedAt)
     const session = this.sessions.get(broadcasterId)
+    const pilot = broadcasterId === this.musicPilot
+    const signed = pilot && online ? stream : undefined
     if (
       this.stopped ||
       !this.hasBroadcaster(broadcasterId) ||
       eventAt > receivedAt + 60_000 ||
       eventAt <= (this.events.get(broadcasterId) ?? 0) ||
       observedAt < (session?.observedAt ?? 0) ||
-      eventAt < (session?.startedAt ?? 0)
+      eventAt < (session?.startedAt ?? 0) ||
+      (signed &&
+        (signed.startedAt > eventAt ||
+          (session &&
+            signed.id !== session.id &&
+            signed.startedAt <= session.startedAt) ||
+          (!session &&
+            signed.startedAt < (this.events.get(broadcasterId) ?? 0))))
     )
       return Promise.resolve()
     this.events.set(broadcasterId, eventAt)
-    this.generations.set(
-      broadcasterId,
-      (this.generations.get(broadcasterId) ?? 0) + 1
-    )
-    if (!online) this.deactivate(broadcasterId)
+    const generation = (this.generations.get(broadcasterId) ?? 0) + 1
+    this.generations.set(broadcasterId, generation)
+    if (pilot) {
+      this.musicPending = false
+      this.reconcileRetry.delete(broadcasterId)
+      if (signed && session?.id === signed.id) {
+        session.observedAt = observedAt
+        return Promise.resolve()
+      }
+      this.deactivate(broadcasterId)
+      if (!this.broadcasters.has(broadcasterId)) {
+        if (signed) this.activate(broadcasterId, signed, observedAt)
+        return Promise.resolve()
+      }
+    } else if (!online) this.deactivate(broadcasterId)
     const current = () =>
       !this.stopped &&
+      this.generations.get(broadcasterId) === generation &&
       this.events.get(broadcasterId) === eventAt &&
       observedAt >= (this.sessions.get(broadcasterId)?.observedAt ?? 0)
     const work =
-      // Future signed time is not future provider evidence. Verify a skewed
-      // offline event against Get Streams before persisting its session state.
+      // Keep the existing Helix reconciliation for timer-only broadcasters.
+      // A shared pilot persists the signed transition through the same timer fence.
       (
-        online || eventAt > receivedAt
+        !pilot && (online || eventAt > receivedAt)
           ? this.reconcile([broadcasterId], eventAt).then(() => {
               if (this.reconcileRetry.has(broadcasterId) && current())
                 this.deactivate(broadcasterId)
             })
           : this.convex
-              .timerSession(broadcasterId, this.now(), undefined, eventAt)
-              .then(() => {})
+              .timerSession(broadcasterId, receivedAt, signed, eventAt)
+              .then((accepted) => {
+                if (signed && current()) {
+                  if (accepted) this.activate(broadcasterId, signed, observedAt)
+                  else
+                    this.reconcileRetry.set(broadcasterId, this.now() + 30_000)
+                }
+              })
       )
         .catch(() => {
           if (!current()) return
@@ -149,11 +178,40 @@ export class TimerScheduler {
     this.lifecycleWork.add(work)
     return work
   }
+  // Music shares live evidence, but never creates timer activity or durable sessions.
+  setMusicPilot(id: string | undefined) {
+    if (id === this.musicPilot) return
+    const previous = this.musicPilot
+    this.musicPilot = id
+    this.musicPending = !!id
+    if (previous && !this.broadcasters.has(previous)) {
+      this.reconcileRetry.delete(previous)
+      this.deactivate(previous)
+      this.generations.set(previous, (this.generations.get(previous) ?? 0) + 1)
+    }
+  }
+
+  // Share the confirmed stream session with the closed music pilot.
+  liveSession(id: string): Readonly<Session> | undefined {
+    if (
+      this.stopped ||
+      this.signal.aborted ||
+      !this.connected ||
+      (id === this.musicPilot && this.musicPending) ||
+      this.reconcileRetry.has(id)
+    )
+      return undefined
+    return this.sessions.get(id)
+  }
   private hasBroadcaster(id: string): boolean {
-    return this.broadcasters.has(id)
+    return id === this.musicPilot || this.broadcasters.has(id)
   }
   private watch(): void {
-    this.activity.watch(this.sessions.keys())
+    this.activity.watch(
+      this.musicPilot && !this.broadcasters.has(this.musicPilot)
+        ? [...this.sessions.keys()].filter((id) => id !== this.musicPilot)
+        : this.sessions.keys()
+    )
   }
   private deactivate(id: string): void {
     this.sessions.delete(id)
@@ -161,14 +219,48 @@ export class TimerScheduler {
       this.activeGroups.delete(entry.group.id)
     this.watch()
   }
+  private activate(
+    id: string,
+    stream: Pick<Session, "id" | "startedAt">,
+    observedAt: number
+  ) {
+    const session = { ...stream, activatedAt: this.now(), observedAt }
+    this.sessions.set(id, session)
+    this.watch()
+    this.activity.reset(id, session.activatedAt)
+    for (const entry of this.broadcasters.get(id) ?? []) {
+      if (entry.group.streamId !== stream.id) {
+        entry.group.cursor = 0
+        entry.group.lastSentAt = undefined
+        entry.group.lastAttemptAt = undefined
+      }
+      entry.group.streamId = stream.id
+      entry.group.sessionStartedAt = stream.startedAt
+      entry.group.sessionLive = true
+      entry.baseline = 0
+      entry.dueAt = timerDeadline(entry.group, session.activatedAt)
+      this.activeGroups.set(entry.group.id, entry)
+    }
+  }
   private async reconcile(ids: string[], eventAt?: number): Promise<void> {
     const generations = new Map(ids.map((id) => [id, this.generations.get(id)]))
     const failed = (id: string) => {
       if (
         this.hasBroadcaster(id) &&
         generations.get(id) === this.generations.get(id)
-      )
-        this.reconcileRetry.set(id, this.now() + 30_000)
+      ) {
+        // Timers retain their normal recovery. Standalone music gets one delayed retry.
+        if (
+          this.broadcasters.has(id) ||
+          (this.musicPending && !this.reconcileRetry.has(id))
+        )
+          this.reconcileRetry.set(id, this.now() + 30_000)
+        else {
+          this.musicPending = false
+          this.reconcileRetry.delete(id)
+          this.deactivate(id)
+        }
+      }
     }
     let token: string
     try {
@@ -206,12 +298,13 @@ export class TimerScheduler {
               }
               const stream = live.get(id)
               if (
-                !(await this.convex.timerSession(
-                  id,
-                  observedAt,
-                  stream,
-                  eventAt
-                )) ||
+                (this.broadcasters.has(id) &&
+                  !(await this.convex.timerSession(
+                    id,
+                    observedAt,
+                    stream,
+                    eventAt
+                  ))) ||
                 this.now() - observedAt >= 60_000
               ) {
                 failed(id)
@@ -222,6 +315,7 @@ export class TimerScheduler {
                 generations.get(id) !== this.generations.get(id)
               )
                 continue
+              if (id === this.musicPilot) this.musicPending = false
               this.reconcileRetry.delete(id)
               const previous = this.sessions.get(id)
               if (!stream) {
@@ -232,23 +326,7 @@ export class TimerScheduler {
                 previous.observedAt = observedAt
                 continue
               }
-              const session = { ...stream, activatedAt: this.now(), observedAt }
-              this.sessions.set(id, session)
-              this.watch()
-              this.activity.reset(id, session.activatedAt)
-              for (const entry of this.broadcasters.get(id)!) {
-                if (entry.group.streamId !== stream.id) {
-                  entry.group.cursor = 0
-                  entry.group.lastSentAt = undefined
-                  entry.group.lastAttemptAt = undefined
-                }
-                entry.group.streamId = stream.id
-                entry.group.sessionStartedAt = stream.startedAt
-                entry.group.sessionLive = true
-                entry.baseline = 0
-                entry.dueAt = timerDeadline(entry.group, session.activatedAt)
-                this.activeGroups.set(entry.group.id, entry)
-              }
+              this.activate(id, stream, observedAt)
             } catch {
               failed(id)
               this.logger.warn("Timer broadcaster reconciliation unavailable")
@@ -266,6 +344,14 @@ export class TimerScheduler {
         : [...this.reconcileRetry]
             .filter(([id, at]) => at <= this.now() && this.hasBroadcaster(id))
             .map(([id]) => id)
+      // Include the pilot once on activation/reconnect, never in periodic timer scans.
+      if (
+        this.musicPilot &&
+        this.musicPending &&
+        (this.reconcileRetry.get(this.musicPilot) ?? 0) <= this.now() &&
+        !ids.includes(this.musicPilot)
+      )
+        ids.push(this.musicPilot)
       if (!ids.length) return
       const work = this.reconcile(ids)
         .then(() => {
@@ -395,6 +481,12 @@ export class TimerScheduler {
       const previous = this.groups.get(group.id)
       if (group.sessionLive === false) this.deactivate(group.broadcasterId)
       if (
+        group.broadcasterId === this.musicPilot &&
+        !this.broadcasters.has(group.broadcasterId)
+      ) {
+        this.deactivate(group.broadcasterId)
+      }
+      if (
         previous &&
         previous.group.streamId !== group.streamId &&
         group.sessionLive
@@ -461,6 +553,10 @@ export class TimerScheduler {
         if (entries) entries.push(entry)
         else this.broadcasters.set(entry.group.broadcasterId, [entry])
       }
+    }
+    if (this.musicPilot && !this.broadcasters.has(this.musicPilot)) {
+      if (!this.musicPending) this.reconcileRetry.delete(this.musicPilot)
+      this.watch()
     }
     for (const id of this.sessions.keys())
       if (!this.hasBroadcaster(id)) this.deactivate(id)

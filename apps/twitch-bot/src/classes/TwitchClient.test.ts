@@ -216,10 +216,17 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
   const { TwitchClient } = await import("./TwitchClient")
   const { TwitchApiService } = await import("../services/TwitchApiService")
   const { createHmac } = await import("node:crypto")
+  const { TimerScheduler } = await import("../services/timers/TimerScheduler")
+  const session = { id: "100", startedAt: 1, activatedAt: 1, observedAt: 1 }
+  let live = false
+  tc.mock.method(TimerScheduler.prototype, "liveSession", (id: string) =>
+    live && id === "222" ? session : undefined
+  )
   tc.mock.method(ModerationRuntime.prototype, "load", async () => {})
 
   const sent: string[] = []
   let rejectSend = false
+  let stopBeforeSend = false
   tc.mock.method(
     TwitchApiService.prototype,
     "sendChatMessage",
@@ -233,6 +240,11 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
       assert.equal(token, "test-app-token")
       assert.equal(channel, "222")
       assert.equal(durable, false)
+      if (stopBeforeSend) {
+        live = false
+        assert.equal(await beforeSend?.(), false)
+        return ""
+      }
       assert.equal(await beforeSend?.(), true)
       if (rejectSend) throw new Error("Unavailable")
       sent.push(text)
@@ -244,6 +256,12 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
   const warnings: string[] = []
   let token: string | null = "test-spotify-token"
   let abortOnToken = false
+  let offlineOnToken = false
+  let offlineOnSearch = false
+  let disableOnSearch = false
+  let disableOnToken = false
+  const toggle = (enabled: boolean) =>
+    Reflect.get(client, "musicWatch").setEnabled(enabled)
   let client: InstanceType<typeof TwitchClient>
   const config = runtimeEnv("/private/test.twitch-grant.json")
   const request: typeof fetch = async (input, init) => {
@@ -255,7 +273,28 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
         "twitchMusicActions:accessToken"
       )
       if (abortOnToken) Reflect.get(client, "shutdown").abort()
+      if (offlineOnToken) live = false
+      if (disableOnToken) toggle(false)
       return Response.json({ status: "success", value: token })
+    }
+    if (url.pathname === "/v1/search") {
+      if (offlineOnSearch) live = false
+      if (disableOnSearch) {
+        toggle(false)
+        toggle(true)
+      }
+      return Response.json({
+        tracks: {
+          items: [
+            {
+              type: "track",
+              name: "Test",
+              uri: "spotify:track:AAAAAAAAAAAAAAAAAAAAAA",
+              artists: [{ name: "Artist" }],
+            },
+          ],
+        },
+      })
     }
     assert.equal(url.pathname, "/v1/me/player/currently-playing")
     return Response.json({
@@ -269,7 +308,7 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
     })
   }
 
-  function make(pilot?: string) {
+  function make(pilot?: string, enabled = true) {
     client = new TwitchClient(
       { ...config, TWITCH_MUSIC_PILOT_BROADCASTER_ID: pilot },
       {
@@ -280,6 +319,7 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
       },
       request
     )
+    if (enabled && Reflect.get(client, "musicWatch")) toggle(true)
     tc.mock.method(client.auth, "appToken", async () => "test-app-token")
     return client
   }
@@ -333,9 +373,15 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
   await chat("Cleo what's playing?", "444")
   await chat("Cleo what's playing?", "222", config.TWITCH_BOT_USER_ID)
   await chat("Hello Cleo")
+  await chat("Cleo queue")
+  await chat("Cleo current song")
+  await chat("Cleo play Test")
+  await chat("Cleo skip", "222", "222")
+  await chat("Cleo help")
   assert.deepEqual(calls, [])
   assert.equal(sent.length, 0)
 
+  live = true
   await chat("Cleo what's playing?")
   assert.deepEqual(calls, ["/api/action", "/v1/me/player/currently-playing"])
   assert.equal([...sent[0]!].length, 500)
@@ -371,4 +417,45 @@ test("music routing is opt-in, on demand and uses the shared sender", async (tc)
   await chat("Cleo help")
   assert.match(sent.at(-1)!, /Cleo skip.*mods and the streamer only/i)
   assert.equal(calls.length, 4)
+
+  make("222")
+  abortOnToken = false
+  offlineOnToken = true
+  live = true
+  await chat("Cleo play Test")
+  assert.equal(calls.length, 5)
+  assert.equal(sent.length, 3)
+
+  make("222")
+  offlineOnToken = false
+  offlineOnSearch = true
+  live = true
+  await chat("Cleo play Test")
+  assert.deepEqual(calls.slice(5), ["/api/action", "/v1/search"])
+  assert.equal(sent.length, 3)
+
+  live = true
+  offlineOnSearch = false
+  make("222", false)
+  for (const command of ["play Test", "skip", "help", "queue", "current song"])
+    await chat("Cleo " + command, "222", "222")
+  assert.equal(calls.length, 7)
+  assert.equal(sent.length, 3)
+  toggle(true)
+  toggle(true)
+  disableOnToken = true
+  await chat("Cleo play Test")
+  assert.deepEqual(calls.slice(7), ["/api/action"])
+  disableOnToken = false
+  disableOnSearch = true
+  make("222")
+  await chat("Cleo play Test")
+  assert.deepEqual(calls.slice(8), ["/api/action", "/v1/search"])
+  assert.equal(sent.length, 3)
+
+  stopBeforeSend = true
+  make("222")
+  await chat("Cleo help")
+  assert.equal(live, false)
+  assert.equal(sent.length, 3)
 })

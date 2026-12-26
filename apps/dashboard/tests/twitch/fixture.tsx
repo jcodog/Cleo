@@ -87,7 +87,10 @@ let health = {
   lastVerifiedAt: Date.now(),
 }
 const settings = { configs: [], subscriptions: [] }
-const connection = {
+let connection = {
+  ...(new URLSearchParams(location.search).has("music")
+    ? { songRequestsEnabled: false }
+    : {}),
   ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   providerAccountId: "222",
   displayName: "Example broadcaster",
@@ -167,6 +170,13 @@ client.watchQuery = (...[reference, args]) => ({
   journal: () => undefined,
 })
 client.mutation = async (reference, args) => {
+  if (getFunctionName(reference) === "twitchMusic:setEnabled") {
+    if (args?.broadcasterId !== "222" || failure === "music")
+      throw new Error("Unavailable")
+    connection = { ...connection, songRequestsEnabled: args.enabled }
+    listeners.forEach((callback) => callback())
+    return null
+  }
   if (
     communityFixtureMode &&
     !getFunctionName(reference).startsWith("twitchTimers:")

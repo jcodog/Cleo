@@ -1,9 +1,12 @@
+import { createHmac } from "node:crypto"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { convexTest } from "convex-test"
 import { api, internal } from "./_generated/api"
 import schema from "./schema"
 
+process.env.TWITCH_EVENTSUB_CALLBACK_URL = "https://dev.example/eventsub"
+process.env.TWITCH_BOT_USER_ID = "999"
 process.env.TWITCH_WORKER_SECRET = "test-worker-secret"
 process.env.TWITCH_MUSIC_PILOT_BROADCASTER_ID = "222"
 process.env.TWITCH_MUSIC_PILOT_CLERK_USER_ID = "user_pilot"
@@ -11,6 +14,10 @@ process.env.CLERK_SECRET_KEY = "test-only-clerk-secret"
 
 const modules = {
   "./_generated/server.js": () => import("./_generated/server.js"),
+  "./queries/dashboard/account/linkedAccounts.ts": () =>
+    import("./queries/dashboard/account/linkedAccounts"),
+  "./queries/dashboard/twitch/connection.ts": () =>
+    import("./queries/dashboard/twitch/connection"),
   "./twitchMusic.ts": () => import("./twitchMusic"),
   "./twitchMusicActions.ts": () => import("./twitchMusicActions"),
 }
@@ -96,6 +103,19 @@ test("worker token broker fails closed and checks current Clerk links", async (t
     })
   )
 
+  const linkedId = await t.run((ctx) =>
+    ctx.db.insert("linkedAccounts", {
+      provider: "twitch",
+      userId,
+      providerAccountId: "222",
+      scopes: ["channel:bot"],
+      createdAt: 1,
+      updatedAt: 1,
+    })
+  )
+  assert.equal(await t.action(api.twitchMusicActions.accessToken, args), null)
+  assert.equal(calls.length, 0)
+  await t.run((ctx) => ctx.db.patch(linkedId, { songRequestsEnabled: true }))
   assert.equal(
     await t.query(internal.twitchMusic.accountEnabled, {
       clerkUserId: "user_pilot",
@@ -191,4 +211,130 @@ test("worker token broker fails closed and checks current Clerk links", async (t
   calls.length = 0
   assert.equal(await t.action(api.twitchMusicActions.accessToken, args), null)
   assert.equal(calls.length, 0)
+})
+
+test("only the matching private account can opt in and the worker waits for both lifecycle consumers", async (tc) => {
+  tc.mock.timers.enable({ apis: ["setTimeout"] })
+  const t = convexTest(schema, modules)
+  const owner = t.withIdentity({ subject: "user_pilot" })
+  const foreign = t.withIdentity({ subject: "user_other" })
+  const connection = api.queries.dashboard.twitch.connection.get
+  const toggle = api.twitchMusic.setEnabled
+  const enable = { broadcasterId: "222", enabled: true }
+  const worker = (id = "222") => ({
+    broadcasterId: id,
+    nonce: "test",
+    proof: Uint8Array.from(
+      createHmac("sha256", args.secret)
+        .update("cleo:twitch:music:v1:" + id + ":test")
+        .digest()
+    ).buffer,
+  })
+  const flag = () => t.query(api.twitchMusic.workerEnabled, worker())
+  const [userId, other] = await t.run(async (ctx) =>
+    Promise.all(
+      ["user_pilot", "user_other"].map((clerkUserId) =>
+        ctx.db.insert("users", {
+          clerkUserId,
+          email: "test@example.com",
+          role: "user",
+          createdAt: 1,
+          updatedAt: 1,
+        })
+      )
+    )
+  )
+  const link = (providerAccountId: string, user = userId!) =>
+    t.run((ctx) =>
+      ctx.db.insert("linkedAccounts", {
+        userId: user,
+        provider: "twitch",
+        providerAccountId,
+        scopes: ["channel:bot"],
+        createdAt: 1,
+        updatedAt: 1,
+      })
+    )
+  await assert.rejects(t.mutation(toggle, enable))
+  await assert.rejects(owner.mutation(toggle, enable))
+  await link("222", other!)
+  assert.equal(
+    (await foreign.query(connection, {}))?.songRequestsEnabled,
+    undefined
+  )
+  await assert.rejects(foreign.mutation(toggle, enable))
+  const linked = await link("333")
+  await assert.rejects(owner.mutation(toggle, enable))
+  await t.run((ctx) => ctx.db.patch(linked, { providerAccountId: "222" }))
+  assert.equal((await owner.query(connection, {}))?.songRequestsEnabled, false)
+  assert.equal(await flag(), false)
+  await assert.rejects(
+    owner.mutation(toggle, { ...enable, broadcasterId: "333" })
+  )
+  const { chatAccount, chatEvidence } = await import("./twitchChat")
+  const evidence = () =>
+    t.run(async (ctx) => chatEvidence(await chatAccount(ctx, userId!)))
+  const before = await evidence()
+  await owner.mutation(toggle, enable)
+  assert.equal(await evidence(), before)
+  const links = await owner.query(
+    api.queries.dashboard.account.linkedAccounts.listForCurrentUser,
+    {}
+  )
+  assert.equal(links[0]?.songRequestsEnabled, undefined)
+  assert.equal((await owner.query(connection, {}))?.songRequestsEnabled, true)
+  await assert.rejects(
+    t.query(api.twitchMusic.workerEnabled, { ...worker(), nonce: "other" }),
+    /Unauthorized/
+  )
+  assert.equal(await flag(), false)
+  const subs = await t.run((ctx) =>
+    ctx.db.query("twitchEventSubscriptions").take(3)
+  )
+  assert.deepEqual(subs.map((s) => s.key).sort(), [
+    "streamOffline",
+    "streamOnline",
+  ])
+  for (const sub of subs)
+    await t.run((ctx) => ctx.db.patch(sub._id, { status: "ready" }))
+  assert.equal(await flag(), true)
+  assert.equal(
+    await t.query(api.twitchMusic.workerEnabled, worker("333")),
+    false
+  )
+  const extra = await link("444")
+  assert.equal(await flag(), false)
+  await assert.rejects(owner.mutation(toggle, enable))
+  await t.run((ctx) => ctx.db.delete(extra))
+  await owner.mutation(toggle, { ...enable, enabled: false })
+  assert.equal(await flag(), false)
+  assert.equal(
+    (await t.run((ctx) => ctx.db.query("twitchEventConsumers").take(1))).length,
+    0
+  )
+  await t.run((ctx) =>
+    ctx.db.insert("twitchTimerGroups", {
+      userId: userId!,
+      broadcasterId: "222",
+      enabled: true,
+      deleted: false,
+      order: 0,
+      revision: 1,
+      cursor: 0,
+      name: "Links",
+      intervalMinutes: 5,
+      minimumMessages: 1,
+      messages: ["hello"],
+      updatedAt: 1,
+    })
+  )
+  await owner.mutation(toggle, enable)
+  await owner.mutation(toggle, { ...enable, enabled: false })
+  assert.equal(
+    (await t.run((ctx) => ctx.db.query("twitchEventConsumers").take(3))).length,
+    2
+  )
+  assert.equal(await flag(), false)
+  await t.run((ctx) => ctx.db.patch(userId!, { status: "disabled" }))
+  await assert.rejects(owner.mutation(toggle, enable))
 })

@@ -208,6 +208,7 @@ export const linkedAccountDoc = v.object({
     v.literal("github")
   ),
   externalProvider: v.optional(v.string()),
+  songRequestsEnabled: v.optional(v.boolean()),
   providerAccountId: v.string(),
   username: v.optional(v.string()),
   displayName: v.optional(v.string()),

@@ -47,10 +47,18 @@ test("signed dense emote chat reaches activity and chat routing without a backen
   assert.equal(activity.snapshot("222").count, 1)
 })
 test("verified stream lifecycle uses the existing listener without consuming Discord dispatch", async () => {
-  const events: { online: boolean; eventAt: number }[] = []
-  const f = fixture(undefined, undefined, async (_id, online, eventAt) => {
-    events.push({ online, eventAt })
-  })
+  const events: {
+    online: boolean
+    eventAt: number
+    stream?: { id: string; startedAt: number }
+  }[] = []
+  const f = fixture(
+    undefined,
+    undefined,
+    async (_id, online, eventAt, stream) => {
+      events.push({ online, eventAt, stream })
+    }
+  )
   const now = Date.now(),
     timestamp = new Date(now).toISOString()
   const broadcaster = {
@@ -77,8 +85,8 @@ test("verified stream lifecycle uses the existing listener without consuming Dis
   }
   await f.server.drain()
   assert.deepEqual(events, [
-    { online: true, eventAt: now },
-    { online: false, eventAt: now },
+    { online: true, eventAt: now, stream: { id: "100", startedAt: now } },
+    { online: false, eventAt: now, stream: undefined },
   ])
   assert.equal(
     f.calls.filter((value) =>
@@ -328,7 +336,7 @@ function request(
 function fixture(
   activity?: ChatActivity,
   botId?: string,
-  lifecycle?: (id: string, online: boolean, eventAt: number) => Promise<void>
+  lifecycle?: ConstructorParameters<typeof TwitchWebhookServer>[6]
 ) {
   const receipts = new Set<string>()
   const calls: unknown[] = []

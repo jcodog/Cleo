@@ -6,6 +6,7 @@ export const linkedAccounts = defineTable({
   userId: v.id("users"),
   provider: linkedProvider,
   externalProvider: v.optional(v.string()),
+  songRequestsEnabled: v.optional(v.boolean()),
   providerAccountId: v.string(),
   username: v.optional(v.string()),
   displayName: v.optional(v.string()),

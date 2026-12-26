@@ -28,6 +28,7 @@ import {
 } from "./dbTables/twitchTimers"
 import { userDoc, linkedAccountDoc } from "./lib/validators"
 import { internal } from "./_generated/api"
+import { musicAccount } from "./lib/twitchMusic"
 import { setEventConsumer } from "./lib/twitchConsumers"
 
 type Ctx = QueryCtx | MutationCtx
@@ -66,7 +67,7 @@ async function sessionFor(ctx: Ctx, broadcasterId: string) {
 }
 // Timer consumers are independent of Discord guilds, and share provider rows
 // with every other consumer through the existing identity/reference contract.
-async function maintainLifecycle(
+export async function maintainLifecycle(
   ctx: MutationCtx,
   userId: Id<"users">,
   touch = true
@@ -97,7 +98,8 @@ async function maintainLifecycle(
     entitlement.limit
   )
   const enabled =
-    account.user?.status !== "disabled" && eligible.some((g) => g.enabled)
+    (account.user?.status !== "disabled" && eligible.some((g) => g.enabled)) ||
+    musicAccount(account.user, account.twitch)?.songRequestsEnabled === true
   for (const key of ["streamOnline", "streamOffline"] as const) {
     const touched = await setEventConsumer(ctx, {
       consumer: `timer:${userId}:${key}`,

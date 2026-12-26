@@ -1,6 +1,6 @@
 import { ConvexClient } from "convex/browser"
 import { makeFunctionReference } from "convex/server"
-import { createHmac } from "node:crypto"
+import { createHmac, randomUUID } from "node:crypto"
 import { z } from "zod"
 import type { EventKey } from "@workspace/shared/twitchEventSub"
 import {
@@ -33,11 +33,23 @@ const changes = makeFunctionReference<
   { revision: number; pending: boolean }
 >("twitchChat:workerChanges")
 
+const musicEnabled = makeFunctionReference<
+  "query",
+  { proof: ArrayBuffer; broadcasterId: string; nonce: string },
+  boolean
+>("twitchMusic:workerEnabled")
+
+export type MusicWatch = {
+  broadcasterId: string
+  setEnabled: (enabled: boolean) => void
+}
+
 export class ConvexService {
   watch(
     onTimers: (connected: boolean) => void,
     onPending: (pending: boolean) => void,
-    onError: () => void
+    onError: () => void,
+    music?: MusicWatch
   ) {
     const client = new ConvexClient(new URL(this.url).origin, {
       logger: false,
@@ -50,10 +62,42 @@ export class ConvexService {
     ).buffer
     let revision: number | undefined
     let connected = false
+    let stopMusic: (() => void) | undefined
+    function clearMusic() {
+      stopMusic?.()
+      stopMusic = undefined
+    }
     client.subscribeToConnectionState(({ isWebSocketConnected }) => {
       if (connected === isWebSocketConnected) return
       connected = isWebSocketConnected
       if (revision !== undefined) onTimers(connected)
+      clearMusic()
+      if (music && connected) {
+        // A new query identity prevents cached opt-in from authorizing a reconnect.
+        const nonce = randomUUID()
+        const { broadcasterId, setEnabled } = music
+        const proof = Uint8Array.from(
+          createHmac("sha256", this.secret)
+            .update(`cleo:twitch:music:v1:${broadcasterId}:${nonce}`)
+            .digest()
+        ).buffer
+        let active = true
+        const unsubscribe = client.onUpdate(
+          musicEnabled,
+          { broadcasterId, nonce, proof },
+          (value) => {
+            if (active) setEnabled(value === true)
+          },
+          () => {
+            if (active) setEnabled(false)
+          }
+        )
+        stopMusic = () => {
+          active = false
+          setEnabled(false)
+          unsubscribe()
+        }
+      }
     })
     client.onUpdate(
       changes,
@@ -64,12 +108,16 @@ export class ConvexService {
         onPending(value.pending)
       },
       () => {
+        clearMusic()
         revision = undefined
         onTimers(false)
         onError()
       }
     )
-    return () => client.close()
+    return () => {
+      clearMusic()
+      return client.close()
+    }
   }
 
   moderationPolicy(scopeId: string, worker: string) {

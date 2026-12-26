@@ -716,3 +716,44 @@ for (const width of [390, 820]) {
     await expect(name).toHaveValue("Changed name")
   })
 }
+
+test("Song requests requires a current private pilot connection and saves the confirmed setting", async ({
+  page,
+}) => {
+  const toggle = page.getByRole("switch", { name: "Song requests" })
+  await page.goto("/twitch")
+  await expect(page.getByText("Chat tools")).toBeVisible()
+  await expect(toggle).toHaveCount(0)
+  await page.goto("/twitch?music")
+  await expect(toggle).toBeVisible()
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  ).toBe(true)
+  await page.evaluate(() =>
+    dispatchEvent(
+      new CustomEvent("timer-fixture", { detail: { refreshing: true } })
+    )
+  )
+  await expect(toggle).toHaveCount(0)
+  await page.goto("/twitch?music&fail=music")
+  await toggle.click()
+  await expect(toggle).toBeEnabled()
+  await expect(toggle).not.toBeChecked()
+})
+
+test("Song requests saves inside the community shell", async ({ page }) => {
+  await page.goto("/twitch?community&navigation&music")
+  const toggle = page.getByRole("switch", { name: "Song requests" })
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+})

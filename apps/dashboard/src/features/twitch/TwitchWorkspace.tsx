@@ -2,7 +2,7 @@
 
 import { useAuth, useClerk, useReverification, useUser } from "@clerk/nextjs"
 import { IconBrandTwitch, IconChevronRight } from "@tabler/icons-react"
-import { useAction, useConvexAuth, useQuery } from "convex/react"
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { createStore } from "zustand/vanilla"
 import { useExpired } from "../app-shell/useExpired"
@@ -21,6 +21,8 @@ import {
 } from "@workspace/ui/components/avatar"
 import { Button } from "@workspace/ui/components/button"
 import { Skeleton } from "@workspace/ui/components/skeleton"
+import { toast } from "@workspace/ui/components/sonner"
+import { Switch } from "@workspace/ui/components/switch"
 import { Spinner } from "@workspace/ui/components/spinner"
 import { ChatAnnouncements } from "./ChatAnnouncements"
 import { ChatConnection } from "./ChatConnection"
@@ -161,7 +163,7 @@ export function TwitchWorkspace({
             : undefined
         return {
           scope,
-          connection: matching,
+          connection: { ...matching, songRequestsEnabled: undefined },
           chat: verifiedChat ?? prior?.chat,
           connectionUntil: now + displayLifetime,
           chatUntil: verifiedChat ? now + displayLifetime : prior?.chatUntil,
@@ -287,7 +289,11 @@ export function TwitchWorkspace({
                 refreshing={!currentChat || busy}
               />
             )}
-            {synced && <ChatTools />}
+            {synced && (
+              <ChatTools
+                connection={canConfigure && !refreshing ? matching : null}
+              />
+            )}
             <section className="flex min-w-0 flex-col gap-4 xl:col-start-1">
               <h2 className="font-heading text-xl font-medium">
                 Account details
@@ -352,7 +358,7 @@ export function TwitchWorkspace({
                 </dd>
               </dl>
             </section>
-            {!synced && <ChatTools />}
+            {!synced && <ChatTools connection={null} />}
           </div>
         </>
       )}
@@ -380,7 +386,7 @@ export function TwitchWorkspace({
   )
 }
 
-function ChatTools() {
+function ChatTools({ connection }: { connection: Connection | null }) {
   return (
     <nav
       aria-label="Twitch workspace"
@@ -413,6 +419,65 @@ function ChatTools() {
         </span>
         <IconChevronRight aria-hidden className="size-4 shrink-0" />
       </Link>
+      {connection?.songRequestsEnabled !== undefined && (
+        <SongRequests
+          key={connection.providerAccountId}
+          broadcasterId={connection.providerAccountId}
+          enabled={connection.songRequestsEnabled}
+        />
+      )}
     </nav>
+  )
+}
+
+function SongRequests({
+  broadcasterId,
+  enabled,
+}: {
+  broadcasterId: string
+  enabled: boolean
+}) {
+  const save = useMutation(api.twitchMusic.setEnabled)
+  const [saving, setSaving] = useState(false)
+
+  async function change(next: boolean) {
+    setSaving(true)
+    try {
+      await save({ broadcasterId, enabled: next })
+      toast.success(next ? "Song requests enabled." : "Song requests disabled.")
+    } catch {
+      toast.error("Could not save song requests. Try again.")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-4 py-4">
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="song-requests" className="font-medium">
+            Song requests
+          </label>
+          <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+            Private beta
+          </span>
+        </div>
+        <p
+          id="song-requests-description"
+          className="mt-1 text-muted-foreground"
+        >
+          Let chat add songs to your Spotify queue only while you are live.
+          Requires a linked Spotify account and active playback.
+        </p>
+      </div>
+      <Switch
+        id="song-requests"
+        aria-describedby="song-requests-description"
+        checked={enabled}
+        disabled={saving}
+        onCheckedChange={change}
+      />
+    </div>
   )
 }
