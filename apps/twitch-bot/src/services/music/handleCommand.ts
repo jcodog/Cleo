@@ -43,27 +43,24 @@ function shorten(text: string, limit: number) {
 
 function describe(prefix: string, tracks: readonly (Track | null)[]) {
   const separator = " | "
-  const budget = Math.floor(
-    (500 - prefix.length - separator.length * (tracks.length - 1)) /
-      tracks.length
+  const budget = Math.min(
+    120,
+    Math.floor(
+      (240 - prefix.length - separator.length * (tracks.length - 1)) /
+        tracks.length
+    )
   )
   return (
     prefix +
     tracks
       .map((track) => {
         if (!track) return "Unavailable item"
-        const link = " on Spotify: " + track.url
-        const available = budget - link.length - " by ".length
+        const available = budget - " by ".length
         const artist = shorten(
           track.artist,
           Math.max(Math.floor(available / 2), available - track.title.length)
         )
-        return (
-          shorten(track.title, available - artist.length) +
-          " by " +
-          artist +
-          link
-        )
+        return shorten(track.title, available - artist.length) + " by " + artist
       })
       .join(separator)
   )
@@ -96,7 +93,7 @@ export async function handleCommand(
         const player = await getPlayer()
         const track = await player.request(command.query)
         return track
-          ? describe("Added to queue: ", [track])
+          ? describe("Queued: ", [track])
           : "I couldn't find that song."
       }
       case "queue": {
