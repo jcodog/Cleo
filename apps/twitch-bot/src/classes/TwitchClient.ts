@@ -71,13 +71,18 @@ export class TwitchClient {
             broadcasterId: pilot,
             botId: config.TWITCH_BOT_USER_ID,
             getPlayer: async (onRateLimit) => {
+              const session = this.timers.liveSession(pilot)
+              const current = () => this.timers.liveSession(pilot) === session
               const token = await convex.spotifyAccessToken(pilot)
-              if (!token || this.shutdown.signal.aborted) {
+              if (!token || !current() || this.shutdown.signal.aborted) {
                 throw new Error("Spotify unavailable")
               }
               return createSpotifyPlayer(
                 token,
-                request,
+                (input, init) => {
+                  if (!current()) throw new Error("Stream ended")
+                  return request(input, init)
+                },
                 this.shutdown.signal,
                 onRateLimit
               )
@@ -85,22 +90,28 @@ export class TwitchClient {
           })
         : undefined
 
+    if (music) this.timers.setMusicPilot(pilot)
+
     const router = new EventSubRouter(
       {
         convex,
         announcements,
         music: music
           ? async (event) => {
-              if (this.shutdown.signal.aborted) return
+              const session = this.timers.liveSession(event.broadcaster_user_id)
+              if (!session || this.shutdown.signal.aborted) return
+              const current = () =>
+                !this.shutdown.signal.aborted &&
+                this.timers.liveSession(event.broadcaster_user_id) === session
               const reply = await music(event)
-              if (!reply || this.shutdown.signal.aborted) return
+              if (!reply || !current()) return
 
               try {
                 await api.sendChatMessage(
                   await this.auth.appToken(),
                   event.broadcaster_user_id,
                   reply,
-                  () => !this.shutdown.signal.aborted,
+                  current,
                   false
                 )
               } catch {
