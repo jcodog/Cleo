@@ -1,0 +1,34 @@
+apps/dashboard/tests/twitch/workspace.spec.ts
+  s_1904330f82e74c::t_02790aa38ebdd2 751-759
+apps/twitch-bot/src/services/eventsub/TwitchWebhookServer.ts
+  s_1904330f82e74c::t_02790aa38ebdd2 43-44,182-183
+apps/twitch-bot/src/services/eventsub/TwitchWebhookServer.test.ts
+  s_1904330f82e74c::t_02790aa38ebdd2 50-61,88-89,339
+apps/twitch-bot/src/services/timers/TimerScheduler.ts
+  s_1904330f82e74c::t_02790aa38ebdd2 107-108,113-114,121-128,132-140,142-143,146,149,153-154,156,162-169,188,222-244,252-256,260,329,351,558
+apps/twitch-bot/src/classes/TwitchClient.ts
+  s_1904330f82e74c::t_c7fb9d85f1fd8c 213
+apps/dashboard/tests/twitch/fixture.tsx
+  s_1904330f82e74c::t_c7fb9d85f1fd8c 180-186
+apps/twitch-bot/src/services/timers/TimerScheduler.test.ts
+  s_1904330f82e74c::t_02790aa38ebdd2 2020-2023,2026-2031,2040-2043,2079-2095,2097-2098,2100-2191
+  s_1904330f82e74c::t_59a429cc50fba6 2096,2099
+apps/twitch-bot/src/services/eventsub/EventSubRouter.ts
+  s_1904330f82e74c::t_02790aa38ebdd2 46-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b5f917a147c2137df1a8ede79017c2ac4de466e6",
+  "prompts": {},
+  "sessions": {
+    "s_1904330f82e74c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ae28-2dbc-7123-aaef-5e9cffc32367",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
