@@ -1,0 +1,102 @@
+packages/backend/convex/lib/stripeCheckout.ts
+  s_2d3e1114b705f1::t_dbb431e7fbbc00 44-45,50,62,71-72
+  s_2d3e1114b705f1::t_e4e4eb2808edc8 4,41
+packages/backend/.env.example
+  s_2d3e1114b705f1::t_e5c8e0c69b8a1e 17
+apps/dashboard/tests/twitch/checkout.spec.ts
+  s_2d3e1114b705f1::t_eb366d237e3553 85,176,196-197,199-203,205-217,219-238,240-285
+  s_2d3e1114b705f1::t_de77f8ca8b5603 198,204,218,239
+apps/dashboard/src/features/community/PremiumCheckout.tsx
+  s_2d3e1114b705f1::t_cfbd7e50a2b896 17-18,25-28,55-62,67,112-118,122,136-137,207-209,249,257,259-261,263-269,271,273-276,278-361,363-374,445,448-469,471-476,478-490,493-496,498-510
+apps/dashboard/tests/twitch/community-fixture.tsx
+  s_2d3e1114b705f1::t_eb366d237e3553 146-154,156-160,162,164-168,172,176-177,182,422,682-685,692-703
+  s_2d3e1114b705f1::t_33d8b41c3f0b98 155,161
+packages/backend/convex/premiumActions.ts
+  s_2d3e1114b705f1::t_d5d1713e87c2cf 6,85-91,93-95,98-105,109-110,127-128,130-134,138-139,145-146,160,162-169,171,175-177,182-186,258,767,786-809,811-812
+  s_2d3e1114b705f1::t_e4e4eb2808edc8 68-80,82-83,135-137,140-144,147-150,152-159,173,210,212-216,218-219
+  s_2d3e1114b705f1::t_338e1fa2e4a248 84,92,96,151,211,810
+packages/backend/convex/billingCatalogue.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 1,62-65,67-68,87-89,244-250,252-253,278-281,283-290,292,294-300,302-304,320-324,326-327
+  s_2d3e1114b705f1::t_72824f85478007 261,305-315,317-319
+  s_2d3e1114b705f1::t_36b782a50c3604 66,251,282,291,293,301,316,325
+apps/dashboard/tests/twitch/account-catalogue.spec.ts
+  s_2d3e1114b705f1::t_eb366d237e3553 102-104,108
+packages/backend/convex/mutations/internal/guildBilling.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 53
+packages/backend/convex/lib/billingCatalogueModels.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 21
+apps/dashboard/src/features/community/communitySettings.test.ts
+  s_2d3e1114b705f1::t_eb366d237e3553 191-199,203,218,226
+  s_2d3e1114b705f1::t_319ba4c21b37fe 200-202
+packages/backend/convex/dbTables/communityIntegrations.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 105-107
+packages/backend/convex/dbTables/guildBilling.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 20-32,37,39-42
+packages/backend/convex/communityRecovery.test.ts
+  s_2d3e1114b705f1::t_9196b572625741 26
+  s_2d3e1114b705f1::t_87c37f49018f59 85-94,102,969-970
+packages/backend/convex/_generated/api.d.ts
+  s_2d3e1114b705f1::t_a6c5452d3ba934 1717,2459-2465,2535-2542,2546,3495,3891-3906,3910,3916,7834,7837,7898,7921,7948-7953,7988-8005,8010-8019,8059,8061,8077
+apps/dashboard/tests/twitch/community.spec.ts
+  s_2d3e1114b705f1::t_eb366d237e3553 388
+docs/community-integrations.md
+  s_2d3e1114b705f1::t_88a2ecb7fb81c3 244-245
+docs/account-billing-environments.md
+  s_2d3e1114b705f1::t_88a2ecb7fb81c3 131-133
+packages/backend/convex/_generated/dataModel.d.ts
+  s_2d3e1114b705f1::t_a6c5452d3ba934 2401-2410,2421-2428,2435-2436,2909,2929-2931
+apps/dashboard/tests/twitch/navigation.spec.ts
+  s_2d3e1114b705f1::t_eb366d237e3553 798-799
+packages/backend/convex/billingCatalogueActions.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 3-4,309,311,415-418
+  s_2d3e1114b705f1::t_e36257a86d6e4c 144-146,232-240,279,310,321,346-364,406-414
+packages/backend/convex/billingCatalogue.test.ts
+  s_2d3e1114b705f1::t_9196b572625741 319,670-673,675-676,678-679,681-692
+  s_2d3e1114b705f1::t_72824f85478007 55-61,63-64,66-68,656-660,662-664
+  s_2d3e1114b705f1::t_0b057b224b7dc3 62,65,661,674,677,680
+docs/stripe-checkout-rollout.md
+  s_2d3e1114b705f1::t_88a2ecb7fb81c3 40-41,92-93,117-141
+scripts/check-dashboard-backend.mjs
+  s_2d3e1114b705f1::t_d5d1713e87c2cf 7
+packages/backend/convex/premiumPurchases.ts
+  s_2d3e1114b705f1::t_dbb431e7fbbc00 13,42,48,114-115,118,151-156,158-160,162-166,168,189-192,194,199,212-215,217-228,234,242-243,272-273,275-280,282,301-306,314-315,318-323,325,366-370,372-381,383,656,687,766-768,771-786,788-789
+  s_2d3e1114b705f1::t_3716ecfcb2212f 157,161,193,216,231,274,281,371,787
+apps/dashboard/src/features/discord-guild-workspace/sections/PremiumGuildSection.tsx
+  s_2d3e1114b705f1::t_b1df680676562d 7-11
+scripts/check-dashboard-backend.test.mjs
+  s_2d3e1114b705f1::t_d5d1713e87c2cf 63
+apps/dashboard/src/features/community/PremiumPurchases.tsx
+  s_2d3e1114b705f1::t_aa34cecc43f9ec 3,49-52,54-55,68,91-92,202-204,206-207,209-219,222-230,243-246,250-254,257,292,309,313,362
+  s_2d3e1114b705f1::t_6ed0d8ae341620 12-18,42,45,57-67,140,143-180,182-199,231,240-242,247-248,258-259,261-277,279-288,293-295,299-308,310-312,314-348,350-353,355-356,358,360-361,367-368,406-417,420,422-428,430-452,454-462,465,468,470-472,477-478,480,482-528
+  s_2d3e1114b705f1::t_72824f85478007 200-201,232-239,354
+  s_2d3e1114b705f1::t_6350ccb4bf31ea 53,56,205,208,220-221,249,255
+apps/dashboard/src/features/staff/BillingProducts.tsx
+  s_2d3e1114b705f1::t_72824f85478007 145
+  s_2d3e1114b705f1::t_aa34cecc43f9ec 422-426,469-484,486-493,761-762
+  s_2d3e1114b705f1::t_4a445896543e31 485
+packages/shared/src/billingCatalogue.ts
+  s_2d3e1114b705f1::t_3ebf7c9600fce1 36-39,41
+  s_2d3e1114b705f1::t_e085b8e66695e5 40
+apps/dashboard/tests/twitch/stripe-fixture.tsx
+  s_2d3e1114b705f1::t_f64d091c2ac4fe 106,115
+  s_2d3e1114b705f1::t_eb366d237e3553 109-110,118,120,122
+  s_2d3e1114b705f1::t_48c579028566f7 116-117,119,121
+packages/backend/convex/communityIntegrations.test.ts
+  s_2d3e1114b705f1::t_16a47e90f04e02 188-197,886,888-902,904-906,908-914,917,923,942,1593,1668-1673,1709-1714,1806,1821,1841,2182-2187,2284-2297,2299-2333,2342-2345,3020,3054,3265-3306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d1c9901e05b4441acddf6a713e9544362ae0b3a3",
+  "prompts": {},
+  "sessions": {
+    "s_2d3e1114b705f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b2c7-c4e6-7602-87d6-6427b2145197",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
