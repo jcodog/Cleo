@@ -68,7 +68,7 @@ test("queues a requested track", async () => {
   const { player, options } = setup()
   assert.equal(
     await handleCommand(event("Cleo play Test Song"), options),
-    "Added to queue: Test Song by Test Artist on Spotify: https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
+    "Queued: Test Song by Test Artist"
   )
   assert.deepEqual(player.request.mock.calls[0]?.arguments, ["Test Song"])
 })
@@ -85,11 +85,26 @@ test("reports the queue and current track", async () => {
   const { options } = setup()
   assert.equal(
     await handleCommand(event("Cleo what's next?"), options),
-    "Up next: Test Song by Test Artist on Spotify: https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
+    "Up next: Test Song by Test Artist"
   )
   assert.equal(
     await handleCommand(event("Cleo what's playing?"), options),
-    "Now playing: Test Song by Test Artist on Spotify: https://open.spotify.com/track/AAAAAAAAAAAAAAAAAAAAAA"
+    "Now playing: Test Song by Test Artist"
+  )
+})
+
+test("shows only the first three queue slots without links", async () => {
+  const { options } = setup({
+    queue: async () => [
+      track,
+      null,
+      { ...track, title: "Second Song" },
+      { ...track, title: "Fourth Song" },
+    ],
+  })
+  assert.equal(
+    await handleCommand(event("Cleo queue"), options),
+    "Up next: Test Song by Test Artist | Unavailable item | Second Song by Test Artist"
   )
 })
 
@@ -286,7 +301,7 @@ test("uses a monotonic clock by default", async () => {
   assert.notEqual(await handle(message("Cleo queue", "1")), null)
 })
 
-test("keeps whole graphemes and links for the first three queue slots", async () => {
+test("keeps whole graphemes in a compact, link-free queue reply", async () => {
   const long = {
     ...track,
     title: "\u{1F469}\u200D\u{1F4BB}".repeat(200),
@@ -294,9 +309,9 @@ test("keeps whole graphemes and links for the first three queue slots", async ()
   }
   const { options } = setup({ queue: async () => [long, null, long, track] })
   const reply = await handleCommand(event("Cleo queue"), options)
-  assert.ok(reply && reply.length <= 500)
+  assert.ok(reply && reply.length <= 240)
   assert.match(reply, /\u2026 by /u)
-  assert.equal(reply.split(track.url).length, 3)
+  assert.doesNotMatch(reply, /https?:/u)
   assert.match(reply, /Unavailable item/)
   assert.doesNotMatch(
     reply
@@ -349,11 +364,11 @@ test("overlong requests keep reply throttling and dedup but allow a corrected re
   assert.equal(await handle(valid, 1999), null)
   assert.equal(await handle(long, 2000), null)
   assert.equal(options.getPlayer.mock.callCount(), 0)
-  assert.match((await handle(valid, 2000)) ?? "", /Added/)
+  assert.match((await handle(valid, 2000)) ?? "", /Queued/)
   assert.equal(await handle(message("Cleo play again", "early"), 61999), null)
   assert.match(
     (await handle(message("Cleo play again", "again"), 62000)) ?? "",
-    /Added/
+    /Queued/
   )
   assert.equal(player.request.mock.callCount(), 2)
 })
