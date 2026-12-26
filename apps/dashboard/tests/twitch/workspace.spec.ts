@@ -748,3 +748,12 @@ test("Song requests requires a current private pilot connection and saves the co
   await expect(toggle).toBeEnabled()
   await expect(toggle).not.toBeChecked()
 })
+
+test("Song requests saves inside the community shell", async ({ page }) => {
+  await page.goto("/twitch?community&navigation&music")
+  const toggle = page.getByRole("switch", { name: "Song requests" })
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+})

@@ -43,6 +43,10 @@ function route<K extends EventKey>(
           : event.to_broadcaster_user_id
       return {
         broadcasterId,
+        stream:
+          "started_at" in event && event.type === "live"
+            ? { id: event.id, startedAt: Date.parse(event.started_at) }
+            : undefined,
         dispatch: (context: HandlerContext) => handler(event, context),
       }
     },

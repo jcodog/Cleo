@@ -2017,12 +2017,18 @@ test("music without timers recovers mid-stream once and respects lifecycle order
   await s.scheduler.lifecycle("222", false, initial!.observedAt - 1)
   assert.equal(s.scheduler.liveSession("222"), initial)
   await s.scheduler.lifecycle("222", false, s.now())
-  await s.scheduler.lifecycle("222", true, s.now())
+  await s.scheduler.lifecycle("222", true, s.now(), {
+    id: "101",
+    startedAt: s.now(),
+  })
   assert.equal(s.scheduler.liveSession("222"), undefined)
   s.advance(1)
-  await s.scheduler.lifecycle("222", true, s.now())
-  assert.equal(s.scheduler.liveSession("222")?.id, "100")
-  assert.equal(streams.mock.callCount(), 2)
+  await s.scheduler.lifecycle("222", true, s.now(), {
+    id: "101",
+    startedAt: s.now(),
+  })
+  assert.equal(s.scheduler.liveSession("222")?.id, "101")
+  assert.equal(streams.mock.callCount(), 1)
   s.scheduler.setMusicPilot(undefined)
   assert.equal(s.scheduler.liveSession("222"), undefined)
   s.scheduler.setMusicPilot("222")
@@ -2031,7 +2037,10 @@ test("music without timers recovers mid-stream once and respects lifecycle order
   assert.equal(s.scheduler.liveSession("222"), undefined)
   s.providerFailure(false)
   s.advance(1)
-  await s.scheduler.lifecycle("222", true, s.now())
+  await s.scheduler.lifecycle("222", true, s.now(), {
+    id: "101",
+    startedAt: s.now(),
+  })
   s.changes([
     {
       id: "group",
@@ -2065,5 +2074,118 @@ test("the pilot shares the timer batch and a late stream result cannot undo offl
   await s.scheduler.tick()
   assert.deepEqual(streams.mock.calls[0]?.arguments[1], ["222", "333"])
   assert.equal(s.scheduler.liveSession("333"), undefined)
+  await s.scheduler.stop()
+})
+
+test("a transient pilot snapshot failure retries once after refresh and then stays idle", async (t) => {
+  const s = setup()
+  s.changes([])
+  const streams = t.mock.method(s.provider, "liveBroadcasters")
+  s.scheduler.setMusicPilot("222")
+  s.providerFailure(true)
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222"), undefined)
+  s.changes([])
+  s.providerFailure(false)
+  s.advance(29999)
+  await s.scheduler.tick()
+  assert.equal(streams.mock.callCount(), 1)
+  s.advance(1)
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  s.changes([])
+  s.advance(3600000)
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  assert.equal(streams.mock.callCount(), 2)
+  await s.scheduler.stop()
+})
+
+test("offline, disable and a second failure retire standalone retries", async (t) => {
+  for (const stop of ["offline", "disable", "failure"]) {
+    const s = setup()
+    s.changes([])
+    s.scheduler.setMusicPilot("222")
+    const streams = t.mock.method(s.provider, "liveBroadcasters")
+    s.providerFailure(true)
+    await s.scheduler.tick()
+    if (stop === "offline") await s.scheduler.lifecycle("222", false, s.now())
+    if (stop === "disable") s.scheduler.setMusicPilot(undefined)
+    for (const delay of [30000, 30000, 3600000]) {
+      s.advance(delay)
+      await s.scheduler.tick()
+    }
+    assert.equal(streams.mock.callCount(), stop === "failure" ? 2 : 1)
+    assert.equal(s.scheduler.liveSession("222"), undefined)
+    await s.scheduler.stop()
+  }
+})
+
+test("signed live wins over a late snapshot failure and stale or duplicate events", async (t) => {
+  for (const timers of [false, true]) {
+    const s = setup()
+    if (!timers) s.changes([])
+    s.scheduler.setMusicPilot("222")
+    const stream = { id: "101", startedAt: s.now() }
+    const writes = t.mock.method(s.convex, "timerSession")
+    const streams = t.mock.method(s.provider, "liveBroadcasters", async () => {
+      s.advance(1)
+      await s.scheduler.lifecycle("222", true, s.now(), stream)
+      throw new Error("late failure")
+    })
+    await s.scheduler.tick()
+    const session = s.scheduler.liveSession("222")
+    assert.equal(session?.id, stream.id)
+    assert.equal(session?.startedAt, stream.startedAt)
+    s.advance(1)
+    await s.scheduler.lifecycle("222", true, s.now(), stream)
+    await s.scheduler.lifecycle("222", false, s.now() - 1)
+    s.advance(1)
+    await s.scheduler.lifecycle("222", true, s.now(), {
+      id: "99",
+      startedAt: stream.startedAt - 1,
+    })
+    assert.equal(s.scheduler.liveSession("222"), session)
+    await s.scheduler.lifecycle("222", false, s.now())
+    s.advance(1)
+    await s.scheduler.lifecycle("222", true, s.now(), stream)
+    assert.equal(s.scheduler.liveSession("222"), undefined)
+    s.advance(30000)
+    await s.scheduler.tick()
+    assert.equal(streams.mock.callCount(), 1)
+    assert.equal(writes.mock.callCount(), timers ? 2 : 0)
+    await s.scheduler.stop()
+  }
+})
+
+test("timer persistence cannot resurrect a pilot after offline and rejected evidence fails closed", async (t) => {
+  const s = setup()
+  s.scheduler.setMusicPilot("222")
+  s.live(false)
+  await s.scheduler.tick()
+  const streams = t.mock.method(s.provider, "liveBroadcasters")
+  t.mock.method(
+    s.convex,
+    "timerSession",
+    async (_id: string, _at: number, stream?: { id: string }) => {
+      if (stream?.id === "101") {
+        s.advance(1)
+        await s.scheduler.lifecycle("222", false, s.now())
+      }
+      return stream?.id !== "102"
+    }
+  )
+  for (const id of ["101", "102", "103"]) {
+    s.advance(1)
+    await s.scheduler.lifecycle("222", true, s.now(), {
+      id,
+      startedAt: s.now(),
+    })
+    assert.equal(
+      s.scheduler.liveSession("222")?.id,
+      id === "103" ? id : undefined
+    )
+  }
+  assert.equal(streams.mock.callCount(), 0)
   await s.scheduler.stop()
 })

@@ -210,7 +210,7 @@ export class TwitchClient {
       logger,
       activity,
       config.TWITCH_BOT_USER_ID,
-      (id, online, eventAt) => this.timers.lifecycle(id, online, eventAt)
+      this.timers.lifecycle.bind(this.timers)
     )
   }
   async run(signal: AbortSignal): Promise<void> {

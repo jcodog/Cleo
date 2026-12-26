@@ -40,7 +40,8 @@ export class TwitchWebhookServer {
     private readonly lifecycle?: (
       broadcasterId: string,
       online: boolean,
-      eventAt: number
+      eventAt: number,
+      stream?: { id: string; startedAt: number }
     ) => Promise<void>
   ) {}
   async handle(request: Request, now = Date.now()): Promise<Response> {
@@ -178,7 +179,8 @@ export class TwitchWebhookServer {
         const lifecycle = this.lifecycle?.(
           parsed.broadcasterId,
           route.key === "streamOnline",
-          time
+          time,
+          parsed.stream
         )
         if (lifecycle) this.track(lifecycle)
         if (route.key === "streamOffline")

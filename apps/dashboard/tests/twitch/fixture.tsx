@@ -170,13 +170,6 @@ client.watchQuery = (...[reference, args]) => ({
   journal: () => undefined,
 })
 client.mutation = async (reference, args) => {
-  if (
-    communityFixtureMode &&
-    !getFunctionName(reference).startsWith("twitchTimers:")
-  )
-    return communityWrite(getFunctionName(reference), args, () =>
-      listeners.forEach((callback) => callback())
-    )
   if (getFunctionName(reference) === "twitchMusic:setEnabled") {
     if (args?.broadcasterId !== "222" || failure === "music")
       throw new Error("Unavailable")
@@ -184,6 +177,13 @@ client.mutation = async (reference, args) => {
     listeners.forEach((callback) => callback())
     return null
   }
+  if (
+    communityFixtureMode &&
+    !getFunctionName(reference).startsWith("twitchTimers:")
+  )
+    return communityWrite(getFunctionName(reference), args, () =>
+      listeners.forEach((callback) => callback())
+    )
   if (getFunctionName(reference) === "twitchTimers:save") {
     const value = args as View["groups"][number]
     if (
