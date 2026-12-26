@@ -46,7 +46,6 @@ its existing Clerk and Convex public configuration.
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Dashboard only                   | Matching approved sandbox publishable test key                                                            |
 | `STRIPE_SECRET_KEY`                    | Convex only                      | **Test** secret beginning `sk_test_`; live keys are rejected by this adapter                              |
 | `STRIPE_WEBHOOK_SECRET`                | Convex only                      | Signing secret for the matching test-mode webhook endpoint                                                |
-| `STRIPE_GUILD_PREMIUM_PRICE_ID`        | Convex only                      | Approved recurring guild Premium test Price ID                                                            |
 | `STRIPE_TEST_CHECKOUT_ENABLED`         | Convex only                      | Leave absent or `false`; set `true` only in the test environment after setup                              |
 | `CLEO_DASHBOARD_ORIGIN`                | Convex only                      | Trusted HTTPS dashboard origin, no path, query or fragment                                                |
 
@@ -242,10 +241,8 @@ unchanged; these fixes do not authorise enabling them.
 ## Stripe test setup
 
 1. In Stripe test mode, create the recurring server Premium Product and Price.
-   Through trusted Convex administration on the **dev** deployment, invoke
-   `mutations/internal/guildBilling:configurePrice` with
-   `{ "stripeProductId": "prod_...", "stripePriceId": "price_...", "enabled": true }`.
-   Set `STRIPE_GUILD_PREMIUM_PRICE_ID` to that same Price ID.
+   In the staff catalogue, map and explicitly publish each intended Price.
+   See [Premium Guild publication](stripe-checkout-rollout.md#premium-guild-publication).
 2. Configure a test Customer Portal that permits viewing invoices and cancelling
    the relevant subscription. Checkout uses Cleo's Elements interface; the
    Customer Portal stays Stripe-hosted. Returning from Checkout does not grant

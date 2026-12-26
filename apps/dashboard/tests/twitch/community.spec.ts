@@ -385,6 +385,7 @@ test("purchase recognition preferences are independent and default off", async (
   await expect.poll(async () => (await calls(page)).length).toBe(1)
   expect((await calls(page))[0]!.args).toEqual({
     discordGuildId: "333333333333333333",
+    priceId: "price_premium",
     announce: false,
     displayRole: false,
   })

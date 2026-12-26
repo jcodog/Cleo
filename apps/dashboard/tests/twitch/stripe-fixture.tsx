@@ -103,14 +103,23 @@ export function ExpressCheckoutElement({
   )
 }
 export function useCheckoutElements() {
+  if (params.has("formLoading")) return { type: "loading" }
   if (params.has("formError") || params.has("stripeUnavailable"))
     return { type: "error", error: { message: "Payment form unavailable" } }
+  const annual = params.has("multiOffer")
+  const amount = annual ? "£49.90" : "£4.99"
   return {
     type: "success",
     checkout: {
       canConfirm: true,
-      email: "alice@example.com",
-      total: { total: { amount: "£4.99" } },
+      email: params.has("missingEmail") ? null : "alice@example.com",
+      currency: "gbp",
+      recurring: {
+        interval: annual ? "year" : "month",
+        intervalCount: 1,
+        dueNext: { total: { amount } },
+      },
+      total: { total: { amount } },
       confirm: async (options: unknown) => {
         window.dispatchEvent(
           new CustomEvent("stripe-confirm-fixture", { detail: options })

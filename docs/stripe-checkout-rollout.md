@@ -37,10 +37,8 @@ Use one Cleo-owned test environment consistently. For the existing Dev Sandbox:
    legacy Prices and their subscribers.
 2. Set `STRIPE_EXPECTED_ACCOUNT_ID=acct_1RGgwvE1e1YdqDQQ` and that sandbox's
    `sk_test_` key in the intended development Convex deployment. Never commit keys.
-3. Approve the exact Product/Price pair through the existing internal
-   `mutations/internal/guildBilling:configurePrice` function. Set
-   `STRIPE_GUILD_PREMIUM_PRICE_ID` to it. Retain approved historical mappings for
-   existing subscriptions when a Price is retired from new sales.
+3. Follow the [Premium Guild publication steps](#premium-guild-publication).
+   Keep historical Product and Price mappings enabled for renewals.
 4. Set the matching `pk_test_` key as `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in the
    dashboard. The `/account` identity check rejects a mismatched backend account;
    Stripe also requires the browser key to match the session's account.
@@ -91,8 +89,8 @@ distinct from paid recognition. Actual payment acceptance stays under JCN-241.
 `/staff/billing/products` lists real sandbox Products, with paginated detail and
 Price views. It supports product creation/editing/archival, new recurring or
 one-time Prices, default changes, Price archival and explicit Premium mapping.
-Changing a default does not change the configured checkout Price. Archival does
-not disable historical Convex mappings or migrate existing subscriptions.
+Changing the Stripe default does not publish a Price. Catalogue archival
+withdraws affected offers and preserves the historical mappings.
 
 All catalogue operations are pinned to Cleo Dev Sandbox
 `acct_1RGgwvE1e1YdqDQQ` and require the same configured account ID and a test key.
@@ -115,6 +113,31 @@ References: [Clerk session claims](https://clerk.com/docs/guides/sessions/sessio
 [Convex and Clerk](https://docs.convex.dev/auth/clerk),
 [Stripe catalogue rules](https://docs.stripe.com/products-prices/manage-prices),
 [Stripe amount units](https://docs.stripe.com/currencies).
+
+## Premium Guild publication
+
+1. Roll out the backend schema and functions before the dashboard in a coordinated
+   maintenance window. The old dashboard uses the retired single-offer action.
+   Keep new checkout disabled during migration. No existing mapping or previous
+   environment setting publishes a Price automatically.
+2. As an authorised catalogue manager, open `/staff/billing/products` and select
+   the sandbox Product. To retain the previous offer, verify Product
+   `prod_VX3KxV0lTiLijQ` and Price `price_1UVzEKE1e1YdqDQQ2ET4LiZ4` against
+   the intended GBP 4.99 monthly terms. Use **Map Premium** only if unmapped.
+3. Choose **Publish to Premium Guild** and confirm the sandbox change. Repeat
+   only for the active positive licensed recurring Prices intended for sale.
+   Each grants the same guild capabilities. Verify the selected Prices in staff
+   detail before enabling the development checkout gate. No Price ID environment
+   variable or redeployment is needed for later changes.
+4. **Remove from sale** stops new purchases. Existing Stripe sessions retain
+   their original terms. Never disable the historical mapping to stop sales.
+   Display terms come from the verified publication snapshot. For changes
+   made directly in Stripe, withdraw and republish to refresh the snapshot.
+   Checkout verifies the Stripe account, Product and Price again.
+5. Legacy reservations with a saved session use its single Stripe line item.
+   Existing subscriptions retain their recorded pair. If an older pending
+   reservation has neither a session nor a provable price, let existing recovery
+   reconcile it before starting a new checkout. Never guess a replacement Price.
 
 ## Payment and entitlement boundaries
 

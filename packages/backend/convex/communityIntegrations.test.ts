@@ -17,7 +17,6 @@ process.env.TWITCH_WORKER_SECRET = "fixture-worker-secret"
 process.env.TWITCH_MODERATION_ENFORCEMENT_ENABLED = "true"
 process.env.STRIPE_SECRET_KEY = "sk_test_fixture"
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture"
-process.env.STRIPE_GUILD_PREMIUM_PRICE_ID = "price_premium"
 process.env.STRIPE_TEST_CHECKOUT_ENABLED = "true"
 process.env.STRIPE_EXPECTED_ACCOUNT_ID = "acct_cleo_test"
 process.env.CLEO_DASHBOARD_ORIGIN = "https://dashboard.example"
@@ -186,6 +185,16 @@ async function fixture() {
     })
     await ctx.db.insert("guildBillingPrices", {
       stripePriceId: "price_premium",
+      sale: {
+        accountId: "acct_cleo_test",
+        terms: {
+          name: "Cleo Server Premium",
+          unitAmount: 499,
+          currency: "gbp",
+          interval: "month",
+          intervalCount: 1,
+        },
+      },
       stripeProductId: "prod_premium",
       enabled: true,
       updatedAt: now,
@@ -874,47 +883,44 @@ test("guild departure sweep advances past unresolved rows without reopening a gu
   await f.check(true)
 })
 
-test("Premium offer reads approved Stripe pricing only for a currently manageable community", async (t) => {
+test("Premium displays published terms only for verified guild managers without Stripe calls", async () => {
   const f = await fixture()
-  const previous = globalThis.fetch
-  let requests = 0
-  t.after(() => {
-    globalThis.fetch = previous
+  const view = () =>
+    f.alice.query(api.premiumPurchases.view, { discordGuildId })
+  assert.equal((await view()).offers[0]?.unitAmount, 499)
+  await f.t.run(async (ctx) => {
+    const row = await ctx.db.query("guildBillingPrices").unique()
+    await ctx.db.insert("guildBillingPrices", {
+      stripeProductId: "prod_second",
+      stripePriceId: "price_year",
+      enabled: true,
+      updatedAt: 1,
+      sale: {
+        accountId: "acct_cleo_test",
+        terms: { ...row!.sale!.terms, interval: "year", unitAmount: 4999 },
+      },
+    })
   })
-  globalThis.fetch = async (input) => {
-    requests++
-    const response = catalogueFixture(String(input))
-    if (!response) throw new Error("Unexpected pricing endpoint")
-    return response
-  }
-  assert.equal(
-    (await f.alice.action(api.premiumActions.offer, { discordGuildId }))
-      ?.unitAmount,
-    499
+  assert.deepEqual(
+    (await view()).offers.map((o) => o.priceId),
+    ["price_premium", "price_year"]
   )
-  assert.equal(requests, 2)
-  assert.equal(
-    await f.alice.action(api.premiumActions.offer, {
-      discordGuildId: "555555555555555555",
-    }),
-    null
+  assert.deepEqual(
+    (
+      await f.alice.query(api.premiumPurchases.view, {
+        discordGuildId: "555555555555555555",
+      })
+    ).offers,
+    []
   )
   await assert.rejects(
-    f.bob.action(api.premiumActions.offer, { discordGuildId }),
+    f.bob.query(api.premiumPurchases.view, { discordGuildId }),
     /Verified Discord/
   )
   await f.t.run((ctx) =>
     ctx.db.patch(f.membershipId, { managementVerifiedAt: Date.now() - 300001 })
   )
-  await assert.rejects(
-    f.alice.action(api.premiumActions.offer, { discordGuildId }),
-    /Verified Discord/
-  )
-  assert.equal(requests, 2)
-  assert.equal(
-    await f.t.run((ctx) => ctx.db.query("premiumCheckouts").unique()),
-    null
-  )
+  await assert.rejects(view(), /Verified Discord/)
 })
 
 test("the official server can reserve Premium without qualifying as an independent community", async () => {
@@ -933,6 +939,7 @@ test("the official server can reserve Premium without qualifying as an independe
   })
   assert.equal(view.guildPremium?.canPurchase, true)
   const reservation = await f.t.mutation(internal.premiumPurchases.reserve, {
+    priceId: "price_premium",
     userId: f.userId,
     discordUserId,
     discordGuildId,
@@ -1583,6 +1590,7 @@ test("pre-request reservations can be replaced but in-flight or ambiguous Checko
     announce: false,
     displayRole: false,
     key: "replacement",
+    priceId: "price_premium",
   }
   const replacement = await f.t.mutation(
     internal.premiumPurchases.reserve,
@@ -1657,7 +1665,12 @@ test("Checkout retries definitive validation failures and fences uncertain concu
       return Response.json(checkoutFixture("cs_concurrent", sessionExpiry))
     if (url.endsWith("/checkout/sessions/cs_concurrent/line_items"))
       return Response.json({
-        data: [{ price: { id: "price_premium" } }],
+        data: [
+          {
+            quantity: 1,
+            price: { id: "price_premium", product: "prod_premium" },
+          },
+        ],
         has_more: false,
       })
     if (url.startsWith("https://api.clerk.com/"))
@@ -1693,7 +1706,12 @@ test("Checkout retries definitive validation failures and fences uncertain concu
     sessionExpiry = Number(fields.get("expires_at"))
     return Response.json(checkoutFixture("cs_concurrent", sessionExpiry))
   }
-  const args = { discordGuildId, announce: false, displayRole: false }
+  const args = {
+    discordGuildId,
+    priceId: "price_premium",
+    announce: false,
+    displayRole: false,
+  }
   await assert.rejects(f.alice.action(api.premiumActions.checkout, args), /400/)
   assert.ok(
     (
@@ -1785,6 +1803,7 @@ test("Checkout rejects an unexpected Stripe account and unapproved or live Price
   for (mode of ["account", "live", "inactive", "product", "usage"])
     await assert.rejects(
       f.alice.action(api.premiumActions.checkout, {
+        priceId: "price_premium",
         discordGuildId,
         announce: false,
         displayRole: false,
@@ -1799,6 +1818,7 @@ test("Checkout rejects an unexpected Stripe account and unapproved or live Price
 test("purchasers retain receipt and cancellation control after losing guild access, without changing entitlement or owner", async (t) => {
   const f = await fixture()
   const reservation = await f.t.mutation(internal.premiumPurchases.reserve, {
+    priceId: "price_premium",
     userId: f.userId,
     discordUserId,
     discordGuildId,
@@ -1818,6 +1838,7 @@ test("purchasers retain receipt and cancellation control after losing guild acce
       .pendingCheckout,
     {
       sessionId: "cs_test_owned",
+      priceId: "price_premium",
       announce: false,
       displayRole: false,
     }
@@ -2158,7 +2179,12 @@ test("test-mode Elements Checkout verifies fresh Administrator permission and si
       return Response.json(checkoutFixture("cs_fixture", end))
     if (url.endsWith("/checkout/sessions/cs_fixture/line_items"))
       return Response.json({
-        data: [{ price: { id: "price_premium" } }],
+        data: [
+          {
+            quantity: 1,
+            price: { id: "price_premium", product: "prod_premium" },
+          },
+        ],
         has_more: false,
       })
     if (
@@ -2255,8 +2281,56 @@ test("test-mode Elements Checkout verifies fresh Administrator permission and si
     return f.t.action(internal.premiumActions.webhook, { body, signature })
   }
   try {
-    const purchase = { discordGuildId, announce: false, displayRole: false }
+    const purchase = {
+      discordGuildId,
+      priceId: "price_premium",
+      announce: false,
+      displayRole: false,
+    }
+    await assert.rejects(
+      f.alice.action(api.premiumActions.checkout, {
+        ...purchase,
+        priceId: "price_unlisted",
+      }),
+      /available Premium price/
+    )
+    assert.equal(checkoutPosts, 0)
     const session = await f.alice.action(api.premiumActions.checkout, purchase)
+    await f.t.run(async (ctx) => {
+      const mapping = await ctx.db.query("guildBillingPrices").unique()
+      await ctx.db.patch(mapping!._id, { sale: undefined })
+      await ctx.db.insert("guildBillingPrices", {
+        stripePriceId: "price_other",
+        stripeProductId: "prod_premium",
+        sale: mapping!.sale,
+        enabled: true,
+        updatedAt: 1,
+      })
+    })
+    await assert.rejects(
+      f.alice.action(api.premiumActions.checkout, {
+        ...purchase,
+        priceId: "price_other",
+      }),
+      /mismatch/
+    )
+    const reserved = await f.t.run((ctx) =>
+      ctx.db.query("premiumCheckouts").unique()
+    )
+    assert.deepEqual(reserved?.selection, {
+      priceId: "price_premium",
+      productId: "prod_premium",
+    })
+    await f.t.run((ctx) =>
+      ctx.db.patch(reserved!._id, { selection: undefined })
+    )
+    await assert.rejects(
+      f.alice.action(api.premiumActions.checkout, {
+        ...purchase,
+        resumeSessionId: "cs_wrong",
+      }),
+      /changed/
+    )
     assert.equal(session.clientSecret, "cs_fixture_secret_fixture")
     assert.equal(session.offer.unitAmount, 499)
     assert.equal(session.offer.currency, "gbp")
@@ -2265,6 +2339,10 @@ test("test-mode Elements Checkout verifies fresh Administrator permission and si
       session
     )
     assert.equal(checkoutPosts, 1)
+    assert.deepEqual(
+      (await f.t.run((ctx) => ctx.db.get(reserved!._id)))?.selection,
+      reserved?.selection
+    )
     assert.equal(
       (await f.alice.query(api.premiumPurchases.view, {})).subscriptions.length,
       0
@@ -2939,6 +3017,7 @@ async function purchased() {
   const f = await fixture(),
     now = Date.now()
   const reservation = await f.t.mutation(internal.premiumPurchases.reserve, {
+    priceId: "price_premium",
     userId: f.userId,
     discordUserId,
     discordGuildId,
@@ -2972,6 +3051,7 @@ test("checkout reservations prevent races; billing authority survives payer perm
   const f = await purchased()
   await assert.rejects(
     f.t.mutation(internal.premiumPurchases.reserve, {
+      priceId: "price_premium",
       userId: f.otherId,
       discordUserId,
       discordGuildId,
@@ -3180,5 +3260,47 @@ test("announcement delivery requires both consents; ambiguous delivery never bec
   assert.equal(
     (await f.t.query(internal.communityRecognition.uncertain, {})).length,
     0
+  )
+})
+
+test("withdrawal fences new dispatch and another approved price cannot grant coverage", async () => {
+  const f = await purchased()
+  await f.t.run(async (ctx) => {
+    const price = await ctx.db.query("guildBillingPrices").unique()
+    await ctx.db.patch(price!._id, { sale: undefined })
+    await ctx.db.insert("guildBillingPrices", {
+      stripePriceId: "price_other",
+      stripeProductId: "prod_premium",
+      enabled: true,
+      updatedAt: 1,
+    })
+  })
+  await assert.rejects(
+    f.t.mutation(internal.premiumPurchases.beginCheckout, {
+      key: f.reservation.key,
+    }),
+    /no longer available/
+  )
+  await f.t.mutation(internal.premiumPurchases.acquire, {
+    subscriptionId: f.apply.subscriptionId,
+    worker: f.apply.worker,
+  })
+  await assert.rejects(
+    f.t.mutation(internal.premiumPurchases.apply, {
+      ...f.apply,
+      priceId: "price_other",
+      eventId: "evt_swap",
+    }),
+    /reserved price/
+  )
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.reservation._id, { selection: undefined })
+  )
+  await assert.rejects(
+    f.t.mutation(internal.premiumPurchases.apply, {
+      ...f.apply,
+      eventId: "evt_legacy",
+    }),
+    /legacy checkout price/
   )
 })

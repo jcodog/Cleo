@@ -10,7 +10,7 @@ import { getGuildAccess } from "./lib/guildEntitlements"
 import { nextSubscriptionReconciliation } from "./lib/communityReconciliation"
 import { queueRoleSync } from "./lib/cleoRoleEligibility"
 import { backendEnv } from "@workspace/env/backend"
-import { subscriptionStatus } from "./dbTables/guildBilling"
+import { subscriptionStatus, premiumTerms } from "./dbTables/guildBilling"
 import { userDoc } from "./lib/validators"
 import {
   billingCustomerDoc,
@@ -39,11 +39,13 @@ export const view = query({
   args: { discordGuildId: v.optional(v.string()) },
   returns: v.object({
     configured: v.boolean(),
+    offers: v.array(v.object({ priceId: v.string(), ...premiumTerms.fields })),
     canManageOwnBilling: v.boolean(),
     communityPublishIdentity: v.union(v.boolean(), v.null()),
     pendingCheckout: v.union(
       v.null(),
       v.object({
+        priceId: v.optional(v.string()),
         sessionId: v.optional(v.string()),
         announce: v.boolean(),
         displayRole: v.boolean(),
@@ -109,9 +111,11 @@ export const view = query({
           .first()
         if (
           reservation?.closedAt === undefined &&
-          reservation?.userId === user._id
+          reservation?.userId === user._id &&
+          (reservation.sessionId || reservation.creationStartedAt !== undefined)
         )
           pendingCheckout = {
+            priceId: reservation.selection?.priceId,
             sessionId: reservation.sessionId,
             announce: reservation.announce,
             displayRole: reservation.displayRole,
@@ -144,7 +148,24 @@ export const view = query({
           )?.publishIdentity ?? false
       }
     }
+    const accountId = backendEnv.STRIPE_EXPECTED_ACCOUNT_ID
+    const offers =
+      guildPremium && accountId && !guildPremium.capabilities.length
+        ? (
+            await ctx.db
+              .query("guildBillingPrices")
+              .withIndex("by_sale_account", (q) =>
+                q.eq("sale.accountId", accountId)
+              )
+              .collect()
+          ).flatMap((row) =>
+            row.enabled && row.sale
+              ? [{ priceId: row.stripePriceId, ...row.sale.terms }]
+              : []
+          )
+        : []
     return {
+      offers,
       pendingCheckout,
       communityPublishIdentity,
       guildPremium,
@@ -152,7 +173,6 @@ export const view = query({
         backendEnv.STRIPE_TEST_CHECKOUT_ENABLED === "true" &&
         !!backendEnv.STRIPE_SECRET_KEY?.startsWith("sk_test_") &&
         !!backendEnv.STRIPE_EXPECTED_ACCOUNT_ID &&
-        !!backendEnv.STRIPE_GUILD_PREMIUM_PRICE_ID &&
         !!backendEnv.CLEO_DASHBOARD_ORIGIN,
       canManageOwnBilling: !!customer,
       subscriptions: (args.discordGuildId ? [] : paid).map((p) => ({
@@ -166,11 +186,17 @@ export const view = query({
   },
 })
 export const context = internalQuery({
-  args: { userId: v.id("users"), discordGuildId: v.string() },
+  args: {
+    userId: v.id("users"),
+    discordGuildId: v.string(),
+    priceId: v.optional(v.string()),
+    checkout: v.optional(v.boolean()),
+  },
   returns: v.object({
     guild: v.union(communityGuildDoc, v.null()),
     customer: v.union(billingCustomerDoc, v.null()),
     price: v.union(billingPriceDoc, v.null()),
+    pending: v.union(checkoutDoc, v.null()),
   }),
   handler: async (ctx, args) => {
     const guild = await ctx.db
@@ -183,15 +209,29 @@ export const context = internalQuery({
       .query("billingCustomers")
       .withIndex("by_user_id", (q) => q.eq("userId", args.userId))
       .unique()
-    const price = backendEnv.STRIPE_GUILD_PREMIUM_PRICE_ID
+    const latest =
+      args.checkout && guild
+        ? await ctx.db
+            .query("premiumCheckouts")
+            .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
+            .order("desc")
+            .first()
+        : null
+    const pending =
+      latest &&
+      latest.userId === args.userId &&
+      latest.closedAt === undefined &&
+      (latest.sessionId || latest.creationStartedAt !== undefined)
+        ? latest
+        : null
+    const id = pending?.selection?.priceId ?? args.priceId
+    const price = id
       ? await ctx.db
           .query("guildBillingPrices")
-          .withIndex("by_stripe_price_id", (q) =>
-            q.eq("stripePriceId", backendEnv.STRIPE_GUILD_PREMIUM_PRICE_ID!)
-          )
+          .withIndex("by_stripe_price_id", (q) => q.eq("stripePriceId", id))
           .unique()
       : null
-    return { guild, customer, price }
+    return { guild, customer, price, pending }
   },
 })
 export const reserve = internalMutation({
@@ -199,6 +239,8 @@ export const reserve = internalMutation({
     userId: v.id("users"),
     discordUserId: v.string(),
     discordGuildId: v.string(),
+    priceId: v.string(),
+    resumeKey: v.optional(v.string()),
     purchaserKind: v.union(v.literal("owner"), v.literal("administrator")),
     announce: v.boolean(),
     displayRole: v.boolean(),
@@ -227,6 +269,17 @@ export const reserve = internalMutation({
       throw new ConvexError("Discord identity changed.")
     if ((await getGuildAccess(ctx, guild)).capabilities.length)
       throw new ConvexError("This community already has Premium coverage.")
+    const mapping = await ctx.db
+      .query("guildBillingPrices")
+      .withIndex("by_stripe_price_id", (q) =>
+        q.eq("stripePriceId", args.priceId)
+      )
+      .unique()
+    if (!mapping?.enabled) throw new ConvexError("This price is not approved.")
+    const selection = {
+      priceId: mapping.stripePriceId,
+      productId: mapping.stripeProductId,
+    }
     const existing = await ctx.db
       .query("premiumCheckouts")
       .withIndex("by_guild", (q) => q.eq("guildId", guild._id))
@@ -245,6 +298,12 @@ export const reserve = internalMutation({
             "The previous checkout is awaiting Stripe reconciliation. Try again shortly."
           )
         if (
+          (args.resumeKey !== undefined && existing.key !== args.resumeKey) ||
+          existing.discordUserId !== args.discordUserId ||
+          (existing.selection
+            ? existing.selection.priceId !== selection.priceId ||
+              existing.selection.productId !== selection.productId
+            : !existing.sessionId || args.resumeKey !== existing.key) ||
           existing.userId !== args.userId ||
           existing.announce !== args.announce ||
           existing.displayRole !== args.displayRole
@@ -252,10 +311,18 @@ export const reserve = internalMutation({
           throw new ConvexError(
             "A checkout is already in progress for this community."
           )
-        return existing
+        if (!existing.selection) await ctx.db.patch(existing._id, { selection })
+        return { ...existing, selection }
       }
     }
+    if (
+      args.resumeKey ||
+      !mapping.sale ||
+      mapping.sale.accountId !== backendEnv.STRIPE_EXPECTED_ACCOUNT_ID
+    )
+      throw new ConvexError("This Premium offer is no longer available.")
     const value = {
+      selection,
       guildId: guild._id,
       userId: args.userId,
       discordUserId: args.discordUserId,
@@ -296,8 +363,24 @@ export const beginCheckout = internalMutation({
       throw new Error(
         "Checkout is awaiting reconciliation. Retry after verification."
       )
-    if (row.creationStartedAt === undefined)
+    if (row.creationStartedAt === undefined) {
+      const selection = row.selection
+      if (!selection) throw new Error("Missing checkout selection.")
+      const mapping = await ctx.db
+        .query("guildBillingPrices")
+        .withIndex("by_stripe_price_id", (q) =>
+          q.eq("stripePriceId", selection.priceId)
+        )
+        .unique()
+      if (
+        !mapping?.enabled ||
+        !mapping.sale ||
+        mapping.sale.accountId !== backendEnv.STRIPE_EXPECTED_ACCOUNT_ID ||
+        mapping.stripeProductId !== selection.productId
+      )
+        throw new ConvexError("This Premium offer is no longer available.")
       await ctx.db.patch(row._id, { creationStartedAt: Date.now() })
+    }
     return null
   },
 })
@@ -570,6 +653,7 @@ export const apply = internalMutation({
     subscriptionId: v.string(),
     customerId: v.string(),
     checkoutKey: v.string(),
+    verifiedLegacySession: v.optional(v.string()),
     productId: v.string(),
     priceId: v.string(),
     status: subscriptionStatus,
@@ -600,7 +684,7 @@ export const apply = internalMutation({
       )
     ),
   },
-  returns: v.null(),
+  returns: v.union(v.null(), v.string()),
   handler: async (ctx, args) => {
     const invoices =
       args.associatedInvoices ?? (args.paidInvoice ? [args.paidInvoice] : [])
@@ -679,9 +763,30 @@ export const apply = internalMutation({
     if (
       existing &&
       (existing.guildId !== reservation.guildId ||
-        existing.customerId !== customer._id)
+        existing.customerId !== customer._id ||
+        existing.stripePriceId !== args.priceId ||
+        existing.stripeProductId !== args.productId)
     )
       throw new Error("Subscription identity cannot change.")
+    if (reservation.selection) {
+      if (
+        reservation.selection.priceId !== args.priceId ||
+        reservation.selection.productId !== args.productId
+      )
+        throw new Error("Subscription does not match the reserved price.")
+    } else {
+      // Historical renewals already have an exact binding. First payments need Stripe session evidence.
+      if (!existing) {
+        if (!reservation.sessionId)
+          throw new Error("Cannot verify the legacy checkout price.")
+        if (!args.verifiedLegacySession) return reservation.sessionId
+        if (args.verifiedLegacySession !== reservation.sessionId)
+          throw new Error("Legacy session mismatch.")
+      }
+      await ctx.db.patch(reservation._id, {
+        selection: { priceId: args.priceId, productId: args.productId },
+      })
+    }
     const now = Date.now()
     const guild = await ctx.db.get(reservation.guildId)
     if (!guild) throw new Error("Community unavailable.")

@@ -1,6 +1,6 @@
 "use client"
 import { useAction, useMutation, useQuery } from "convex/react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useAuth } from "@clerk/nextjs"
 import type { FunctionReturnType } from "convex/server"
 import { dashboardEnv } from "@workspace/env/dashboard"
@@ -9,7 +9,13 @@ import { api } from "@workspace/backend/convex/_generated/api.js"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
 import { Field, FieldLabel } from "@workspace/ui/components/field"
-import Link from "next/link"
+import {
+  IconArrowRight,
+  IconBrandDiscord,
+  IconCheck,
+  IconPhoto,
+  IconBrandTwitch,
+} from "@tabler/icons-react"
 import Image from "next/image"
 import { formatStripeAmount } from "./formatStripeAmount"
 /** Separate guild entitlements from purchaser billing and wait for resolved billing state. */
@@ -33,32 +39,33 @@ export function PremiumPurchases({
 
 function PremiumPurchasesContent({
   discordGuildId,
-  showCommunityHeader,
+  showCommunityHeader = true,
 }: {
   discordGuildId?: string
-  showCommunityHeader: boolean
+  showCommunityHeader?: boolean
 }) {
   const view = useQuery(api.premiumPurchases.view, { discordGuildId })
   const checkout = useAction(api.premiumActions.checkout)
-  const loadOffer = useAction(api.premiumActions.offer)
-  const [offer, setOffer] = useState<
-    FunctionReturnType<typeof api.premiumActions.offer> | undefined
-  >()
-  const [offerFailed, setOfferFailed] = useState(false)
-  useEffect(() => {
-    if (!discordGuildId) return
-    let active = true
-    void loadOffer({ discordGuildId })
-      .then((value) => {
-        if (active) setOffer(value)
-      })
-      .catch(() => {
-        if (active) setOfferFailed(true)
-      })
-    return () => {
-      active = false
-    }
-  }, [discordGuildId, loadOffer])
+  const [selectedId, setSelectedId] = useState<string>()
+  const offers = view?.offers ?? []
+  const pending = view?.pendingCheckout
+  const offer = pending
+    ? offers.find((row) => row.priceId === pending.priceId)
+    : offers.length === 1
+      ? offers[0]
+      : offers.find((row) => row.priceId === selectedId)
+  const paymentFormConfigured =
+    dashboardEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith("pk_test_") ===
+    true
+  const guild = view?.guildPremium
+  const covered = !!guild?.capabilities.length
+  const eligible = !!(
+    view?.configured &&
+    paymentFormConfigured &&
+    guild?.canPurchase &&
+    !covered
+  )
+  const available = eligible && (!!pending || offers.length > 0)
   const cancelCheckout = useAction(api.premiumActions.cancelCheckout)
   const portal = useAction(api.premiumActions.portal)
   const communityConsent = useAction(api.premiumActions.setCommunityConsent)
@@ -73,9 +80,6 @@ function PremiumPurchasesContent({
   > | null>(null)
   const checkoutAnnounce = view?.pendingCheckout?.announce ?? announce
   const checkoutDisplayRole = view?.pendingCheckout?.displayRole ?? displayRole
-  const paymentFormConfigured =
-    dashboardEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith("pk_test_") ===
-    true
   async function beginCheckout() {
     if (!discordGuildId || busy) return
     setBusy(true)
@@ -84,6 +88,8 @@ function PremiumPurchasesContent({
       setSession(
         await checkout({
           discordGuildId,
+          priceId: pending ? pending.priceId : offer?.priceId,
+          ...(pending?.sessionId ? { resumeSessionId: pending.sessionId } : {}),
           announce: checkoutAnnounce,
           displayRole: checkoutDisplayRole,
         })
@@ -131,159 +137,236 @@ function PremiumPurchasesContent({
       />
     )
   return (
-    <section className="w-full min-w-0 space-y-9">
-      {showCommunityHeader ? (
-        <header className="flex items-center gap-4 border-b pb-6">
-          {view.guildPremium?.iconUrl ? (
-            <Image
-              src={view.guildPremium.iconUrl}
-              alt=""
-              width={48}
-              height={48}
-              className="size-12 rounded-lg"
-              unoptimized
-            />
-          ) : null}
-          <div className="min-w-0 space-y-1">
-            <h2 className="font-heading text-xl font-medium break-words">
-              {view.guildPremium?.name ??
-                (discordGuildId ? "Community Premium" : "My billing")}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              {discordGuildId
-                ? "Premium benefits for this server. Billing belongs to the purchaser."
-                : "Your subscriptions and payment preferences."}
-            </p>
-          </div>
-        </header>
-      ) : null}
-      {view !== undefined && !view.configured ? (
-        <p
-          role="status"
-          className="rounded-md border px-4 py-3 text-sm text-muted-foreground"
-        >
-          New purchases are currently unavailable. Existing coverage and
-          purchaser billing remain separate.
-        </p>
-      ) : null}
-
+    <section className="@container mx-auto w-full max-w-4xl min-w-0 space-y-5">
       {discordGuildId ? (
         <>
-          {view.guildPremium ? (
-            <section className="space-y-4" aria-label="Premium entitlement">
-              <dl className="grid gap-5 sm:grid-cols-2">
-                <div>
-                  <dt className="text-sm text-muted-foreground">
-                    Premium status
-                  </dt>
-                  <dd className="mt-1 font-medium capitalize">
-                    {view.guildPremium.capabilities.length === 0
-                      ? "No active Premium"
-                      : view.guildPremium.state === "grace"
+          <header className="flex flex-wrap items-center gap-3">
+            {showCommunityHeader &&
+              (guild?.iconUrl ? (
+                <Image
+                  src={guild.iconUrl}
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="size-11 rounded-xl"
+                  unoptimized
+                />
+              ) : (
+                <IconBrandDiscord
+                  aria-hidden
+                  className="size-11 rounded-xl bg-muted p-2.5"
+                />
+              ))}
+            <div className="min-w-0 flex-1">
+              <h2 className="font-heading text-xl font-semibold [overflow-wrap:anywhere]">
+                {showCommunityHeader
+                  ? (guild?.name ?? "Server Premium")
+                  : "Premium coverage"}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {!guild ? (
+                  "Server unavailable"
+                ) : !covered ? (
+                  "No active Premium"
+                ) : (
+                  <>
+                    <span
+                      className={
+                        guild.state === "grace"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-emerald-700 dark:text-emerald-400"
+                      }
+                    >
+                      {guild.state === "grace"
                         ? "Payment grace period"
-                        : view.guildPremium.state}
-                  </dd>
+                        : guild.state === "trial"
+                          ? "Premium trial"
+                          : "Premium active"}
+                    </span>{" "}
+                    · Covered until{" "}
+                    {new Date(guild.validUntil).toLocaleDateString(undefined, {
+                      dateStyle: "medium",
+                    })}
+                  </>
+                )}
+              </p>
+            </div>
+          </header>
+          <div className="grid overflow-hidden rounded-xl border bg-card @2xl:grid-cols-2">
+            <section
+              aria-label="Premium entitlement"
+              className="min-w-0 space-y-5 border-b bg-muted/40 p-5 @2xl:border-r @2xl:border-b-0 @2xl:p-7"
+            >
+              {!pending && offers.length > 1 ? (
+                <fieldset disabled={busy || !eligible} className="min-w-0">
+                  <legend className="mb-2 font-heading text-lg font-medium">
+                    Choose a subscription
+                  </legend>
+                  {offers.map((row) => (
+                    <label
+                      key={row.priceId}
+                      className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-3 focus-within:ring-2 focus-within:ring-ring hover:bg-muted has-checked:bg-primary/10"
+                    >
+                      <input
+                        className="size-4 shrink-0 accent-primary"
+                        type="radio"
+                        name="premium-price"
+                        checked={offer?.priceId === row.priceId}
+                        onChange={() => setSelectedId(row.priceId)}
+                      />
+                      <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                        {row.name}
+                        <span className="mt-1 block font-medium tabular-nums">
+                          {formatStripeAmount(row.unitAmount, row.currency)}{" "}
+                          {row.currency.toUpperCase()} /{" "}
+                          {row.intervalCount === 1
+                            ? row.interval
+                            : `${row.intervalCount} ${row.interval}s`}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : (
+                <div className="space-y-2">
+                  <h3 className="font-heading text-lg font-medium [overflow-wrap:anywhere]">
+                    {offer
+                      ? offer.name
+                      : pending
+                        ? "Reserved checkout"
+                        : "Server Premium"}
+                  </h3>
+                  {offer ? (
+                    <p className="font-heading text-3xl font-semibold tracking-tight tabular-nums">
+                      {formatStripeAmount(offer.unitAmount, offer.currency)}
+                      <span className="text-base font-normal tracking-normal text-muted-foreground">
+                        {" / "}
+                        {offer.intervalCount === 1
+                          ? offer.interval
+                          : `${offer.intervalCount} ${offer.interval}s`}
+                      </span>
+                    </p>
+                  ) : eligible ? (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {pending
+                        ? "Resume to review your original price before paying."
+                        : "No Premium subscriptions are currently on sale."}
+                    </p>
+                  ) : null}
                 </div>
-                {view.guildPremium.capabilities.length > 0 ? (
-                  <div>
-                    <dt className="text-sm text-muted-foreground">
-                      Coverage until
-                    </dt>
-                    <dd className="mt-1 font-medium">
-                      {new Date(
-                        view.guildPremium.validUntil
-                      ).toLocaleDateString()}
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
-              <ul className="divide-y border-y text-sm">
-                {[
+              )}
+              <ul className="space-y-4 border-t pt-5 text-sm">
+                {(
                   [
-                    "guild.welcome.premium-style",
-                    "Premium welcome card styles",
-                  ],
-                  [
-                    "guild.twitch.premium-style",
-                    "Premium Twitch notification styles",
-                  ],
-                ].map(([capability, label]) => (
-                  <li
-                    key={capability}
-                    className="flex items-center justify-between gap-4 py-3"
-                  >
+                    [
+                      "guild.welcome.premium-style",
+                      "Premium welcome card styles",
+                      IconPhoto,
+                    ],
+                    [
+                      "guild.twitch.premium-style",
+                      "Premium Twitch notification styles",
+                      IconBrandTwitch,
+                    ],
+                  ] as const
+                ).map(([capability, label, Icon]) => (
+                  <li key={capability} className="flex items-center gap-3">
+                    <Icon
+                      aria-hidden
+                      className="size-5 shrink-0 text-muted-foreground"
+                    />
                     <span>{label}</span>
-                    <span className="text-muted-foreground">
-                      {capability &&
-                      view.guildPremium?.capabilities.includes(capability)
-                        ? "Available"
-                        : "Requires Premium"}
-                    </span>
+                    {covered ? (
+                      guild?.capabilities.includes(capability) ? (
+                        <IconCheck
+                          aria-label="Available"
+                          className="ml-auto size-5 shrink-0 text-emerald-600"
+                        />
+                      ) : (
+                        <span className="ml-auto text-xs">Unavailable</span>
+                      )
+                    ) : null}
                   </li>
                 ))}
               </ul>
-              {!view.guildPremium.canPurchase ? (
-                <p className="text-sm text-muted-foreground">
-                  Purchasing requires the server owner or an Administrator in a
-                  server with Cleo installed.
+              {available ? (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Renews automatically. Only the purchaser can change payment
+                  details or cancel in My billing.
                 </p>
               ) : null}
             </section>
-          ) : null}
-          <div className="grid items-start gap-10 border-b pb-9 md:grid-cols-2">
-            <section className="space-y-4" aria-labelledby="guild-upgrade">
-              <div className="space-y-2">
-                <h3
-                  id="guild-upgrade"
-                  className="font-heading text-lg font-medium"
-                >
-                  {offer?.name ?? "Server Premium"}
-                </h3>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Custom welcome cards and Twitch notification styles for this
-                  community.
-                </p>
-                <p className="font-heading text-2xl font-medium" role="status">
-                  {offer
-                    ? `${formatStripeAmount(offer.unitAmount, offer.currency)} / ${offer.intervalCount === 1 ? offer.interval : `${offer.intervalCount} ${offer.interval}s`}`
-                    : offerFailed || offer === null
-                      ? "Pricing unavailable"
-                      : "Loading current price…"}
-                </p>
-                {offer ? (
-                  <p className="text-xs text-muted-foreground">
-                    Renews automatically. Cancel through My billing.
+            <section
+              className="min-w-0 space-y-4 p-5 @2xl:p-7"
+              aria-labelledby="guild-upgrade"
+            >
+              <h3
+                id="guild-upgrade"
+                className="font-heading text-lg font-medium"
+              >
+                {covered
+                  ? "Subscription"
+                  : available
+                    ? "Your recognition"
+                    : "Checkout unavailable"}
+              </h3>
+              {available ? (
+                <>
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="premium-announce">
+                      Announce my support
+                    </FieldLabel>
+                    <Switch
+                      className="ml-auto"
+                      checked={checkoutAnnounce}
+                      disabled={busy || !!view.pendingCheckout}
+                      id="premium-announce"
+                      onCheckedChange={setAnnounce}
+                      aria-label="Announce support"
+                    />
+                  </Field>
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="premium-supporter">
+                      Show my Supporter role
+                    </FieldLabel>
+                    <Switch
+                      className="ml-auto"
+                      checked={checkoutDisplayRole}
+                      disabled={busy || !!view.pendingCheckout}
+                      id="premium-supporter"
+                      onCheckedChange={setDisplayRole}
+                      aria-label="Display Supporter role"
+                    />
+                  </Field>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {view.pendingCheckout
+                      ? "Cancel this checkout to change your choices."
+                      : "Both are optional and off by default."}{" "}
+                    Test payments won’t publish either.
                   </p>
-                ) : null}
-              </div>
+                </>
+              ) : (
+                <p className="text-sm leading-6 text-muted-foreground">
+                  {covered
+                    ? "This server is already covered. Only the purchaser can manage renewal in My billing."
+                    : !guild?.canPurchase
+                      ? "Only the owner or an administrator of a server with Cleo installed can subscribe."
+                      : !view.configured || !offers.length
+                        ? "New purchases are currently unavailable."
+                        : "Secure test payments are not configured for this dashboard."}
+                </p>
+              )}
               <Button
-                disabled={
-                  busy ||
-                  !view.configured ||
-                  !paymentFormConfigured ||
-                  !offer ||
-                  !!view.guildPremium?.capabilities.length ||
-                  !view.guildPremium?.canPurchase
-                }
+                className="w-full"
+                size="lg"
+                disabled={busy || !eligible || (!offer && !pending)}
                 onClick={beginCheckout}
               >
                 {view.pendingCheckout
                   ? "Resume checkout"
-                  : "Continue to checkout"}
+                  : "Continue to checkout"}{" "}
+                <IconArrowRight aria-hidden />
               </Button>
-              {view.guildPremium?.capabilities.length ? (
-                <p className="text-sm text-muted-foreground">
-                  This server is already covered. The purchaser can manage
-                  renewal in{" "}
-                  <Link
-                    href="/billing"
-                    className="underline underline-offset-4"
-                  >
-                    My billing
-                  </Link>
-                  .
-                </p>
-              ) : null}
               {view.pendingCheckout?.sessionId ? (
                 <Button
                   variant="outline"
@@ -319,191 +402,132 @@ function PremiumPurchasesContent({
                   Cancel existing checkout
                 </Button>
               ) : null}
-              {view.configured ? (
-                <p className="text-xs text-muted-foreground">
-                  Checkout runs in Stripe test mode.
-                </p>
-              ) : null}
-              {view.configured && !paymentFormConfigured ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Secure test payments are not configured for this dashboard.
-                </p>
-              ) : null}
             </section>
-            <section className="space-y-5" aria-labelledby="guild-visibility">
-              <div className="space-y-2">
-                <h3
-                  id="guild-visibility"
-                  className="font-heading text-lg font-medium"
-                >
-                  Your recognition choices
-                </h3>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Both options are private by default. Test payments cannot
-                  trigger public recognition.
+          </div>
+          {guild ? (
+            <section
+              className="flex flex-wrap items-center gap-3 py-1"
+              aria-label="Server privacy"
+            >
+              <div className="min-w-0 flex-1 basis-64">
+                <FieldLabel htmlFor="premium-community-consent">
+                  Include this server in public announcements
+                </FieldLabel>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  The purchaser must also agree to announce their support.
                 </p>
               </div>
-              <Field orientation="horizontal">
+              <div className="flex items-center gap-4">
                 <Switch
-                  checked={checkoutAnnounce}
-                  disabled={!!view.pendingCheckout}
-                  id="premium-announce"
-                  onCheckedChange={setAnnounce}
-                  aria-label="Announce support"
+                  checked={
+                    publishIdentity ?? view.communityPublishIdentity ?? false
+                  }
+                  disabled={busy}
+                  onCheckedChange={setPublishIdentity}
+                  aria-label="Community identity consent"
+                  id="premium-community-consent"
                 />
-                <FieldLabel htmlFor="premium-announce">
-                  Announce that I supported this community
-                </FieldLabel>
-              </Field>
-              <Field orientation="horizontal">
-                <Switch
-                  checked={checkoutDisplayRole}
-                  disabled={!!view.pendingCheckout}
-                  id="premium-supporter"
-                  onCheckedChange={setDisplayRole}
-                  aria-label="Display Supporter role"
-                />
-                <FieldLabel htmlFor="premium-supporter">
-                  Display my Premium Supporter role
-                </FieldLabel>
-              </Field>
-              {view.pendingCheckout ? (
-                <p className="text-xs text-muted-foreground">
-                  Your existing checkout keeps these choices. Cancel it to
-                  change them.
-                </p>
-              ) : null}
+                <Button
+                  variant="outline"
+                  aria-label="Save community publication consent"
+                  disabled={
+                    busy ||
+                    publishIdentity === null ||
+                    publishIdentity === view.communityPublishIdentity
+                  }
+                  onClick={() =>
+                    perform(() =>
+                      communityConsent({
+                        discordGuildId,
+                        publishIdentity:
+                          publishIdentity ??
+                          view.communityPublishIdentity ??
+                          false,
+                      })
+                    )
+                  }
+                >
+                  Save
+                </Button>
+              </div>
             </section>
-          </div>
-          <section
-            className="space-y-4 border-b pb-9"
-            aria-labelledby="guild-consent"
-          >
+          ) : null}
+        </>
+      ) : (
+        <>
+          <h2 className="font-heading text-xl font-medium">My billing</h2>
+          {!view.configured ? (
+            <p role="status">New purchases are currently unavailable.</p>
+          ) : null}
+          <section className="space-y-5" aria-labelledby="personal-billing">
             <div className="space-y-2">
               <h3
-                id="guild-consent"
+                id="personal-billing"
                 className="font-heading text-lg font-medium"
               >
-                Community publication preferences
+                Your subscriptions
               </h3>
-              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                A purchase announcement also requires consent to identify this
-                community publicly. This is independent of the buyer's own
-                consent.
+              <p className="text-sm text-muted-foreground">
+                Billing management belongs to the purchaser, even if their
+                permissions in a server change.
               </p>
             </div>
-            <Field orientation="horizontal">
-              <Switch
-                checked={
-                  publishIdentity ?? view?.communityPublishIdentity ?? false
-                }
-                onCheckedChange={setPublishIdentity}
-                aria-label="Community identity consent"
-                id="premium-community-consent"
-              />
-              <FieldLabel htmlFor="premium-community-consent">
-                Allow the community's identity in public upgrade announcements
-              </FieldLabel>
-            </Field>
             <Button
               variant="outline"
-              disabled={busy}
-              onClick={() =>
-                perform(() =>
-                  communityConsent({
-                    discordGuildId,
-                    publishIdentity:
-                      publishIdentity ??
-                      view?.communityPublishIdentity ??
-                      false,
-                  })
-                )
-              }
+              disabled={busy || !view?.canManageOwnBilling || !view?.configured}
+              onClick={() => perform(() => portal({}))}
             >
-              Save community publication consent
+              Manage my Stripe billing
             </Button>
+            {view?.subscriptions.map((purchase) => (
+              <div className="space-y-4 border-t pt-5" key={purchase.id}>
+                <p className="text-sm font-medium">
+                  {purchase.testMode
+                    ? "Test subscription"
+                    : "Community subscription"}
+                  {" · "}
+                  {purchase.active
+                    ? "Active paid coverage"
+                    : "Inactive coverage"}
+                </p>
+                <Field orientation="horizontal">
+                  <Switch
+                    aria-label="Purchase announcement consent"
+                    checked={purchase.announce}
+                    disabled={busy}
+                    onCheckedChange={(value) =>
+                      perform(() =>
+                        preferences({
+                          activationId: purchase.id,
+                          announce: value,
+                          displayRole: purchase.displayRole,
+                        })
+                      )
+                    }
+                  />
+                  <FieldLabel>Public announcement consent</FieldLabel>
+                </Field>
+                <Field orientation="horizontal">
+                  <Switch
+                    aria-label="Supporter role visibility"
+                    checked={purchase.displayRole}
+                    disabled={busy}
+                    onCheckedChange={(value) =>
+                      perform(() =>
+                        preferences({
+                          activationId: purchase.id,
+                          announce: purchase.announce,
+                          displayRole: value,
+                        })
+                      )
+                    }
+                  />
+                  <FieldLabel>Supporter role visibility</FieldLabel>
+                </Field>
+              </div>
+            ))}
           </section>
         </>
-      ) : null}
-
-      {discordGuildId ? (
-        <p className="text-sm text-muted-foreground">
-          The purchaser manages payment methods and subscriptions in{" "}
-          <Link
-            href="/billing"
-            className="text-primary underline underline-offset-4"
-          >
-            My billing
-          </Link>
-          .
-        </p>
-      ) : (
-        <section className="space-y-5" aria-labelledby="personal-billing">
-          <div className="space-y-2">
-            <h3
-              id="personal-billing"
-              className="font-heading text-lg font-medium"
-            >
-              Your subscriptions
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              Billing management belongs to the purchaser, even if their
-              permissions in a server change.
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            disabled={busy || !view?.canManageOwnBilling || !view?.configured}
-            onClick={() => perform(() => portal({}))}
-          >
-            Manage my Stripe billing
-          </Button>
-          {view?.subscriptions.map((purchase) => (
-            <div className="space-y-4 border-t pt-5" key={purchase.id}>
-              <p className="text-sm font-medium">
-                {purchase.testMode
-                  ? "Test subscription"
-                  : "Community subscription"}
-                {" · "}
-                {purchase.active ? "Active paid coverage" : "Inactive coverage"}
-              </p>
-              <Field orientation="horizontal">
-                <Switch
-                  aria-label="Purchase announcement consent"
-                  checked={purchase.announce}
-                  disabled={busy}
-                  onCheckedChange={(value) =>
-                    perform(() =>
-                      preferences({
-                        activationId: purchase.id,
-                        announce: value,
-                        displayRole: purchase.displayRole,
-                      })
-                    )
-                  }
-                />
-                <FieldLabel>Public announcement consent</FieldLabel>
-              </Field>
-              <Field orientation="horizontal">
-                <Switch
-                  aria-label="Supporter role visibility"
-                  checked={purchase.displayRole}
-                  disabled={busy}
-                  onCheckedChange={(value) =>
-                    perform(() =>
-                      preferences({
-                        activationId: purchase.id,
-                        announce: purchase.announce,
-                        displayRole: value,
-                      })
-                    )
-                  }
-                />
-                <FieldLabel>Supporter role visibility</FieldLabel>
-              </Field>
-            </div>
-          ))}
-        </section>
       )}
       {notice ? (
         <p role="status" className="text-sm">

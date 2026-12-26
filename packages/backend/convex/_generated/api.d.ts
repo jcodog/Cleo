@@ -1714,6 +1714,7 @@ export declare const api: {
           id: string;
           interval: string | null;
           intervalCount: number;
+          published: boolean;
           usageType: string | null;
         }>;
         product: {
@@ -2455,7 +2456,13 @@ export declare const api: {
     checkout: FunctionReference<
       "action",
       "public",
-      { announce: boolean; discordGuildId: string; displayRole: boolean },
+      {
+        announce: boolean;
+        discordGuildId: string;
+        displayRole: boolean;
+        priceId?: string;
+        resumeSessionId?: string;
+      },
       {
         clientSecret: string | null;
         expiresAt: number;
@@ -2477,18 +2484,6 @@ export declare const api: {
       "public",
       { discordGuildId: string; sessionId: string },
       { guildName: string; paymentStatus: string; status: string }
-    >;
-    offer: FunctionReference<
-      "action",
-      "public",
-      { discordGuildId: string },
-      null | {
-        currency: string;
-        interval: "day" | "week" | "month" | "year";
-        intervalCount: number;
-        name: string;
-        unitAmount: number;
-      }
     >;
     portal: FunctionReference<
       "action",
@@ -2537,9 +2532,18 @@ export declare const api: {
           state: "active" | "trial" | "grace" | "expired" | "revoked";
           validUntil: number;
         };
+        offers: Array<{
+          currency: string;
+          interval: "day" | "week" | "month" | "year";
+          intervalCount: number;
+          name: string;
+          priceId: string;
+          unitAmount: number;
+        }>;
         pendingCheckout: null | {
           announce: boolean;
           displayRole: boolean;
+          priceId?: string;
           sessionId?: string;
         };
         subscriptions: Array<{
@@ -3487,8 +3491,8 @@ export declare const api: {
               clerkUserId: string;
               displayName?: string;
               hasBootstrapPermission: boolean;
-              songRequestsEnabled?: boolean;
               providerAccountId: string;
+              songRequestsEnabled?: boolean;
               syncedAt: number;
               username?: string;
             }
@@ -3884,17 +3888,32 @@ export declare const internal: {
       {
         key: string;
         outcome:
-          | { mapping?: { priceId: string; productId: string }; result: string }
+          | {
+              mapping?: { priceId: string; productId: string };
+              product?: { active: boolean; id: string; name: string };
+              result: string;
+              sale?: {
+                priceId: string;
+                productId: string;
+                terms: {
+                  currency: string;
+                  interval: "day" | "week" | "month" | "year";
+                  intervalCount: number;
+                  name: string;
+                  unitAmount: number;
+                } | null;
+              };
+            }
           | { rejection: string };
         worker: string;
       },
-      null
+      null | string
     >;
     mappings: FunctionReference<
       "query",
       "internal",
       { priceIds: Array<string>; productId: string },
-      Array<{ priceId: string; productId: string }>
+      Array<{ priceId: string; productId: string; published: boolean }>
     >;
     rejectUnclaimed: FunctionReference<
       "mutation",
@@ -7812,9 +7831,10 @@ export declare const internal: {
         subscriptionId: string;
         testMode: boolean;
         trialEndsAt?: number;
+        verifiedLegacySession?: string;
         worker: string;
       },
-      null
+      null | string
     >;
     backfillReconciliation: FunctionReference<
       "mutation",
@@ -7875,6 +7895,7 @@ export declare const internal: {
         guildId: Id<"guilds">;
         key: string;
         purchaserKind: "owner" | "administrator";
+        selection?: { priceId: string; productId: string };
         sessionId?: string;
         url?: string;
         userId: Id<"users">;
@@ -7897,6 +7918,7 @@ export declare const internal: {
         guildId: Id<"guilds">;
         key: string;
         purchaserKind: "owner" | "administrator";
+        selection?: { priceId: string; productId: string };
         sessionId?: string;
         url?: string;
         userId: Id<"users">;
@@ -7923,7 +7945,12 @@ export declare const internal: {
     context: FunctionReference<
       "query",
       "internal",
-      { discordGuildId: string; userId: Id<"users"> },
+      {
+        checkout?: boolean;
+        discordGuildId: string;
+        priceId?: string;
+        userId: Id<"users">;
+      },
       {
         customer: {
           _creationTime: number;
@@ -7958,10 +7985,38 @@ export declare const internal: {
           staffMetricsTracked?: boolean;
           updatedAt: number;
         } | null;
+        pending: {
+          _creationTime: number;
+          _id: Id<"premiumCheckouts">;
+          announce: boolean;
+          closedAt?: number;
+          createdAt: number;
+          creationStartedAt?: number;
+          discordUserId: string;
+          displayRole: boolean;
+          expiresAt: number;
+          guildId: Id<"guilds">;
+          key: string;
+          purchaserKind: "owner" | "administrator";
+          selection?: { priceId: string; productId: string };
+          sessionId?: string;
+          url?: string;
+          userId: Id<"users">;
+        } | null;
         price: {
           _creationTime: number;
           _id: Id<"guildBillingPrices">;
           enabled: boolean;
+          sale?: {
+            accountId: string;
+            terms: {
+              currency: string;
+              interval: "day" | "week" | "month" | "year";
+              intervalCount: number;
+              name: string;
+              unitAmount: number;
+            };
+          };
           stripePriceId: string;
           stripeProductId: string;
           updatedAt: number;
@@ -8001,7 +8056,9 @@ export declare const internal: {
         discordUserId: string;
         displayRole: boolean;
         key: string;
+        priceId: string;
         purchaserKind: "owner" | "administrator";
+        resumeKey?: string;
         userId: Id<"users">;
       },
       {
@@ -8017,6 +8074,7 @@ export declare const internal: {
         guildId: Id<"guilds">;
         key: string;
         purchaserKind: "owner" | "administrator";
+        selection?: { priceId: string; productId: string };
         sessionId?: string;
         url?: string;
         userId: Id<"users">;

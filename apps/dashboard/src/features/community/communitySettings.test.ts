@@ -65,14 +65,6 @@ test("moderation stays locked and purchase visibility starts private in actual d
       useAction:
         (reference: Parameters<typeof getFunctionName>[0]) =>
         async (args: unknown) => {
-          if (getFunctionName(reference) === "premiumActions:offer")
-            return {
-              name: "Cleo Server Premium",
-              currency: "gbp",
-              unitAmount: 499,
-              interval: "month",
-              intervalCount: 1,
-            }
           calls.push({ path: getFunctionName(reference), args })
           return "https://checkout.stripe.com/fixture"
         },
@@ -196,8 +188,19 @@ test("moderation stays locked and purchase visibility starts private in actual d
     )?.props.disabled,
     true
   )
-  effects.splice(0).forEach((effect) => effect())
-  await Promise.resolve()
+  view = {
+    ...(view as object),
+    offers: [
+      {
+        priceId: "price_premium",
+        name: "Cleo Server Premium",
+        currency: "gbp",
+        unitAmount: 499,
+        interval: "month",
+        intervalCount: 1,
+      },
+    ],
+  }
   index = 0
   const purchase = nodes(
     PremiumPurchases({ discordGuildId: "333333333333333333" })
@@ -212,7 +215,7 @@ test("moderation stays locked and purchase visibility starts private in actual d
       node.type === "button" && content(node).includes("Continue to checkout")
   )
   assert.ok(checkout && !checkout.props.disabled)
-  assert.ok(purchase.some((node) => node.props.href === "/billing"))
+  assert.ok(!purchase.some((node) => node.props.href === "/billing"))
   assert.ok(
     !purchase.some((node) => content(node) === "Manage my Stripe billing")
   )
@@ -220,6 +223,7 @@ test("moderation stays locked and purchase visibility starts private in actual d
   assert.deepEqual(calls.at(-1), {
     path: "premiumActions:checkout",
     args: {
+      priceId: "price_premium",
       discordGuildId: "333333333333333333",
       announce: false,
       displayRole: false,

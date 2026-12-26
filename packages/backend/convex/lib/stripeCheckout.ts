@@ -1,7 +1,7 @@
 "use node"
 
 import { z } from "zod"
-import { stripeRequest, verifyStripeAccount } from "./stripeCommunity"
+import { stripeRequest } from "./stripeCommunity"
 
 export const checkoutSession = z.object({
   id: z.string(),
@@ -38,16 +38,16 @@ export function hostedCheckoutUrl(session: z.infer<typeof checkoutSession>) {
   return url.href
 }
 
-/** Bind checkout to the configured Cleo test account and an approved recurring price. */
+/** Validate the recurring pair after the caller verifies the Stripe account. */
 export async function approvedCheckoutPrice(
   priceId: string,
-  productId: string
+  productId: string,
+  reserved = false
 ) {
-  await verifyStripeAccount()
   const price = z
     .object({
       id: z.string(),
-      active: z.literal(true),
+      active: z.boolean(),
       livemode: z.literal(false),
       type: z.literal("recurring"),
       currency: z.string().length(3),
@@ -59,7 +59,7 @@ export async function approvedCheckoutPrice(
       }),
       product: z.object({
         id: z.string(),
-        active: z.literal(true),
+        active: z.boolean(),
         name: z.string(),
       }),
     })
@@ -68,6 +68,8 @@ export async function approvedCheckoutPrice(
         `/prices/${encodeURIComponent(priceId)}?expand[]=product`
       )
     )
+  if (!reserved && (!price.active || !price.product.active))
+    throw new Error("Inactive Premium offer.")
   if (price.id !== priceId || price.product.id !== productId)
     throw new Error("Stripe price does not match the approved Premium product.")
   return {
