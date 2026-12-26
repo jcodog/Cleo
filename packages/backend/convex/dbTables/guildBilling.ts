@@ -17,12 +17,29 @@ export const grantCategory = v.union(
   v.literal("test")
 )
 
+export const premiumTerms = v.object({
+  name: v.string(),
+  unitAmount: v.number(),
+  currency: v.string(),
+  interval: v.union(
+    v.literal("day"),
+    v.literal("week"),
+    v.literal("month"),
+    v.literal("year")
+  ),
+  intervalCount: v.number(),
+})
+
 export const guildBillingPrices = defineTable({
   stripeProductId: v.string(),
   stripePriceId: v.string(),
   enabled: v.boolean(),
+  sale: v.optional(v.object({ accountId: v.string(), terms: premiumTerms })),
   updatedAt: v.number(),
-}).index("by_stripe_price_id", ["stripePriceId"])
+})
+  .index("by_stripe_price_id", ["stripePriceId"])
+  .index("by_sale_account", ["sale.accountId"])
+  .index("by_product", ["stripeProductId"])
 
 export const billingCustomers = defineTable({
   userId: v.id("users"),

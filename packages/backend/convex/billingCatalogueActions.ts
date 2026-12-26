@@ -1,5 +1,7 @@
 "use node"
 
+import type { Infer } from "convex/values"
+import type { premiumTerms } from "./dbTables/guildBilling"
 import { randomUUID } from "node:crypto"
 import { createRemoteJWKSet, errors, jwtVerify } from "jose"
 import { z } from "zod"
@@ -139,6 +141,9 @@ export const detail = action({
         interval: entry.recurring?.interval ?? null,
         intervalCount: entry.recurring?.interval_count ?? 1,
         usageType: entry.recurring?.usage_type ?? null,
+        published: mappings.some(
+          (mapping) => mapping.priceId === entry.id && mapping.published
+        ),
         approved: mappings.some(
           (mapping) => mapping.priceId === entry.id && mapping.productId === id
         ),
@@ -224,6 +229,15 @@ export const change = action({
       })
     }
     let result: string
+    let sale:
+      | {
+          priceId: string
+          productId: string
+          terms: Infer<typeof premiumTerms> | null
+        }
+      | undefined
+    let changedProduct:
+      { id: string; name: string; active: boolean } | undefined
     let mapping: { productId: string; priceId: string } | undefined
     const idempotency = `cleo-catalogue:${authority.accountId}:${authority.clerkUserId}:${key}`
     let submitted = false
@@ -262,6 +276,7 @@ export const change = action({
           )
           if (row.id !== current.id)
             throw new Error("Product identity mismatch.")
+          changedProduct = { id: row.id, name: row.name, active: row.active }
           result = row.id
         } else if (change.kind === "createPrice") {
           if (!current.active)
@@ -291,7 +306,9 @@ export const change = action({
           )
           if (existing.id !== change.priceId || existing.product !== current.id)
             throw new Error("Price Product mismatch.")
-          if (change.kind === "archivePrice") {
+          if (change.kind === "setPremiumSale" && !change.published) {
+            sale = { productId: current.id, priceId: existing.id, terms: null }
+          } else if (change.kind === "archivePrice") {
             if (current.default_price === existing.id)
               throw new Error(
                 "Choose another default before archiving this price."
@@ -301,6 +318,7 @@ export const change = action({
             )
             if (archived.id !== existing.id || archived.product !== current.id)
               throw new Error("Archived Price identity mismatch.")
+            sale = { productId: current.id, priceId: existing.id, terms: null }
           } else {
             if (!existing.active || !current.active)
               throw new Error("An active Product and Price are required.")
@@ -325,7 +343,25 @@ export const change = action({
                 throw new Error(
                   "Premium mapping requires a positive licensed recurring price."
                 )
-              mapping = { productId: current.id, priceId: existing.id }
+              const pair = { productId: current.id, priceId: existing.id }
+              if (change.kind === "setPremiumSale") {
+                sale = {
+                  ...pair,
+                  terms: {
+                    name: current.name,
+                    unitAmount: existing.unit_amount,
+                    currency: z.string().length(3).parse(existing.currency),
+                    interval: z
+                      .enum(["day", "week", "month", "year"])
+                      .parse(existing.recurring.interval),
+                    intervalCount: z
+                      .number()
+                      .int()
+                      .positive()
+                      .parse(existing.recurring.interval_count),
+                  },
+                }
+              } else mapping = pair
             }
           }
           result = existing.id
@@ -367,11 +403,19 @@ export const change = action({
         "The recorded catalogue operation needs reconciliation. Retry the same request after checking Stripe."
       )
     }
-    await ctx.runMutation(internal.billingCatalogue.complete, {
-      key,
-      worker,
-      outcome: { result, mapping },
-    })
+    const rejection = await ctx.runMutation(
+      internal.billingCatalogue.complete,
+      {
+        key,
+        worker,
+        outcome: { result, mapping, sale, product: changedProduct },
+      }
+    )
+    if (rejection)
+      throw new ConvexError({
+        code: "CATALOGUE_NOT_SUBMITTED",
+        message: rejection,
+      })
     return result
   },
 })

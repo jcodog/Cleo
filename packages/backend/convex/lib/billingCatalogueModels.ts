@@ -18,6 +18,7 @@ export const cataloguePrice = v.object({
   intervalCount: v.number(),
   usageType: v.union(v.string(), v.null()),
   approved: v.boolean(),
+  published: v.boolean(),
 })
 
 export class InvalidCatalogueSessionClaimsError extends Error {}

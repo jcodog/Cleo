@@ -99,10 +99,13 @@ for (const width of [1440, 375]) {
     await expect(
       page.getByRole("table", { name: "Stripe prices" })
     ).toBeVisible()
+    await page.getByRole("button", { name: "Publish to Premium Guild" }).click()
+    await expect(page.getByRole("dialog")).toContainText("setPremiumSale")
+    await page.keyboard.press("Escape")
     await page.getByRole("button", { name: "Make default" }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog).toContainText(
-      "does not change the configured checkout Price"
+      "does not publish a price to Premium Guild"
     )
     await expect(
       dialog.getByRole("button", { name: "Confirm change" })

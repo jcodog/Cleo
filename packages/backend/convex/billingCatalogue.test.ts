@@ -53,6 +53,20 @@ test("financial authority requires the explicit capability as well as admin stat
   for (const subject of ["staff", "admin", "ordinary"]) {
     const user = f.t.withIdentity({ subject })
     await assert.rejects(
+      user.action(api.billingCatalogueActions.change, {
+        key: randomUUID(),
+        request: JSON.stringify({
+          kind: "setPremiumSale",
+          productId: "prod_one",
+          priceId: "price_one",
+          published: true,
+        }),
+        sessionToken: "invalid",
+        confirmation: "CONFIRM SANDBOX CHANGE",
+      }),
+      /Financial management/
+    )
+    await assert.rejects(
       user.query(internal.billingCatalogue.authority, { write: true }),
       /Financial management/
     )
@@ -302,7 +316,7 @@ test("requested price approvals remain correct beyond 500 retained mappings", as
       productId: "prod_one",
       priceIds: ["price_504"],
     }),
-    [{ productId: "prod_one", priceId: "price_504" }]
+    [{ productId: "prod_one", priceId: "price_504", published: false }]
   )
 })
 test("signed sandbox creation retries Clerk JWKS failures, replays once and preserves historical mappings", async (t) => {
@@ -639,11 +653,43 @@ test("recurring and one-time prices, defaults, mapping and archival preserve his
     description: "Current plan",
   })
   assert.equal(product.name, "Server Premium")
+  await assert.rejects(
+    run({
+      kind: "setPremiumSale",
+      productId: product.id,
+      priceId: "price_new",
+      published: true,
+    }),
+    rejected
+  )
   await run({
     kind: "approvePremium",
     productId: product.id,
     priceId: "price_new",
   })
+  const publication = {
+    kind: "setPremiumSale",
+    productId: product.id,
+    priceId: "price_new",
+    published: true,
+  }
+  const mapped = () =>
+    f.t.run((ctx) =>
+      ctx.db
+        .query("guildBillingPrices")
+        .withIndex("by_stripe_price_id", (q) =>
+          q.eq("stripePriceId", "price_new")
+        )
+        .unique()
+    )
+  assert.equal((await mapped())?.sale, undefined)
+  const publishKey = randomUUID()
+  await run(publication, publishKey)
+  assert.equal((await mapped())?.sale?.terms.unitAmount, 599)
+  await run({ ...publication, published: false })
+  await run(publication, publishKey)
+  assert.equal((await mapped())?.sale, undefined)
+  assert.equal((await mapped())?.enabled, true)
   await run({
     kind: "defaultPrice",
     productId: product.id,

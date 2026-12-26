@@ -60,7 +60,7 @@ test("preview checks fail on missing backend functions rather than accepting a r
     "accountBilling:overview",
     "billingCatalogue:access",
     "billingPortalActions:profile",
-    "premiumActions:offer",
+    "premiumPurchases:view",
   ])
   await assert.rejects(
     checkDashboardBackend("http://dev.convex.cloud"),

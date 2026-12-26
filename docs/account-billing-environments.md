@@ -121,13 +121,15 @@ work. Use `bunx --no-install convex env list --names-only` for safe inventory.
 | `CLERK_WEBHOOK_SECRET` | Clerk webhook destination signing secret | Yes |
 | `STRIPE_SECRET_KEY` | `sk_test_` from Cleo Dev Sandbox; financial actions reject live keys | Yes |
 | `STRIPE_EXPECTED_ACCOUNT_ID` | `acct_1RGgwvE1e1YdqDQQ`; actual Stripe `/account` must match | No |
-| `STRIPE_GUILD_PREMIUM_PRICE_ID` | Approved recurring `price_...` in the same sandbox | No |
 | `STRIPE_WEBHOOK_SECRET` | `whsec_...` for that sandbox's dedicated Convex `/stripe-community-webhook` endpoint | Yes |
 | `STRIPE_TEST_CHECKOUT_ENABLED` | Exact `true` only after sandbox prerequisites and acceptance authorisation; otherwise `false` | No |
 | `STRIPE_CATALOGUE_WRITES_ENABLED` | Independent sandbox write gate; default off | No |
 | `STRIPE_CATALOGUE_MANAGER_IDS` | Comma-separated Clerk user IDs; active admin/superadmin role and a fresh signed session are additionally required | No, access-controlled administration setting |
 | `CLEO_DASHBOARD_ORIGIN` | Exact approved HTTPS dashboard origin, no path/query/fragment; used for Stripe return URLs | No |
 | `CLEO_DASHBOARD_ALLOWED_ORIGINS` | Optional comma-separated **exact HTTPS origins** for additional development frontends sharing this backend, for example `https://dev-app.cleoai.cloud`. No wildcards or paths. Configure only origins controlled by Cleo. | No |
+
+Select checkout Prices through [Premium Guild publication](stripe-checkout-rollout.md#premium-guild-publication).
+An approved mapping alone does not put a Price on sale.
 
 If a shared-development backend update is required, report which revision is
 needed and obtain maintainer approval before syncing functions and schema to

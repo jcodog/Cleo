@@ -20,7 +20,6 @@ export const backendEnv = createEnv({
     STRIPE_SECRET_KEY: optionalString,
     STRIPE_EXPECTED_ACCOUNT_ID: optionalString,
     STRIPE_WEBHOOK_SECRET: optionalString,
-    STRIPE_GUILD_PREMIUM_PRICE_ID: optionalString,
     STRIPE_TEST_CHECKOUT_ENABLED: optionalString,
     STRIPE_CATALOGUE_MANAGER_IDS: optionalString,
     STRIPE_CATALOGUE_WRITES_ENABLED: optionalString,

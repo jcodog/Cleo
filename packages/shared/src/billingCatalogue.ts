@@ -33,5 +33,11 @@ export const catalogueChange = z.discriminatedUnion("kind", [
     ),
   z.object({ kind: z.literal("archivePrice"), productId, priceId }),
   z.object({ kind: z.literal("defaultPrice"), productId, priceId }),
+  z.object({
+    kind: z.literal("setPremiumSale"),
+    productId,
+    priceId,
+    published: z.boolean(),
+  }),
   z.object({ kind: z.literal("approvePremium"), productId, priceId }),
 ])

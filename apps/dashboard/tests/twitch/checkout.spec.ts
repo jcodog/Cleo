@@ -82,7 +82,7 @@ for (const width of [1440, 375])
       page.getByRole("heading", { name: "Payment confirmed" })
     ).toBeVisible()
     await expect(page.getByRole("status")).toContainText(
-      "after verified billing reconciliation"
+      "once Cleo verifies the subscription"
     )
     await expect(page.getByRole("button", { name: /Subscribe/ })).toHaveCount(0)
     await page.getByRole("button", { name: "Return to community" }).click()
@@ -113,7 +113,6 @@ test("eligible wallet confirmation uses the same checkout confirmation and authe
     "data-confirm",
     JSON.stringify({
       redirect: "if_required",
-      email: "alice@example.com",
       expressCheckoutConfirmEvent: {},
     })
   )
@@ -174,6 +173,7 @@ test("Stripe form initialization failures offer reload and cancellation", async 
 })
 
 for (const [query, message] of [
+  ["openCheckout", "Checkout has not completed"],
   ["asyncPayment", "Your payment is processing"],
   ["expiredCheckout", "No new payment can be made"],
   ["statusError", "We could not verify this checkout"],
@@ -193,3 +193,93 @@ for (const [query, message] of [
     await page.getByRole("button", { name: "Refresh payment status" }).click()
     await expect(page.getByText(new RegExp(message))).toBeVisible()
   })
+
+test("no publication blocks new sales but keeps a withdrawn checkout resumable", async ({
+  page,
+}) => {
+  for (const flag of [
+    "premiumActive",
+    "checkoutDisabled",
+    "cannotPurchase",
+    "noOffer",
+  ]) {
+    await page.goto(premium + "&" + flag)
+    await expect(
+      page.getByRole("button", { name: "Continue to checkout" })
+    ).toBeDisabled()
+  }
+  await expect(page.getByText(/No Premium subscriptions/)).toBeVisible()
+  await page.goto(premium + "&pendingCheckout&noOffer")
+  await page.getByRole("button", { name: "Resume checkout" }).click()
+  await expect(page.getByText("£4.99", { exact: true })).toBeVisible()
+})
+for (const width of [375, 1440])
+  test(`choose a published subscription at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 950 })
+    await page.goto(
+      premium + "&navigation&workspaceGate&overview=ready&multiOffer"
+    )
+    const start = page.getByRole("button", { name: "Continue to checkout" })
+    await expect(start).toBeDisabled()
+    await expect(
+      page.getByRole("link", { name: "My billing", exact: true })
+    ).toHaveCount(0)
+    const annual = page.getByRole("radio", { name: /49.90 GBP/ })
+    await annual.press("Space")
+    await expect(annual).toBeChecked()
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth
+      )
+    ).toBe(true)
+    await page.screenshot({
+      path: info.outputPath("offers.png"),
+      fullPage: true,
+    })
+    await start.click()
+    await expect(page.getByText("Renews every year")).toBeVisible()
+    await expect(page.getByText("£49.90 GBP", { exact: true })).toBeVisible()
+    await expect(page.getByTestId("community-calls")).toContainText(
+      '"priceId":"price_annual"'
+    )
+  })
+
+test("keyboard checkout fills missing Stripe email and links to subscriptions", async ({
+  page,
+}) => {
+  await page.goto(premium + "&missingEmail")
+  await page.evaluate(() =>
+    window.addEventListener("stripe-confirm-fixture", (event) => {
+      if (event instanceof CustomEvent)
+        document.body.dataset.email = event.detail.email
+    })
+  )
+  const start = page.getByRole("button", { name: "Continue to checkout" })
+  await expect(start).toBeEnabled()
+  await start.press("Enter")
+  await expect(
+    page.getByRole("heading", { name: "Premium checkout" })
+  ).toBeFocused()
+  await page.getByRole("button", { name: /Subscribe/ }).press("Enter")
+  await expect(
+    page.getByRole("heading", { name: "Payment confirmed" })
+  ).toBeFocused()
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-email",
+    "alice@example.com"
+  )
+  await expect(
+    page.getByRole("link", { name: "View my subscriptions" })
+  ).toHaveAttribute("href", "/billing/subscriptions")
+})
+
+test("loading Elements never offers confirmation", async ({ page }) => {
+  await page.goto(premium + "&formLoading")
+  await page.getByRole("button", { name: "Continue to checkout" }).click()
+  await expect(page.getByRole("status")).toContainText(
+    "Loading secure payment form"
+  )
+  await expect(page.getByRole("button", { name: /Subscribe/ })).toHaveCount(0)
+})
