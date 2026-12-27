@@ -364,3 +364,62 @@ test("SDK unavailability leaves an accessible cancellable form rather than an in
     page.getByRole("heading", { name: "Payment methods" })
   ).toBeVisible()
 })
+
+test("wallet keeps the confirmed order during a single keyboard default update", async ({
+  page,
+}) => {
+  await page.goto("/billing" + fixture + "&holdDefault")
+  await page.evaluate(() =>
+    window.addEventListener("default-request", () => {
+      document.body.dataset.count = String(
+        Number(document.body.dataset.count ?? 0) + 1
+      )
+    })
+  )
+  const wallet = page.getByRole("region", { name: "Saved payment methods" })
+  const card = wallet.getByRole("button", { name: /Set mastercard/ })
+  await card.press("Enter")
+  await expect(card).toHaveAttribute("aria-busy", "true")
+  await page.keyboard.press("Enter")
+  await expect(wallet.getByRole("listitem").first()).toContainText("4242")
+  await expect(page.locator("body")).toHaveAttribute("data-count", "1")
+  await page.evaluate(() => window.dispatchEvent(new Event("confirm-default")))
+  await expect(wallet.getByRole("listitem").first()).toContainText("4444")
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  await page
+    .getByRole("button", { name: "Nickname", exact: true })
+    .first()
+    .click()
+  const input = page.getByLabel(/Nickname for visa/)
+  await input.fill("4242")
+  const save = page.getByRole("button", { name: "Save nickname" })
+  await expect(save).toBeDisabled()
+  await input.fill("Travel")
+  await save.click()
+  await expect(page.getByText("Nickname saved.")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(wallet.getByText("Travel")).toBeVisible()
+})
+test("wallet preserves default after failure and supports long lists without a default", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto("/billing" + fixture + "&failMethodChange")
+  await page.getByRole("button", { name: /Set mastercard/ }).click()
+  await expect(page.getByText(/could not be updated/)).toBeVisible()
+  await expect(
+    page.getByRole("img", { name: /visa card ending 4242.*Default/ })
+  ).toBeVisible()
+  await page.goto("/billing" + fixture + "&manyMethods")
+  await expect(
+    page.getByRole("button", { name: /Bank account ending/ })
+  ).toBeDisabled()
+  await page.getByRole("button", { name: /Set visa card ending 1115/ }).click()
+  await expect(page.getByRole("img", { name: /1115.*Default/ })).toBeVisible()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  ).toBe(true)
+})

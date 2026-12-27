@@ -205,7 +205,7 @@ function PremiumPurchasesContent({
                   {offers.map((row) => (
                     <label
                       key={row.priceId}
-                      className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-3 focus-within:ring-2 focus-within:ring-ring hover:bg-muted has-checked:bg-primary/10"
+                      className="mt-2 flex cursor-pointer items-center gap-3 rounded-lg border bg-background px-4 py-3 transition-colors focus-within:ring-2 focus-within:ring-ring hover:border-primary/60 has-checked:border-primary has-checked:bg-primary/5"
                     >
                       <input
                         className="size-4 shrink-0 accent-primary"
@@ -216,7 +216,7 @@ function PremiumPurchasesContent({
                       />
                       <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
                         {row.name}
-                        <span className="mt-1 block font-medium tabular-nums">
+                        <span className="mt-1 block font-heading text-lg font-semibold tabular-nums">
                           {formatStripeAmount(row.unitAmount, row.currency)}{" "}
                           {row.currency.toUpperCase()} /{" "}
                           {row.intervalCount === 1
@@ -255,7 +255,7 @@ function PremiumPurchasesContent({
                   ) : null}
                 </div>
               )}
-              <ul className="space-y-4 border-t pt-5 text-sm">
+              <ul className="space-y-3 border-t pt-5 text-sm">
                 {(
                   [
                     [
@@ -297,7 +297,7 @@ function PremiumPurchasesContent({
               ) : null}
             </section>
             <section
-              className="min-w-0 space-y-4 p-5 @2xl:p-7"
+              className="flex min-w-0 flex-col gap-4 p-5 @2xl:p-7"
               aria-labelledby="guild-upgrade"
             >
               <h3
@@ -357,7 +357,7 @@ function PremiumPurchasesContent({
                 </p>
               )}
               <Button
-                className="w-full"
+                className="mt-auto w-full"
                 size="lg"
                 disabled={busy || !eligible || (!offer && !pending)}
                 onClick={beginCheckout}

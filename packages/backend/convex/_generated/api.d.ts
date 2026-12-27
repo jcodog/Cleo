@@ -1808,6 +1808,7 @@ export declare const api: {
           label: string;
           last4: string | null;
           manageable: boolean;
+          nickname?: string;
           type: string;
         }>;
         subscriptions: Array<{
@@ -1830,6 +1831,12 @@ export declare const api: {
       "action",
       "public",
       { key: string; paymentMethodId: string },
+      null
+    >;
+    renameMethod: FunctionReference<
+      "action",
+      "public",
+      { key: string; nickname: string; paymentMethodId: string },
       null
     >;
     updateDetails: FunctionReference<

@@ -118,7 +118,7 @@ export function PremiumCheckout({
         >
           Premium checkout
         </h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
           Test mode · No real charge
         </p>
       </header>
@@ -132,6 +132,11 @@ export function PremiumCheckout({
             elementsOptions: {
               appearance: {
                 theme: resolvedTheme === "dark" ? "night" : "stripe",
+                labels: "above",
+                rules: {
+                  ".Input": { boxShadow: "none", padding: "12px" },
+                  ".Label": { fontWeight: "500", marginBottom: "6px" },
+                },
                 variables: {
                   colorPrimary:
                     resolvedTheme === "dark" ? "#22d3ee" : "#0e7490",
@@ -139,7 +144,8 @@ export function PremiumCheckout({
                     resolvedTheme === "dark" ? "#171717" : "#ffffff",
                   colorText: resolvedTheme === "dark" ? "#fafafa" : "#171717",
                   colorDanger: resolvedTheme === "dark" ? "#f87171" : "#dc2626",
-                  fontFamily: "Geist, sans-serif",
+                  fontFamily: "Geist, system-ui, sans-serif",
+                  spacingUnit: "4px",
                   borderRadius: "8px",
                 },
               },
@@ -266,9 +272,15 @@ function PaymentForm({
           className="min-w-0 space-y-5 border-b bg-muted/40 p-5 [overflow-wrap:anywhere] @2xl:border-r @2xl:border-b-0 @2xl:p-7"
           aria-label="Order summary"
         >
-          <h3 className="font-heading text-lg font-medium">Order summary</h3>
-          <div>
-            <p className="font-heading text-xl font-semibold">
+          <h3 className="sr-only">Order summary</h3>
+          <div className="space-y-1">
+            <p className="text-sm text-muted-foreground">Due today</p>
+            <p className="font-heading text-4xl font-semibold tabular-nums">
+              {checkout.total.total.amount}
+            </p>
+          </div>
+          <div className="border-t pt-5">
+            <p className="font-heading text-xl font-medium">
               {session.offer.guildName}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -289,12 +301,6 @@ function PaymentForm({
                     session.offer.currency
                   )}{" "}
                 {(checkout.currency ?? session.offer.currency).toUpperCase()}
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-t pt-4 font-medium">
-              <dt>Due today</dt>
-              <dd className="font-heading text-2xl font-semibold tabular-nums">
-                {checkout.total.total.amount}
               </dd>
             </div>
           </dl>

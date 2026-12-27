@@ -14,6 +14,7 @@ import {
   stripeBillingSubscription,
   methodId,
   methodSummary,
+  methodNickname,
   operationKey,
   setupId,
   setupIntent,
@@ -393,6 +394,36 @@ export const makeDefault = action({
       id,
       `cleo-default:${context.user._id}:${key}`
     )
+    return null
+  },
+})
+export const renameMethod = action({
+  args: { paymentMethodId: v.string(), nickname: v.string(), key: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const id = methodId.parse(args.paymentMethodId)
+    const key = operationKey.parse(args.key)
+    const name = methodNickname.safeParse(args.nickname.trim())
+    if (!name.success)
+      throw new ConvexError(
+        "Use up to 24 letters, spaces, apostrophes or hyphens."
+      )
+    const { customer, user } = await purchaser(ctx)
+    if (!customer) throw new ConvexError("Your billing account is unavailable.")
+    await ownMethod(customer.stripeCustomerId, id)
+    const result = stripeMethod.parse(
+      await stripeRequest(
+        `/payment_methods/${encodeURIComponent(id)}`,
+        { "metadata[cleo_nickname]": name.data },
+        `cleo-nickname:${user._id}:${key}`
+      )
+    )
+    if (
+      result.id !== id ||
+      result.customer !== customer.stripeCustomerId ||
+      (result.metadata?.cleo_nickname ?? "") !== name.data
+    )
+      throw new ConvexError("Stripe could not confirm this nickname.")
     return null
   },
 })

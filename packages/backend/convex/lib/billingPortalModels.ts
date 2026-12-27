@@ -26,6 +26,7 @@ export const billingMethod = v.object({
   brand: v.union(v.string(), v.null()),
   expiryMonth: v.union(v.number(), v.null()),
   expiryYear: v.union(v.number(), v.null()),
+  nickname: v.optional(v.string()),
   manageable: v.boolean(),
 })
 export const stripeCustomer = z.object({
@@ -56,7 +57,15 @@ export const stripeCustomer = z.object({
 })
 const bankLast4 = z.string().regex(/^\d{4}$/)
 const bank = z.object({ last4: bankLast4, bank_name: nullableText })
+export const methodNickname = z
+  .string()
+  .max(24)
+  .regex(/^(?:\p{L}[\p{L} '-]*)?$/u)
 export const stripeMethod = z.object({
+  metadata: z
+    .object({ cleo_nickname: methodNickname.optional() })
+    .nullish()
+    .catch(null),
   id: z.string(),
   customer: z.string().nullable(),
   livemode: z.literal(false),
@@ -90,6 +99,9 @@ export function methodSummary(method: z.infer<typeof stripeMethod>) {
     brand: method.card?.brand ?? null,
     expiryMonth: method.card?.exp_month ?? null,
     expiryYear: method.card?.exp_year ?? null,
+    ...(method.metadata?.cleo_nickname
+      ? { nickname: method.metadata.cleo_nickname }
+      : {}),
     manageable: true,
   }
 }

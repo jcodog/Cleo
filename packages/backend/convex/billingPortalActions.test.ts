@@ -670,3 +670,31 @@ test("invoice links accept only valid Stripe HTTPS destinations", () => {
     "https://invoice.stripe.com/i/test"
   )
 })
+
+test("nicknames require ownership and modify only the Cleo metadata key", async (t) => {
+  const f = await fixture()
+  let owner = "cus_bob"
+  const calls = transport(t, (_, fields) => ({
+    ...card,
+    customer: owner,
+    metadata: { cleo_nickname: fields.get("metadata[cleo_nickname]") ?? "" },
+  }))
+  const rename = (nickname: string) =>
+    f.payer.action(api.billingPortalActions.renameMethod, {
+      paymentMethodId: "pm_alice",
+      key,
+      nickname,
+    })
+  for (const invalid of ["a".repeat(25), "4242", "a@b", "a\nb"])
+    await assert.rejects(rename(invalid), /24 letters/)
+  await assert.rejects(rename("Travel"), /does not belong/)
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0)
+  owner = "cus_alice"
+  await rename(" Travel ")
+  assert.deepEqual(
+    [...calls.at(-1)!.fields],
+    [["metadata[cleo_nickname]", "Travel"]]
+  )
+  await rename("")
+  assert.deepEqual([...calls.at(-1)!.fields], [["metadata[cleo_nickname]", ""]])
+})

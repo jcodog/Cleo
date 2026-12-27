@@ -41,7 +41,37 @@ let methods: BillingProfile["methods"] = params.has("emptyBilling")
         manageable: true,
       },
     ]
+if (params.has("manyMethods")) {
+  customer.defaultMethodId = null
+  methods.push(
+    ...Array.from({ length: 6 }, (_, index) => ({
+      ...methods[0]!,
+      id: "pm_extra" + index,
+      last4: String(1110 + index),
+    })),
+    {
+      ...methods[0]!,
+      type: "bank",
+      brand: null,
+      label: "Bank account",
+      id: "src_bank",
+      manageable: false,
+      expiryMonth: null,
+      expiryYear: null,
+    }
+  )
+}
 export function billingFixture(path: string, args: unknown): unknown {
+  if (path === "billingPortalActions:renameMethod") {
+    const { nickname, paymentMethodId } = args as {
+      nickname: string
+      paymentMethodId: string
+    }
+    methods = methods.map((method) =>
+      method.id === paymentMethodId ? { ...method, nickname } : method
+    )
+    return null
+  }
   if (path === "billingPortalActions:profile") {
     profileRequests++
     if (
@@ -210,6 +240,18 @@ export function billingFixture(path: string, args: unknown): unknown {
       throw new Error("Provider rejected update")
     const id = args.paymentMethodId
     if (path.endsWith(":makeDefault")) {
+      if (params.has("holdDefault"))
+        return new Promise((resolve) => {
+          window.dispatchEvent(new Event("default-request"))
+          window.addEventListener(
+            "confirm-default",
+            () => {
+              customer.defaultMethodId = id
+              resolve(null)
+            },
+            { once: true }
+          )
+        })
       customer.defaultMethodId = id
       failNextProfile = params.has("failBillingRefresh")
     } else methods = methods.filter((method) => method.id !== id)
