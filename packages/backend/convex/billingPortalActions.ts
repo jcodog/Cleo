@@ -6,13 +6,18 @@ import { ConvexError, v } from "convex/values"
 import { billingOrigin } from "./lib/billingOrigin"
 import { action, type ActionCtx } from "./_generated/server"
 import { internal } from "./_generated/api"
-import { stripeRequest, verifyStripeAccount } from "./lib/stripeCommunity"
+import {
+  StripeRequestError,
+  stripeRequest,
+  verifyStripeAccount,
+} from "./lib/stripeCommunity"
 import {
   billingAddress,
   billingInvoice,
   billingMethod,
   billingSubscription,
   stripeBillingSubscription,
+  legacySources,
   methodId,
   methodSummary,
   methodNickname,
@@ -111,7 +116,14 @@ async function savedMethods(id: string) {
   const methods = z
     .object({ data: z.array(stripeMethod).max(100), has_more: z.boolean() })
     .parse(rawMethods)
-  const sources = customer.sources?.data ?? []
+  if (customer.id !== id)
+    throw new ConvexError(
+      "Stripe billing account identity could not be verified."
+    )
+  const legacyPage =
+    customer.sources ??
+    legacySources.parse(await stripeRequest(`${path}/sources?limit=100`))
+  const sources = legacyPage.data
   const source = customer.default_source
   if (typeof source === "string")
     throw new ConvexError(
@@ -120,7 +132,6 @@ async function savedMethods(id: string) {
   if (source && !sources.some((row) => row.id === source.id))
     sources.push(source)
   if (
-    customer.id !== id ||
     methods.data.some((row) => row.customer !== id) ||
     (source && source.customer !== id) ||
     sources.some((row) => row.customer !== id)
@@ -154,7 +165,7 @@ async function savedMethods(id: string) {
     methods: summaries,
     hasMoreMethods:
       methods.has_more ||
-      customer.sources?.has_more !== false ||
+      legacyPage.has_more ||
       sources.some((row) => row.object === "source" && !row.type),
   }
 }
@@ -323,31 +334,34 @@ export const beginSetup = action({
     const context = await customerFor(ctx)
     // Read the predecessor before counting. Concurrent tabs share one Stripe
     // idempotency key even when their client operation IDs differ.
-    const history = z
-      .object({
-        data: z.array(
-          z
-            .object({
-              id: setupId,
-              customer: z.string(),
-              livemode: z.literal(false),
-              status: z.string(),
-              metadata: z
-                .object({
-                  cleo_user: z.string().optional(),
-                  cleo_operation: z.string().optional(),
-                })
-                .nullable(),
-            })
-            .passthrough()
-        ),
-        has_more: z.boolean(),
-      })
-      .parse(
-        await stripeRequest(
-          `/setup_intents?customer=${encodeURIComponent(context.customerId)}&limit=100`
+    const readHistory = async () =>
+      z
+        .object({
+          data: z.array(
+            z
+              .object({
+                id: setupId,
+                customer: z.string(),
+                livemode: z.literal(false),
+                status: z.string(),
+                metadata: z
+                  .object({
+                    cleo_user: z.string().optional(),
+                    cleo_operation: z.string().optional(),
+                    cleo_predecessor: z.string().optional(),
+                  })
+                  .nullable(),
+              })
+              .passthrough()
+          ),
+          has_more: z.boolean(),
+        })
+        .parse(
+          await stripeRequest(
+            `/setup_intents?customer=${encodeURIComponent(context.customerId)}&limit=100`
+          )
         )
-      )
+    const history = await readHistory()
     const owned = history.data.filter(
       (row) => row.metadata?.cleo_user === context.user._id
     )
@@ -383,6 +397,7 @@ export const beginSetup = action({
       throw new ConvexError(
         "This setup has ended. Refresh your payment details."
       )
+    const generation = previous?.id ?? "first"
     const intent = setupIntent.parse(
       await stripeRequest(
         "/setup_intents",
@@ -393,9 +408,26 @@ export const beginSetup = action({
           "automatic_payment_methods[allow_redirects]": "never",
           "metadata[cleo_user]": context.user._id,
           "metadata[cleo_operation]": key,
+          "metadata[cleo_predecessor]": generation,
         },
-        `cleo-method:${context.user._id}:${previous?.id ?? "first"}`
-      )
+        `cleo-method:${context.user._id}:${generation}`
+      ).catch(async (error: unknown) => {
+        // Another tab can win this generation with a different operation ID.
+        // Recover only that open setup. Never create again on a conflict.
+        if (
+          !(error instanceof StripeRequestError) ||
+          error.type !== "idempotency_error"
+        )
+          throw error
+        const winner = (await readHistory()).data.find(
+          (row) =>
+            row.customer === context.customerId &&
+            row.metadata?.cleo_user === context.user._id &&
+            row.metadata.cleo_predecessor === generation
+        )
+        if (winner?.status !== "requires_payment_method") throw error
+        return winner
+      })
     )
     if (
       intent.customer !== context.customerId ||

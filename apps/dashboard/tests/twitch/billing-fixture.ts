@@ -123,7 +123,7 @@ export function billingFixture(path: string, args: unknown): unknown {
           ? { nickname: "Previous" }
           : {}),
       })),
-      hasMoreMethods: false,
+      hasMoreMethods: params.has("moreMethods"),
       invoices: params.has("emptyBilling")
         ? []
         : [

@@ -50,6 +50,10 @@ const legacySource = z.object({
   exp_month: z.number().optional(),
   exp_year: z.number().optional(),
 })
+export const legacySources = z.object({
+  data: z.array(legacySource).max(100),
+  has_more: z.boolean(),
+})
 export const stripeCustomer = z.object({
   id: z.string(),
   livemode: z.literal(false),
@@ -58,9 +62,7 @@ export const stripeCustomer = z.object({
   email: nullableText,
   address: stripeAddress.nullable().optional(),
   invoice_settings: z.object({ default_payment_method: z.string().nullable() }),
-  sources: z
-    .object({ data: z.array(legacySource), has_more: z.boolean() })
-    .nullable(),
+  sources: legacySources.nullish(),
   default_source: z.union([z.string(), legacySource]).nullable().optional(),
 })
 const bankLast4 = z.string().regex(/^\d{4}$/)

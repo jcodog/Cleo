@@ -98,6 +98,29 @@ test("subscription management supplies its own return path to the billing portal
   await expect(page).toHaveURL("https://billing.stripe.com/session/fixture")
 })
 
+test("incomplete method lists block setup and hand off to the Stripe portal", async ({
+  page,
+}) => {
+  const portal = "https://billing.stripe.com/session/fixture"
+  await page.route(portal, (route) =>
+    route.fulfill({ body: "Stripe portal fixture" })
+  )
+  await page.goto(`/billing/payment-details${fixture}&moreMethods`)
+  await expect(
+    page.getByText(/Manage your full payment method list/)
+  ).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Add payment method" })
+  ).toHaveCount(0)
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "View all methods in Stripe" })
+    .click()
+  await expect(page).toHaveURL(portal)
+  await expect(page.getByText("Stripe portal fixture")).toBeVisible()
+})
+
 for (const width of [1440, 834, 375]) {
   test(`billing portal shows masked default method, details and invoices at ${width}px`, async ({
     page,
