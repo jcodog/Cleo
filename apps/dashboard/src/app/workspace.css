@@ -8,7 +8,7 @@ body:has([data-platform-shell]) {
   --primary-foreground: var(--background);
 }
 
-/* The hit areas stay fixed while the chosen face slides into the front slot. */
+/* Preview swaps two slots without changing keyboard order or card colours. */
 .payment-stack {
   --edge: 3.5rem;
   --card: min(100cqw, 23rem);
@@ -21,7 +21,7 @@ body:has([data-platform-shell]) {
 }
 .payment-stack li {
   --tone: #12566a;
-  --offset: calc(var(--position) * var(--edge));
+  --offset: calc(var(--origin) * var(--edge));
 }
 .payment-stack li:nth-child(2) {
   --tone: #544c71;
@@ -42,7 +42,7 @@ body:has([data-platform-shell]) {
   height: var(--edge);
   bottom: calc((var(--backs) - var(--position)) * var(--edge));
 }
-.payment-stack li:first-child button {
+.payment-stack li[data-front] button {
   height: var(--height);
 }
 .payment-stack button::before,
@@ -82,18 +82,14 @@ body:has([data-platform-shell]) {
 }
 .payment-face {
   z-index: 1;
-  opacity: 0;
-  transform: translateY(calc(-1 * var(--offset)));
 }
-.payment-stack li:first-child .payment-face {
-  opacity: 1;
-}
-.payment-stack button:focus-visible .payment-face {
-  opacity: 1;
+/* Keep the original hover target attached to the preview when it moves. */
+.payment-stack button[data-preview]::after {
+  content: "";
+  position: absolute;
   z-index: 2;
-}
-.payment-stack button:focus-visible .payment-edge {
-  text-decoration: underline;
+  inset: auto 0 calc(-1 * var(--offset));
+  height: var(--edge);
 }
 
 @container (min-width: 31rem) {
@@ -109,11 +105,13 @@ body:has([data-platform-shell]) {
     width: var(--edge);
     height: var(--height);
   }
-  .payment-stack li:first-child button {
+  .payment-stack li[data-front] button {
     width: var(--card);
   }
-  .payment-face {
-    transform: translateX(calc(-1 * var(--offset)));
+  .payment-stack button[data-preview]::after {
+    inset: 0 calc(-1 * var(--offset)) 0 auto;
+    width: var(--edge);
+    height: auto;
   }
   .payment-edge {
     flex-direction: column;
@@ -134,33 +132,19 @@ body:has([data-platform-shell]) {
     font-size: 0.8rem;
   }
 }
-@media (hover: hover) and (pointer: fine) {
-  .payment-stack button[data-preview] .payment-face {
-    opacity: 1;
-    z-index: 3;
-  }
-  .payment-stack button[data-preview] .payment-edge {
-    color: #a5f3fc;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
-  .payment-face {
-    transition:
-      opacity 160ms ease-out,
-      translate 180ms ease-out;
+  .payment-stack li:not(:first-child) .payment-face {
+    animation: wallet-reveal 180ms ease-out;
   }
-  .payment-stack
-    li:not(:first-child)
-    button:not(:focus-visible):not([data-preview])
-    .payment-face {
-    translate: 0 0.75rem;
+  @keyframes wallet-reveal {
+    from {
+      opacity: 0.6;
+      translate: var(--slide, 0 0.75rem);
+    }
   }
   @container (min-width: 31rem) {
-    .payment-stack
-      li:not(:first-child)
-      button:not(:focus-visible):not([data-preview])
-      .payment-face {
-      translate: 0.75rem 0;
+    .payment-stack li:not(:first-child) .payment-face {
+      --slide: 0.75rem 0;
     }
   }
 }

@@ -236,6 +236,10 @@ test("saving a first method leaves the default unset until explicitly selected",
   await expect(page.getByRole("img", { name: /Default/ })).toHaveCount(0)
   await page.getByRole("button", { name: "Manage saved methods" }).click()
   await page.getByRole("button", { name: "Make default" }).click()
+  await page
+    .getByRole("dialog", { name: "Change default payment method?" })
+    .getByRole("button", { name: "Set as default" })
+    .click()
   await expect(
     page.getByRole("dialog").getByText("Default", { exact: true })
   ).toBeVisible()

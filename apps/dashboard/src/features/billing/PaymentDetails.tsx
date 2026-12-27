@@ -23,6 +23,7 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
 } from "@workspace/ui/components/dialog"
@@ -48,16 +49,27 @@ function Wallet({
   pendingId?: string
   onDefault: (method: Method) => void
 }) {
-  const [preview, setPreview] = useState<string | null>(null)
+  const [preview, setPreview] = useState<{
+    id: string
+    pointer: boolean
+  } | null>(null)
   const ordered = [...methods]
     .sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
     .slice(0, maxSavedCards)
+  const front = busy
+    ? 0
+    : Math.max(
+        0,
+        ordered.findIndex((method) => method.id === preview?.id)
+      )
   return (
     <ul
       className="payment-stack"
+      onPointerLeave={() => setPreview(null)}
       style={{ "--backs": ordered.length - 1 } as CSSProperties}
     >
       {ordered.map((method, index) => {
+        const position = index === front ? 0 : index === 0 ? front : index
         const current = method.id === defaultId
         const selectable = method.manageable && !current
         const expiry =
@@ -79,7 +91,13 @@ function Wallet({
               ? IconBrandMastercard
               : IconWallet
         return (
-          <li key={method.id} style={{ "--position": index } as CSSProperties}>
+          <li
+            key={method.id}
+            data-front={position === 0 || undefined}
+            style={
+              { "--position": position, "--origin": index } as CSSProperties
+            }
+          >
             <button
               type="button"
               aria-label={
@@ -87,18 +105,33 @@ function Wallet({
               }
               aria-disabled={!selectable || busy}
               aria-busy={pendingId === method.id}
-              data-preview={preview === method.id || undefined}
+              aria-haspopup={selectable ? "dialog" : undefined}
+              data-preview={
+                (front === index && preview?.pointer && index > 0) || undefined
+              }
               onPointerMove={(event) => {
                 if (
                   !busy &&
                   event.pointerType === "mouse" &&
-                  preview !== method.id
+                  index > 0 &&
+                  (index !== front || !preview?.pointer)
                 )
-                  setPreview(method.id)
+                  setPreview({ id: method.id, pointer: true })
               }}
-              onPointerLeave={() => setPreview(null)}
-              onFocus={() => setPreview(null)}
-              onKeyDown={() => setPreview(null)}
+              onFocus={(event) => {
+                if (
+                  !busy &&
+                  event.currentTarget.matches(":focus-visible") &&
+                  !event.relatedTarget?.closest?.('[role="dialog"]')
+                )
+                  setPreview({ id: method.id, pointer: false })
+              }}
+              onBlur={() =>
+                setPreview((active) => (active?.pointer ? active : null))
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setPreview(null)
+              }}
               onClick={() => {
                 setPreview(null)
                 if (selectable && !busy) onDefault(method)
@@ -108,79 +141,86 @@ function Wallet({
                 selectable && !busy ? "cursor-pointer" : "cursor-default"
               )}
             >
-              <span
-                role="img"
-                aria-label={description}
-                className="payment-face flex flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white"
-              >
-                <svg
-                  aria-hidden="true"
-                  className="absolute inset-0 size-full text-white/10"
-                  viewBox="0 0 400 220"
-                  preserveAspectRatio="none"
-                  fill="none"
-                  stroke="currentColor"
+              {position === 0 ? (
+                <span
+                  role="img"
+                  aria-label={description}
+                  className="payment-face flex flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white"
                 >
-                  {Array.from({ length: 16 }, (_, i) => (
-                    <path
-                      key={i}
-                      d={`M ${40 + i * 8} -10 C ${80 + i * 6} 140 290 ${20 + i * 6} 420 ${94 + i * 4}`}
-                    />
-                  ))}
-                </svg>
-                <span className="relative flex items-center justify-between gap-2">
-                  <span className="font-heading text-xl font-semibold tracking-tight">
-                    Cleo
-                  </span>
-                  {current ? (
-                    <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
-                      Default
+                  <svg
+                    aria-hidden="true"
+                    className="absolute inset-0 size-full text-white/10"
+                    viewBox="0 0 400 220"
+                    preserveAspectRatio="none"
+                    fill="none"
+                    stroke="currentColor"
+                  >
+                    {Array.from({ length: 16 }, (_, i) => (
+                      <path
+                        key={i}
+                        d={`M ${40 + i * 8} -10 C ${80 + i * 6} 140 290 ${20 + i * 6} 420 ${94 + i * 4}`}
+                      />
+                    ))}
+                  </svg>
+                  <span className="relative flex items-center justify-between gap-2">
+                    <span className="font-heading text-xl font-semibold tracking-tight">
+                      Cleo
                     </span>
-                  ) : null}
-                </span>
-                <span className="relative flex items-center gap-3">
-                  {Network !== IconWallet ? (
-                    <Network aria-hidden className="size-11 shrink-0" />
-                  ) : null}
-                  <span className="min-w-0 flex-1">
-                    {method.nickname || Network === IconWallet ? (
-                      <span
-                        className="block text-sm leading-4 font-medium break-words"
-                        title={method.nickname}
-                      >
-                        {method.nickname ?? method.label}
-                      </span>
-                    ) : null}
-                    {method.last4 ? (
-                      <span className="font-mono text-lg tracking-widest">
-                        •••• {method.last4}
+                    {current ? (
+                      <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
+                        Default
                       </span>
                     ) : null}
                   </span>
-                  <span className="flex shrink-0 flex-col items-end gap-1">
-                    {selectable ? (
-                      <span className="shrink-0 text-xs">
-                        {pendingId === method.id
-                          ? "Updating…"
-                          : "Set as default"}
-                      </span>
+                  <span className="relative flex items-center gap-3">
+                    {Network !== IconWallet ? (
+                      <Network aria-hidden className="size-11 shrink-0" />
                     ) : null}
-                    {expiry ? (
-                      <span className="shrink-0 text-xs text-white/85 tabular-nums">
-                        Expires {expiry}
-                      </span>
-                    ) : null}
+                    <span className="min-w-0 flex-1">
+                      {method.nickname || Network === IconWallet ? (
+                        <span
+                          className="block text-sm leading-4 font-medium break-words"
+                          title={method.nickname}
+                        >
+                          {method.nickname ?? method.label}
+                        </span>
+                      ) : null}
+                      {method.last4 ? (
+                        <span className="font-mono text-lg tracking-widest">
+                          •••• {method.last4}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      {selectable ? (
+                        <span className="shrink-0 text-xs">
+                          {pendingId === method.id
+                            ? "Updating…"
+                            : "Set as default"}
+                        </span>
+                      ) : null}
+                      {expiry ? (
+                        <span className="shrink-0 text-xs text-white/85 tabular-nums">
+                          Expires {expiry}
+                        </span>
+                      ) : null}
+                    </span>
                   </span>
                 </span>
-              </span>
-              {index > 0 ? (
-                <span className="payment-edge" aria-hidden="true">
+              ) : (
+                <span
+                  className="payment-edge"
+                  role="img"
+                  aria-label={description}
+                >
                   <Network className="size-8 shrink-0" />
                   <span className="truncate">
-                    {method.nickname ||
-                      (Network !== IconWallet && expiry
-                        ? `Exp ${expiry}`
-                        : method.label)}
+                    {current
+                      ? "Default"
+                      : method.nickname ||
+                        (Network !== IconWallet && expiry
+                          ? `Exp ${expiry}`
+                          : method.label)}
                   </span>
                   {method.last4 ? (
                     <span className="font-mono">
@@ -194,7 +234,7 @@ function Wallet({
                     </span>
                   ) : null}
                 </span>
-              ) : null}
+              )}
             </button>
           </li>
         )
@@ -244,6 +284,7 @@ export function PaymentDetails({
   const busy = !!working || refreshing
   const [methodNotice, setMethodNotice] = useState("")
   const [removing, setRemoving] = useState<Method | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
   const [pending, setPending] = useState<{
     key: string
     id: string
@@ -251,6 +292,7 @@ export function PaymentDetails({
   } | null>(null)
   const customer = profile?.customer
   const methods = profile?.methods ?? []
+  const candidate = methods.find((method) => method.id === confirmId)
   const atLimit =
     methods.filter((method) => method.type === "card").length >= maxSavedCards
   const canCollect =
@@ -303,6 +345,10 @@ export function PaymentDetails({
       setWorking(null)
     }
   }
+  function requestDefault(method: Method) {
+    setMethodNotice("")
+    setConfirmId(method.id)
+  }
   async function changeMethod(method: Method, kind: "default") {
     if (
       busy ||
@@ -312,6 +358,7 @@ export function PaymentDetails({
     )
       return
     changing.current = true
+    setConfirmId(null)
     setWorking("default")
     setMethodNotice("")
     setRenaming(null)
@@ -378,7 +425,7 @@ export function PaymentDetails({
                   defaultId={customer?.defaultMethodId}
                   busy={busy}
                   pendingId={working === "default" ? pending?.id : undefined}
-                  onDefault={(method) => void changeMethod(method, "default")}
+                  onDefault={requestDefault}
                 />
                 {methods.some(
                   (method) =>
@@ -632,7 +679,7 @@ export function PaymentDetails({
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => void changeMethod(method, "default")}
+                      onClick={() => requestDefault(method)}
                     >
                       Make default
                     </Button>
@@ -729,6 +776,51 @@ export function PaymentDetails({
               View all methods in Stripe
             </Button>
           ) : null}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!candidate}
+        onOpenChange={(open) => {
+          if (!open) setConfirmId(null)
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Change default payment method?</DialogTitle>
+            <DialogDescription>
+              Future invoices will use this payment method. Subscriptions with
+              their own payment method will keep using it.
+            </DialogDescription>
+          </DialogHeader>
+          {candidate ? (
+            <p className="flex items-center justify-between gap-3 font-medium">
+              <span className="min-w-0 break-words">
+                {candidate.nickname || candidate.label}
+              </span>
+              {candidate.last4 ? (
+                <span className="shrink-0 font-mono">
+                  •••• {candidate.last4}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmId(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                busy ||
+                !candidate?.manageable ||
+                candidate.id === customer?.defaultMethodId
+              }
+              onClick={() =>
+                candidate && void changeMethod(candidate, "default")
+              }
+            >
+              Set as default
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

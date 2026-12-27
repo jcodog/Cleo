@@ -1,6 +1,15 @@
-import { test, expect } from "@playwright/test"
+import { test, expect, type Page } from "@playwright/test"
 
 const fixture = "?community&navigation&accountUI"
+
+function defaultDialog(page: Page) {
+  return page.getByRole("dialog", { name: "Change default payment method?" })
+}
+async function confirmDefault(page: Page) {
+  await defaultDialog(page)
+    .getByRole("button", { name: "Set as default" })
+    .click()
+}
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("theme", "dark"))
@@ -167,6 +176,7 @@ for (const width of [1440, 834, 375]) {
     const dialog = page.getByRole("dialog", { name: "Saved payment methods" })
     await expect(dialog).toContainText("mastercard card •••• 4444")
     await dialog.getByRole("button", { name: "Make default" }).click()
+    await confirmDefault(page)
     await expect(dialog.getByRole("status")).toContainText(
       "Default payment method updated"
     )
@@ -266,6 +276,8 @@ test("declined setup and method changes stay recoverable inside their dialogs", 
   await page.getByRole("button", { name: "Manage saved methods" }).click()
   const methods = page.getByRole("dialog", { name: "Saved payment methods" })
   await methods.getByRole("button", { name: "Make default" }).click()
+  await expect(defaultDialog(page)).toContainText("4444")
+  await confirmDefault(page)
   await expect(methods.getByRole("status")).toContainText(
     "could not be updated"
   )
@@ -344,6 +356,7 @@ test("a failed refresh clears stale payment details before retry", async ({
     .getByRole("dialog")
     .getByRole("button", { name: "Make default" })
     .click()
+  await confirmDefault(page)
   await expect(page.getByRole("alert")).toContainText(
     "Payment details could not be loaded"
   )
@@ -417,6 +430,10 @@ test("wallet keeps the confirmed order during a single keyboard default update",
     path: test.info().outputPath("wallet-revealed.png"),
   })
   await card.press("Enter")
+  await expect(defaultDialog(page)).toContainText("4444")
+  await defaultDialog(page)
+    .getByRole("button", { name: "Set as default" })
+    .press("Enter")
   await expect(card).toHaveAttribute("aria-busy", "true")
   await page.keyboard.press("Enter")
   await expect(wallet.getByRole("listitem").first()).toContainText("4242")
@@ -447,6 +464,7 @@ test("wallet preserves default after failure and supports long lists without a d
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto("/billing" + fixture + "&failMethodChange")
   await page.getByRole("button", { name: /Set mastercard/ }).click()
+  await confirmDefault(page)
   await expect(page.getByText(/could not be updated/)).toBeVisible()
   await expect(
     page.getByRole("img", { name: /visa card ending 4242.*Default/ })
@@ -459,13 +477,14 @@ test("wallet preserves default after failure and supports long lists without a d
     page.getByRole("button", { name: "Add payment method" })
   ).toHaveCount(0)
   await page.getByRole("button", { name: "Manage saved methods" }).click()
-  const dialog = page.getByRole("dialog")
+  const dialog = page.getByRole("dialog", { name: "Saved payment methods" })
   await expect(dialog).toContainText("Bank account")
   await dialog
     .getByText(/visa card.*1115/)
     .locator("../..")
     .getByRole("button", { name: "Make default" })
     .click()
+  await confirmDefault(page)
   await expect(dialog).toContainText("Default payment method updated")
   await page.keyboard.press("Escape")
   await expect(page.getByRole("img", { name: /1115.*Default/ })).toBeVisible()
@@ -476,58 +495,99 @@ test("wallet preserves default after failure and supports long lists without a d
   ).toBe(true)
 })
 
-test("wallet keeps adjacent methods reachable while keyboard and pointer differ", async ({
+test("preview swaps each card with the default until exit or explicit confirmation", async ({
   page,
-}) => {
-  await page.goto("/billing" + fixture + "&fiveCards")
-  const focused = page.getByRole("button", {
-    name: /Set visa card ending 1111/,
-  })
-  const hovered = page.getByRole("button", {
-    name: /Set visa card ending 1112/,
+}, info) => {
+  await page.goto("/billing" + fixture + "&fiveCards&holdDefault")
+  await page.evaluate(() => {
+    document.body.dataset.count = "0"
+    window.addEventListener("default-request", () => {
+      document.body.dataset.count = String(
+        Number(document.body.dataset.count) + 1
+      )
+    })
   })
   const stack = page
     .getByRole("region", { name: "Saved payment methods" })
     .getByRole("list")
-  const faces = stack.getByRole("img")
-  await expect(faces).toHaveCount(5)
+  const front = stack.locator(".payment-face")
+  const edges = stack.locator(".payment-edge")
+  const dialog = defaultDialog(page)
+  const ids = ["4242", "4444", "1110", "1111", "1112"]
+  await expect(front).toContainText("4242")
   await expect(
     page.getByRole("button", { name: "Add payment method" })
   ).toHaveCount(0)
   await expect(page.getByText(/up to 5 cards/)).toBeVisible()
-  await page.screenshot({ path: test.info().outputPath("five-rest.png") })
-  const original = await hovered.boundingBox()
-  await focused.press("Tab")
-  await page.keyboard.press("Shift+Tab")
-  await expect(focused.getByRole("img")).toHaveCSS("opacity", "1")
-  await hovered.hover()
-  await expect(hovered.getByRole("img")).toHaveCSS("opacity", "1")
-  await expect(focused).toBeFocused()
-  expect(await hovered.boundingBox()).toEqual(original)
-  expect(original!.width).toBeLessThan(
-    (await faces.first().boundingBox())!.width / 2
+  await page.screenshot({ path: info.outputPath("five-rest.png") })
+  const positions = await edges.evaluateAll((rows) =>
+    rows.map((row) => {
+      const r = row.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    })
   )
+  expect(positions).toHaveLength(4)
+  for (const [index, point] of positions.entries()) {
+    await page.mouse.move(point.x, point.y)
+    await expect(front).toContainText(ids[index + 1]!)
+    await expect(edges).toHaveCount(4)
+    await expect(edges.getByText("Default", { exact: true })).toBeVisible()
+    await expect(edges).toContainText(ids.filter((_, i) => i !== index + 1))
+    expect(
+      await page.evaluate(
+        ({ x, y }) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("button")
+            ?.getAttribute("aria-label"),
+        point
+      )
+    ).toContain(ids[index + 1])
+  }
   await page.screenshot({
-    path: test.info().outputPath("five-hover.png"),
+    path: info.outputPath("five-hover.png"),
     animations: "disabled",
   })
-  for (const button of [focused, hovered]) {
-    expect(
-      await button.evaluate((el) => {
-        const r = el.getBoundingClientRect()
-        return [0.2, 0.5, 0.8].every((f) =>
-          el.contains(
-            document.elementFromPoint(r.x + r.width / 2, r.y + r.height * f)
-          )
-        )
-      })
-    ).toBe(true)
-  }
+  await page.mouse.move(10, 10)
+  await expect(front).toContainText("4242")
+  const last = positions[3]!
+  await page.mouse.move(last.x, last.y)
+  await expect(front).toContainText("1112")
+  await page.mouse.click(last.x, last.y)
+  await expect(dialog).toContainText("Personal")
+  await expect(dialog).toContainText("1112")
+  await page.screenshot({
+    path: info.outputPath("five-confirm.png"),
+    animations: "disabled",
+  })
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(front).toContainText("4242")
+  const studio = stack.getByRole("button", {
+    name: /Set visa card ending 1111/,
+  })
+  await studio.press("Tab")
+  await page.keyboard.press("Shift+Tab")
+  await expect(studio).toBeFocused()
+  await expect(front).toContainText("1111")
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("img", { name: /1111.*Default/ })).toBeVisible()
-  await hovered.click()
-  await expect(faces.first()).toHaveAccessibleName(/1112.*Default/)
-  await expect(stack.locator("[data-preview]")).toHaveCount(0)
+  await expect(dialog).toContainText("Studio")
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(front).toContainText("4242")
+  await expect(page.locator("body")).toHaveAttribute("data-count", "0")
+  await page.mouse.move(last.x, last.y)
+  await expect(front).toContainText("1112")
+  await front.click()
+  await expect(dialog).toContainText("1112")
+  await confirmDefault(page)
+  await expect(page.locator("body")).toHaveAttribute("data-count", "1")
+  await expect(front).toContainText("4242")
+  await page.mouse.move(last.x, last.y)
+  await page.evaluate(() => window.dispatchEvent(new Event("confirm-default")))
+  await expect(front).toContainText("1112")
+  await expect(front).toContainText("Default")
+  await expect(edges).toHaveCount(4)
+  await expect(page.locator("body")).toHaveAttribute("data-count", "1")
 })
 test("a saved nickname cannot be edited again with stale profile data", async ({
   page,
@@ -593,6 +653,14 @@ test.describe("touch wallet", () => {
     await expect(action).toBeInViewport()
     await page.screenshot({ path: info.outputPath("mobile-rest.png") })
     await action.tap()
+    await expect(defaultDialog(page)).toContainText("4444")
+    await page.screenshot({
+      path: info.outputPath("mobile-confirm.png"),
+      animations: "disabled",
+    })
+    await defaultDialog(page)
+      .getByRole("button", { name: "Set as default" })
+      .tap()
     await expect(page.getByRole("img", { name: /4444.*Default/ })).toBeVisible()
   })
 })
