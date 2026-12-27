@@ -67,14 +67,23 @@ export function billingFixture(path: string, args: unknown): unknown {
       nickname: string
       paymentMethodId: string
     }
-    methods = methods.map((method) =>
-      method.id === paymentMethodId ? { ...method, nickname } : method
-    )
-    return null
+    const save = () => {
+      methods = methods.map((method) =>
+        method.id === paymentMethodId ? { ...method, nickname } : method
+      )
+      return null
+    }
+    if (params.has("holdNicknameRefresh"))
+      return new Promise((resolve) =>
+        window.addEventListener("confirm-rename", () => resolve(save()), {
+          once: true,
+        })
+      )
+    return save()
   }
   if (path === "billingPortalActions:profile") {
     profileRequests++
-    if (params.has("holdNicknameRefresh") && profileRequests === 2)
+    if (params.has("holdNicknameRefresh") && profileRequests === 3)
       return new Promise((resolve) =>
         window.addEventListener(
           "refresh-nickname",
@@ -90,10 +99,19 @@ export function billingFixture(path: string, args: unknown): unknown {
       failNextProfile = false
       throw new Error("Provider unavailable")
     }
+    const noSubscriptions =
+      params.has("emptyBilling") || params.has("missingSubscription")
     return {
       clerkUserId: "fixture-clerk",
       customer: hasCustomer ? { ...customer } : null,
-      methods: methods.map((method) => ({ ...method })),
+      methods: methods.map((method) => ({
+        ...method,
+        ...(params.has("holdNicknameRefresh") &&
+        profileRequests === 2 &&
+        method.id === "pm_fixture"
+          ? { nickname: "Previous" }
+          : {}),
+      })),
       hasMoreMethods: false,
       invoices: params.has("emptyBilling")
         ? []
@@ -110,14 +128,16 @@ export function billingFixture(path: string, args: unknown): unknown {
             },
           ],
       hasMoreInvoices: false,
-      subscriptions: params.has("emptyBilling")
+      subscriptions: noSubscriptions
         ? []
         : [
             {
               id: "sub_fixture",
               status: "active",
               cancelAtPeriodEnd: false,
-              periodEnd: Date.now() + 86400000,
+              periodEnd: params.has("missingPeriod")
+                ? null
+                : Date.now() + 86400000,
               items: params.has("hidePlans")
                 ? []
                 : [
@@ -248,20 +268,19 @@ export function billingFixture(path: string, args: unknown): unknown {
       throw new Error("Provider rejected update")
     const id = args.paymentMethodId
     if (path.endsWith(":makeDefault")) {
+      const confirm = () => {
+        customer.defaultMethodId = id
+        failNextProfile = params.has("failBillingRefresh")
+        return null
+      }
       if (params.has("holdDefault"))
         return new Promise((resolve) => {
+          window.addEventListener("confirm-default", () => resolve(confirm()), {
+            once: true,
+          })
           window.dispatchEvent(new Event("default-request"))
-          window.addEventListener(
-            "confirm-default",
-            () => {
-              customer.defaultMethodId = id
-              resolve(null)
-            },
-            { once: true }
-          )
         })
-      customer.defaultMethodId = id
-      failNextProfile = params.has("failBillingRefresh")
+      return confirm()
     } else methods = methods.filter((method) => method.id !== id)
     return null
   }

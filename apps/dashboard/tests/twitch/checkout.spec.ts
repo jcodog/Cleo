@@ -283,3 +283,19 @@ test("loading Elements never offers confirmation", async ({ page }) => {
   )
   await expect(page.getByRole("button", { name: /Subscribe/ })).toHaveCount(0)
 })
+
+test("withdrawing a chosen offer requires choosing the remaining price", async ({
+  page,
+}) => {
+  await page.goto(premium + "&multiOffer")
+  const start = page.getByRole("button", { name: "Continue to checkout" })
+  await page.getByRole("radio", { name: /49.90 GBP/ }).check()
+  await expect(start).toBeEnabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("withdraw-annual")))
+  const monthly = page.getByRole("radio", { name: /4.99 GBP/ })
+  await expect(page.getByRole("radio")).toHaveCount(1)
+  await expect(monthly).not.toBeChecked()
+  await expect(start).toBeDisabled()
+  await monthly.check()
+  await expect(start).toBeEnabled()
+})

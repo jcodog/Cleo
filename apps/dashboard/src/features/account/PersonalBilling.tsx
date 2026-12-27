@@ -65,6 +65,7 @@ function Billing({
   const [profile, setProfile] = useState<BillingProfile | null>(null)
   const [profileFailed, setProfileFailed] = useState(false)
   const [profileRevision, setProfileRevision] = useState(0)
+  const [loadedRevision, setLoadedRevision] = useState(0)
   const [pendingSetup, setPendingSetup] = useState<string | null>(null)
   const currentSetup = useRef<string | null>(null)
   const storageKey = `cleo:billing-setup:${clerkUserId}:${sessionId}`
@@ -89,12 +90,14 @@ function Billing({
         if (value.clerkUserId !== clerkUserId)
           throw new Error("Billing profile identity mismatch")
         if (active) {
+          setLoadedRevision(profileRevision)
           setProfile(value)
           setProfileFailed(false)
         }
       })
       .catch(() => {
         if (active) {
+          setLoadedRevision(profileRevision)
           setProfile(null)
           setProfileFailed(true)
         }
@@ -144,7 +147,7 @@ function Billing({
               ? "Payment method saved."
               : "Payment setup was not completed. Please try again."
           )
-          setProfileRevision((value) => value + 1)
+          refreshProfile()
         } else {
           setPendingSetup(setupIntentId)
           setNotice("Your bank is still confirming the payment method.")
@@ -241,6 +244,7 @@ function Billing({
       ) : null}
       {view === "payment-details" ? (
         <PaymentDetails
+          refreshing={loadedRevision !== profileRevision}
           profile={profile}
           loading={!profile && !profileFailed}
           failed={profileFailed}
@@ -354,7 +358,8 @@ function Billing({
                           })}
                         </dd>
                       </div>
-                      {profileFailed ? (
+                      {profileFailed ||
+                      (profile && stripeSubscription?.periodEnd == null) ? (
                         <div>
                           <dt className="text-muted-foreground">
                             Last verified

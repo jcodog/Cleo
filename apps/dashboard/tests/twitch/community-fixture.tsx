@@ -193,6 +193,11 @@ let purchaseView = {
       ]
     : [],
 }
+window.addEventListener("withdraw-annual", () => {
+  purchaseView = { ...purchaseView, offers: [monthlyOffer] }
+  window.dispatchEvent(new Event("fixture-update"))
+})
+
 export function communityQuery(path: string, args?: unknown) {
   if (
     path === "queries/dashboard/discord/install/context:getInstallSessionStatus"

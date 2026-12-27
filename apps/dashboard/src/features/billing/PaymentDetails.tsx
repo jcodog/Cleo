@@ -86,10 +86,9 @@ function Wallet({
                 if (selectable && !busy) onDefault(method)
               }}
               className={cn(
-                "group relative block w-full overflow-hidden rounded-2xl text-left shadow-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring motion-safe:transition-transform motion-safe:duration-200",
-                index === 0
-                  ? "aspect-[1.586] min-h-44"
-                  : "h-22 hover:-translate-y-1 focus-visible:-translate-y-1",
+                "group relative flex w-full items-end overflow-hidden rounded-2xl text-left shadow-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
+                index > 0 &&
+                  "max-h-22 hover:max-h-64 focus-visible:max-h-64 motion-safe:transition-[max-height] motion-safe:duration-200",
                 selectable && !busy ? "cursor-pointer" : "cursor-default"
               )}
             >
@@ -97,7 +96,7 @@ function Wallet({
                 role="img"
                 aria-label={description}
                 className={cn(
-                  "absolute inset-x-0 bottom-0 flex aspect-[1.586] min-h-44 flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white shadow-[inset_0_1px_0_#ffffff26] transition-colors group-hover:border-white/40 group-focus-visible:border-white/40",
+                  "relative flex aspect-[1.586] min-h-44 w-full flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white shadow-[inset_0_1px_0_#ffffff26] transition-colors group-hover:border-white/40 group-focus-visible:border-white/40",
                   method.brand === "visa"
                     ? "bg-linear-to-br from-[#165262] via-[#10333f] to-[#101c26]"
                     : method.brand === "mastercard"
@@ -128,10 +127,6 @@ function Wallet({
                     <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
                       Default
                     </span>
-                  ) : selectable ? (
-                    <span className="shrink-0 text-xs">
-                      {pendingId === method.id ? "Updating…" : "Set as default"}
-                    </span>
                   ) : null}
                 </span>
                 <span className="relative flex items-center gap-3">
@@ -153,11 +148,20 @@ function Wallet({
                       </span>
                     ) : null}
                   </span>
-                  {expiry ? (
-                    <span className="shrink-0 text-xs text-white/85 tabular-nums">
-                      Expires {expiry}
-                    </span>
-                  ) : null}
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    {selectable ? (
+                      <span className="shrink-0 text-xs">
+                        {pendingId === method.id
+                          ? "Updating…"
+                          : "Set as default"}
+                      </span>
+                    ) : null}
+                    {expiry ? (
+                      <span className="shrink-0 text-xs text-white/85 tabular-nums">
+                        Expires {expiry}
+                      </span>
+                    ) : null}
+                  </span>
                 </span>
               </span>
             </button>
@@ -171,6 +175,7 @@ function Wallet({
 export function PaymentDetails({
   profile,
   loading,
+  refreshing,
   failed,
   onRefresh,
   onNotice,
@@ -179,6 +184,7 @@ export function PaymentDetails({
 }: {
   profile: BillingProfile | null
   loading: boolean
+  refreshing: boolean
   failed: boolean
   onRefresh: () => void
   onNotice: (notice: string) => void
@@ -204,8 +210,7 @@ export function PaymentDetails({
   const [working, setWorking] = useState<
     "setup" | "default" | "nickname" | null
   >(null)
-  const [refreshing, setRefreshing] = useState<BillingProfile | null>(null)
-  const busy = !!working || (!!profile && refreshing === profile)
+  const busy = !!working || refreshing
   const [methodNotice, setMethodNotice] = useState("")
   const [removing, setRemoving] = useState<Method | null>(null)
   const [pending, setPending] = useState<{
@@ -251,7 +256,6 @@ export function PaymentDetails({
         nickname: nickname.trim(),
         key: nicknameKey,
       })
-      setRefreshing(profile)
       setRenaming(null)
       setMethodNotice("Nickname saved.")
       onRefresh()
@@ -288,7 +292,6 @@ export function PaymentDetails({
       })
       setPending(null)
       setRemoving(null)
-      setRefreshing(profile)
       if (showMethods) setMethodNotice("Default payment method updated.")
       else toast.success("Default payment method updated.")
       onRefresh()
@@ -365,13 +368,11 @@ export function PaymentDetails({
               </div>
             )}
             {!showMethods &&
-            (methodNotice ||
-              working === "default" ||
-              refreshing === profile) ? (
+            (methodNotice || working === "default" || refreshing) ? (
               <p role="status" className="text-sm">
                 {working === "default"
                   ? "Updating default…"
-                  : refreshing === profile
+                  : refreshing
                     ? "Refreshing payment methods…"
                     : methodNotice}
               </p>

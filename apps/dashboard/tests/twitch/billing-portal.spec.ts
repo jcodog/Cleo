@@ -308,7 +308,14 @@ test("invoices recover after a failed profile request", async ({ page }) => {
 test("a failed refresh clears stale payment details before retry", async ({
   page,
 }) => {
-  await page.goto(`/billing/payment-details${fixture}&failBillingRefresh`)
+  await page.goto(
+    `/billing/payment-details${fixture}&holdDefault&failBillingRefresh`
+  )
+  await page.evaluate(() =>
+    window.addEventListener("default-request", () =>
+      window.dispatchEvent(new Event("confirm-default"))
+    )
+  )
   await page.getByRole("button", { name: "Manage saved methods" }).click()
   await page
     .getByRole("dialog")
@@ -378,6 +385,16 @@ test("wallet keeps the confirmed order during a single keyboard default update",
   )
   const wallet = page.getByRole("region", { name: "Saved payment methods" })
   const card = wallet.getByRole("button", { name: /Set mastercard/ })
+  await expect(card).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath("wallet-rest.png") })
+  await card.hover()
+  await expect
+    .poll(() => card.evaluate((el) => el.clientHeight))
+    .toBeGreaterThan(220)
+  await page.screenshot({
+    animations: "disabled",
+    path: test.info().outputPath("wallet-revealed.png"),
+  })
   await card.press("Enter")
   await expect(card).toHaveAttribute("aria-busy", "true")
   await page.keyboard.press("Enter")
@@ -434,11 +451,20 @@ test("wallet keeps adjacent methods reachable while keyboard and pointer differ"
   const hovered = page.getByRole("button", {
     name: /Set visa card ending 1112/,
   })
+  await page.setViewportSize({ width: 1440, height: 1450 })
+  await expect(hovered).toHaveCSS("height", "88px")
   await focused.press("Tab")
   await page.keyboard.press("Shift+Tab")
+  await expect
+    .poll(() => focused.evaluate((el) => el.clientHeight))
+    .toBeGreaterThan(220)
   await hovered.hover()
   await expect(focused).toBeFocused()
   for (const button of [focused, hovered]) {
+    await expect
+      .poll(() => button.evaluate((el) => el.clientHeight))
+      .toBeGreaterThan(220)
+    await expect(button.getByText("Set as default")).toBeInViewport()
     expect(
       await button.evaluate((el) => {
         const r = el.getBoundingClientRect()
@@ -456,7 +482,11 @@ test("wallet keeps adjacent methods reachable while keyboard and pointer differ"
 test("a saved nickname cannot be edited again with stale profile data", async ({
   page,
 }) => {
-  await page.goto("/billing" + fixture + "&holdNicknameRefresh")
+  await page.goto(
+    "/billing" +
+      fixture +
+      "&setupRace&setup_intent=seti_previous&holdNicknameRefresh"
+  )
   await page.getByRole("button", { name: "Manage saved methods" }).click()
   const edit = page
     .getByRole("button", { name: "Nickname", exact: true })
@@ -466,10 +496,53 @@ test("a saved nickname cannot be edited again with stale profile data", async ({
   await input.fill("Personal")
   const save = page.getByRole("button", { name: "Save nickname" })
   await save.click()
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("resolve-previous-setup"))
+  )
+  await expect(
+    page.getByRole("dialog").getByText("Previous", { exact: false })
+  ).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event("confirm-rename")))
   await expect(page.getByText("Nickname saved.")).toBeVisible()
   await expect(edit).toBeDisabled()
   await page.evaluate(() => window.dispatchEvent(new Event("refresh-nickname")))
   await edit.click()
   await expect(input).toHaveValue("Personal")
   await expect(save).toBeDisabled()
+})
+
+test("verification dates identify ledger fallback only", async ({ page }) => {
+  for (const flag of [
+    "missingPeriod",
+    "missingSubscription",
+    "failBillingProfile",
+    "",
+  ]) {
+    await page.goto("/billing/subscriptions" + fixture + "&" + flag)
+    await expect(
+      page.getByRole("heading", { name: "Piano Club" })
+    ).toBeVisible()
+    if (!flag)
+      await expect(page.getByText(/Cleo Server Premium/).first()).toBeVisible()
+    await expect(page.getByText("Last verified")).toHaveCount(flag ? 1 : 0)
+  }
+})
+
+test.describe("touch wallet", () => {
+  test.use({
+    hasTouch: true,
+    viewport: { width: 375, height: 900 },
+    reducedMotion: "reduce",
+  })
+  test("a compact method has a visible action and accepts a single tap", async ({
+    page,
+  }, info) => {
+    await page.goto("/billing" + fixture)
+    const card = page.getByRole("button", { name: /Set mastercard/ })
+    const action = card.getByText("Set as default")
+    await expect(action).toBeInViewport()
+    await page.screenshot({ path: info.outputPath("mobile-rest.png") })
+    await action.tap()
+    await expect(page.getByRole("img", { name: /4444.*Default/ })).toBeVisible()
+  })
 })

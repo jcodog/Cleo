@@ -51,7 +51,7 @@ function PremiumPurchasesContent({
   const pending = view?.pendingCheckout
   const offer = pending
     ? offers.find((row) => row.priceId === pending.priceId)
-    : offers.length === 1
+    : selectedId === undefined && offers.length === 1
       ? offers[0]
       : offers.find((row) => row.priceId === selectedId)
   const paymentFormConfigured =
@@ -198,7 +198,9 @@ function PremiumPurchasesContent({
               aria-label="Premium entitlement"
               className="min-w-0 space-y-5 border-b bg-muted/40 p-5 @2xl:border-r @2xl:border-b-0 @2xl:p-7"
             >
-              {!pending && offers.length > 1 ? (
+              {!pending &&
+              (offers.length > 1 ||
+                (offers.length === 1 && selectedId !== undefined)) ? (
                 <fieldset disabled={busy || !eligible} className="min-w-0">
                   <legend className="mb-2 font-heading text-lg font-medium">
                     Choose a subscription
