@@ -74,6 +74,14 @@ export function billingFixture(path: string, args: unknown): unknown {
   }
   if (path === "billingPortalActions:profile") {
     profileRequests++
+    if (params.has("holdNicknameRefresh") && profileRequests === 2)
+      return new Promise((resolve) =>
+        window.addEventListener(
+          "refresh-nickname",
+          () => resolve(billingFixture(path, args)),
+          { once: true }
+        )
+      )
     if (
       failNextProfile ||
       new URLSearchParams(location.search).has("failBillingProfile") ||

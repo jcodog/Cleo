@@ -423,3 +423,53 @@ test("wallet preserves default after failure and supports long lists without a d
     )
   ).toBe(true)
 })
+
+test("wallet keeps adjacent methods reachable while keyboard and pointer differ", async ({
+  page,
+}) => {
+  await page.goto("/billing" + fixture + "&manyMethods")
+  const focused = page.getByRole("button", {
+    name: /Set visa card ending 1111/,
+  })
+  const hovered = page.getByRole("button", {
+    name: /Set visa card ending 1112/,
+  })
+  await focused.press("Tab")
+  await page.keyboard.press("Shift+Tab")
+  await hovered.hover()
+  await expect(focused).toBeFocused()
+  for (const button of [focused, hovered]) {
+    expect(
+      await button.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return [0.2, 0.5, 0.8].every((f) =>
+          el.contains(
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height * f)
+          )
+        )
+      })
+    ).toBe(true)
+  }
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("img", { name: /1111.*Default/ })).toBeVisible()
+})
+test("a saved nickname cannot be edited again with stale profile data", async ({
+  page,
+}) => {
+  await page.goto("/billing" + fixture + "&holdNicknameRefresh")
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  const edit = page
+    .getByRole("button", { name: "Nickname", exact: true })
+    .first()
+  await edit.click()
+  const input = page.getByLabel(/Nickname for visa/)
+  await input.fill("Personal")
+  const save = page.getByRole("button", { name: "Save nickname" })
+  await save.click()
+  await expect(page.getByText("Nickname saved.")).toBeVisible()
+  await expect(edit).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("refresh-nickname")))
+  await edit.click()
+  await expect(input).toHaveValue("Personal")
+  await expect(save).toBeDisabled()
+})

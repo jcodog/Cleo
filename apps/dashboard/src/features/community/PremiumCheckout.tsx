@@ -28,12 +28,14 @@ function focusHeading(node: HTMLHeadingElement | null) {
 
 export function PremiumCheckout({
   session,
+  showGuildName,
   discordGuildId,
   announce,
   displayRole,
   onCancel,
 }: {
   session: Checkout
+  showGuildName: boolean
   discordGuildId: string
   announce: boolean
   displayRole: boolean
@@ -154,6 +156,7 @@ export function PremiumCheckout({
         >
           <PaymentForm
             session={session}
+            showGuildName={showGuildName}
             discordGuildId={discordGuildId}
             announce={announce}
             displayRole={displayRole}
@@ -174,6 +177,7 @@ export function PremiumCheckout({
 
 function PaymentForm({
   session,
+  showGuildName,
   discordGuildId,
   announce,
   displayRole,
@@ -182,6 +186,7 @@ function PaymentForm({
   onRetry,
 }: {
   session: Checkout
+  showGuildName: boolean
   discordGuildId: string
   announce: boolean
   displayRole: boolean
@@ -273,28 +278,32 @@ function PaymentForm({
           aria-label="Order summary"
         >
           <h3 className="sr-only">Order summary</h3>
-          <div className="space-y-1">
-            <p className="text-sm text-muted-foreground">Due today</p>
-            <p className="font-heading text-4xl font-semibold tabular-nums">
-              {checkout.total.total.amount}
-            </p>
-          </div>
-          <div className="border-t pt-5">
-            <p className="font-heading text-xl font-medium">
-              {session.offer.guildName}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+          <div>
+            {showGuildName ? (
+              <p className="font-heading text-xl font-semibold">
+                {session.offer.guildName}
+              </p>
+            ) : null}
+            <p
+              className={
+                showGuildName
+                  ? "mt-1 text-sm text-muted-foreground"
+                  : "font-heading text-xl font-semibold"
+              }
+            >
               {session.offer.name}
             </p>
           </div>
-          <dl className="space-y-3 text-sm">
-            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-              <dt className="text-muted-foreground">Email</dt>
-              <dd>{checkout.email ?? session.offer.email}</dd>
+          <dl className="space-y-3 border-t pt-5 text-sm">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <dt className="font-medium">Due today</dt>
+              <dd className="font-heading text-3xl font-semibold tabular-nums">
+                {checkout.total.total.amount}
+              </dd>
             </div>
             <div className="flex flex-wrap justify-between gap-x-3">
               <dt className="text-muted-foreground">Renews every {period}</dt>
-              <dd>
+              <dd className="font-medium tabular-nums">
                 {checkout.recurring?.dueNext.total.amount ??
                   formatStripeAmount(
                     session.offer.unitAmount,
@@ -303,10 +312,14 @@ function PaymentForm({
                 {(checkout.currency ?? session.offer.currency).toUpperCase()}
               </dd>
             </div>
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+              <dt className="text-muted-foreground">Email</dt>
+              <dd>{checkout.email ?? session.offer.email}</dd>
+            </div>
           </dl>
           <p className="text-xs leading-5 text-muted-foreground">
             Recognition · announcements {announce ? "on" : "off"}, Supporter
-            role {displayRole ? "on" : "off"}. Test payments stay private.
+            role {displayRole ? "on" : "off"}.
           </p>
         </aside>
         <form
@@ -341,11 +354,7 @@ function PaymentForm({
           ) : null}
           <p className="text-xs leading-5 text-muted-foreground">
             By subscribing, you authorise recurring payments every {period}{" "}
-            until you cancel in{" "}
-            <Link href="/billing" className="underline underline-offset-4">
-              My billing
-            </Link>
-            .
+            until you cancel.
           </p>
           <div className="grid gap-2">
             <Button
@@ -496,7 +505,7 @@ function CheckoutReturnContent({
                 : "Checkout has not completed. Return to the community to resume your existing checkout."}
       </p>
       {error ? <p role="alert">{error}</p> : null}
-      {result?.status === "complete" ? (
+      {result?.status === "complete" && result.paymentStatus !== "unpaid" ? (
         <Link
           href="/billing/subscriptions"
           className="inline-block text-sm font-medium underline underline-offset-4"
@@ -526,12 +535,14 @@ function CheckoutReturnContent({
             Return to community
           </Link>
         )}
-        <Link
-          className="self-center underline underline-offset-4"
-          href="/billing"
-        >
-          My billing
-        </Link>
+        {result?.status !== "complete" || result.paymentStatus === "unpaid" ? (
+          <Link
+            className="self-center underline underline-offset-4"
+            href="/billing"
+          >
+            My billing
+          </Link>
+        ) : null}
       </div>
     </section>
   )

@@ -51,7 +51,7 @@ function Wallet({
     (a, b) => Number(b.id === defaultId) - Number(a.id === defaultId)
   )
   return (
-    <ul className="isolate w-full max-w-md">
+    <ul className="isolate w-full max-w-sm space-y-1">
       {ordered.map((method, index) => {
         const current = method.id === defaultId
         const selectable = method.manageable && !current
@@ -74,11 +74,7 @@ function Wallet({
               ? IconBrandMastercard
               : IconWallet
         return (
-          <li
-            key={method.id}
-            style={{ zIndex: ordered.length - index }}
-            className="relative hover:z-[110]! focus-within:z-[110]!"
-          >
+          <li key={method.id}>
             <button
               type="button"
               aria-label={
@@ -90,8 +86,10 @@ function Wallet({
                 if (selectable && !busy) onDefault(method)
               }}
               className={cn(
-                "group relative block w-full rounded-2xl text-left focus-visible:outline-none",
-                index === 0 ? "aspect-[1.85] min-h-44" : "h-20",
+                "group relative block w-full overflow-hidden rounded-2xl text-left shadow-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring motion-safe:transition-transform motion-safe:duration-200",
+                index === 0
+                  ? "aspect-[1.586] min-h-44"
+                  : "h-22 hover:-translate-y-1 focus-visible:-translate-y-1",
                 selectable && !busy ? "cursor-pointer" : "cursor-default"
               )}
             >
@@ -99,14 +97,12 @@ function Wallet({
                 role="img"
                 aria-label={description}
                 className={cn(
-                  "absolute inset-x-0 bottom-0 flex aspect-[1.85] min-h-44 flex-col justify-between overflow-hidden rounded-2xl border border-white/20 p-5 text-white shadow-lg ring-offset-background group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 motion-safe:transition-[transform,clip-path] motion-safe:duration-300 motion-safe:ease-out",
-                  index > 0 &&
-                    "[clip-path:inset(calc(100%-5rem)_0_0_0_round_1rem)] group-hover:-translate-y-1 group-hover:[clip-path:inset(0_round_1rem)] group-focus-visible:-translate-y-1 group-focus-visible:[clip-path:inset(0_round_1rem)]",
+                  "absolute inset-x-0 bottom-0 flex aspect-[1.586] min-h-44 flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white shadow-[inset_0_1px_0_#ffffff26] transition-colors group-hover:border-white/40 group-focus-visible:border-white/40",
                   method.brand === "visa"
-                    ? "bg-linear-to-br from-cyan-800 via-cyan-950 to-slate-950"
+                    ? "bg-linear-to-br from-[#165262] via-[#10333f] to-[#101c26]"
                     : method.brand === "mastercard"
-                      ? "bg-linear-to-br from-indigo-700 via-indigo-950 to-slate-950"
-                      : "bg-linear-to-br from-neutral-600 to-neutral-950"
+                      ? "bg-linear-to-br from-[#464355] via-[#323345] to-[#191c29]"
+                      : "bg-linear-to-br from-neutral-700 to-neutral-900"
                 )}
               >
                 <svg
@@ -120,13 +116,13 @@ function Wallet({
                   {Array.from({ length: 16 }, (_, i) => (
                     <path
                       key={i}
-                      d={`M ${90 + i * 9} -10 Q ${140 + i * 4} ${160 - i * 6} 420 ${92 + i * 5}`}
+                      d={`M ${40 + i * 8} -10 C ${80 + i * 6} 140 290 ${20 + i * 6} 420 ${94 + i * 4}`}
                     />
                   ))}
                 </svg>
                 <span className="relative flex items-center justify-between gap-2">
-                  <span className="truncate font-heading text-lg font-medium capitalize">
-                    {method.brand?.replaceAll("_", " ") ?? method.label}
+                  <span className="font-heading text-xl font-semibold tracking-tight">
+                    Cleo
                   </span>
                   {current ? (
                     <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
@@ -139,19 +135,26 @@ function Wallet({
                   ) : null}
                 </span>
                 <span className="relative flex items-center gap-3">
-                  <Network aria-hidden className="size-10 shrink-0" />
+                  {Network !== IconWallet ? (
+                    <Network aria-hidden className="size-11 shrink-0" />
+                  ) : null}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm capitalize">
-                      {method.nickname ?? method.label}
-                    </span>
+                    {method.nickname || Network === IconWallet ? (
+                      <span
+                        className="block text-sm leading-4 font-medium break-words"
+                        title={method.nickname}
+                      >
+                        {method.nickname ?? method.label}
+                      </span>
+                    ) : null}
                     {method.last4 ? (
-                      <span className="font-mono text-base tracking-widest">
+                      <span className="font-mono text-lg tracking-widest">
                         •••• {method.last4}
                       </span>
                     ) : null}
                   </span>
                   {expiry ? (
-                    <span className="text-xs text-white/85 tabular-nums">
+                    <span className="shrink-0 text-xs text-white/85 tabular-nums">
                       Expires {expiry}
                     </span>
                   ) : null}
@@ -197,9 +200,12 @@ export function PaymentDetails({
   const [renaming, setRenaming] = useState<Method | null>(null)
   const [nickname, setNickname] = useState("")
   const changing = useRef(false)
-  const [working, setBusy] = useState(false)
+  const [nicknameKey, setNicknameKey] = useState(() => crypto.randomUUID())
+  const [working, setWorking] = useState<
+    "setup" | "default" | "nickname" | null
+  >(null)
   const [refreshing, setRefreshing] = useState<BillingProfile | null>(null)
-  const busy = working || (!!profile && refreshing === profile)
+  const busy = !!working || (!!profile && refreshing === profile)
   const [methodNotice, setMethodNotice] = useState("")
   const [removing, setRemoving] = useState<Method | null>(null)
   const [pending, setPending] = useState<{
@@ -214,7 +220,8 @@ export function PaymentDetails({
     true
   async function startSetup() {
     if (busy) return
-    setBusy(true)
+    setWorking("setup")
+    setMethodNotice("")
     onNotice("")
     const key = setupKey
     try {
@@ -229,20 +236,22 @@ export function PaymentDetails({
         )
       )
     } finally {
-      setBusy(false)
+      setWorking(null)
     }
   }
   async function saveNickname(method: Method) {
-    if (busy || changing.current) return
+    if (busy || changing.current || nickname.trim() === (method.nickname ?? ""))
+      return
     changing.current = true
-    setBusy(true)
+    setWorking("nickname")
     setMethodNotice("")
     try {
       await rename({
         paymentMethodId: method.id,
         nickname: nickname.trim(),
-        key: crypto.randomUUID(),
+        key: nicknameKey,
       })
+      setRefreshing(profile)
       setRenaming(null)
       setMethodNotice("Nickname saved.")
       onRefresh()
@@ -252,7 +261,7 @@ export function PaymentDetails({
       )
     } finally {
       changing.current = false
-      setBusy(false)
+      setWorking(null)
     }
   }
   async function changeMethod(method: Method, kind: "default") {
@@ -264,8 +273,9 @@ export function PaymentDetails({
     )
       return
     changing.current = true
-    setBusy(true)
+    setWorking("default")
     setMethodNotice("")
+    setRenaming(null)
     const operation =
       pending?.id === method.id && pending.kind === kind
         ? pending
@@ -291,7 +301,7 @@ export function PaymentDetails({
       )
     } finally {
       changing.current = false
-      setBusy(false)
+      setWorking(null)
     }
   }
   if (failed)
@@ -329,16 +339,16 @@ export function PaymentDetails({
                   methods={methods}
                   defaultId={customer?.defaultMethodId}
                   busy={busy}
-                  pendingId={busy ? pending?.id : undefined}
+                  pendingId={working === "default" ? pending?.id : undefined}
                   onDefault={(method) => void changeMethod(method, "default")}
                 />
                 {methods.some(
                   (method) =>
                     method.manageable && method.id !== customer?.defaultMethodId
                 ) ? (
-                  <p className="max-w-md text-sm leading-5 text-muted-foreground">
-                    Select a method to make it the default for future invoices.
-                    This won’t change methods set for individual subscriptions.
+                  <p className="max-w-sm text-sm leading-5 text-muted-foreground">
+                    Select a default for future invoices. Individual
+                    subscriptions keep their own payment settings.
                   </p>
                 ) : null}
               </>
@@ -354,9 +364,16 @@ export function PaymentDetails({
                 </p>
               </div>
             )}
-            {!showMethods && (methodNotice || (busy && pending)) ? (
+            {!showMethods &&
+            (methodNotice ||
+              working === "default" ||
+              refreshing === profile) ? (
               <p role="status" className="text-sm">
-                {busy ? "Updating default…" : methodNotice}
+                {working === "default"
+                  ? "Updating default…"
+                  : refreshing === profile
+                    ? "Refreshing payment methods…"
+                    : methodNotice}
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
@@ -368,7 +385,7 @@ export function PaymentDetails({
                   onClick={() => void startSetup()}
                 >
                   <IconPlus aria-hidden />
-                  {working && !pending && !showMethods
+                  {working === "setup"
                     ? "Opening payment form…"
                     : "Add payment method"}
                 </Button>
@@ -408,7 +425,7 @@ export function PaymentDetails({
                 ref={editButton}
                 variant="ghost"
                 size="sm"
-                disabled={!canCollect}
+                disabled={!canCollect || busy}
                 onClick={() => setEditing(true)}
               >
                 <IconPencil aria-hidden />
@@ -495,6 +512,7 @@ export function PaymentDetails({
         onOpenChange={(open) => {
           if (!busy) {
             setRenaming(null)
+            setMethodNotice("")
             setShowMethods(open)
             setRemoving(null)
           }
@@ -511,9 +529,13 @@ export function PaymentDetails({
               subscription-specific payment methods stay unchanged.
             </DialogDescription>
           </DialogHeader>
-          {methodNotice ? (
+          {methodNotice || working ? (
             <p role="status" className="text-sm">
-              {methodNotice}
+              {working === "nickname"
+                ? "Saving nickname…"
+                : working === "default"
+                  ? "Updating default…"
+                  : methodNotice}
             </p>
           ) : null}
           <div className="divide-y">
@@ -541,6 +563,7 @@ export function PaymentDetails({
                       size="sm"
                       disabled={busy}
                       onClick={() => {
+                        setNicknameKey(crypto.randomUUID())
                         setRenaming(method)
                         setRemoving(null)
                         setNickname(method.nickname ?? "")
@@ -605,7 +628,10 @@ export function PaymentDetails({
                 value={nickname}
                 disabled={busy}
                 maxLength={24}
-                onChange={(event) => setNickname(event.target.value)}
+                onChange={(event) => {
+                  setNickname(event.target.value)
+                  setNicknameKey(crypto.randomUUID())
+                }}
                 autoComplete="off"
                 aria-describedby="nickname-help"
               />
@@ -616,7 +642,9 @@ export function PaymentDetails({
               <Button
                 type="submit"
                 disabled={
-                  busy || !/^(?:\p{L}[\p{L} '-]*)?$/u.test(nickname.trim())
+                  busy ||
+                  nickname.trim() === (renaming.nickname ?? "") ||
+                  !/^(?:\p{L}[\p{L} '-]*)?$/u.test(nickname.trim())
                 }
               >
                 Save nickname
@@ -718,14 +746,22 @@ export function BillingInvoices({
                       (invoice.number ?? "Draft invoice")
                     )}
                     <span className="mt-1 block text-xs text-muted-foreground sm:hidden">
-                      {new Date(invoice.createdAt).toLocaleDateString()}
+                      {new Date(invoice.createdAt).toLocaleDateString(
+                        undefined,
+                        { dateStyle: "medium" }
+                      )}
                     </span>
                   </td>
                   <td className="hidden px-3 whitespace-nowrap text-muted-foreground sm:table-cell">
-                    {new Date(invoice.createdAt).toLocaleDateString()}
+                    {new Date(invoice.createdAt).toLocaleDateString(undefined, {
+                      dateStyle: "medium",
+                    })}
                   </td>
                   <td className="px-2 font-medium whitespace-nowrap tabular-nums">
-                    {formatStripeAmount(invoice.amount, invoice.currency)}
+                    {formatStripeAmount(invoice.amount, invoice.currency)}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      {invoice.currency.toUpperCase()}
+                    </span>
                   </td>
                   <td className="px-1 capitalize sm:px-3">
                     <span

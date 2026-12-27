@@ -21,10 +21,10 @@ import { formatStripeAmount } from "./formatStripeAmount"
 /** Separate guild entitlements from purchaser billing and wait for resolved billing state. */
 export function PremiumPurchases({
   discordGuildId,
-  showCommunityHeader = true,
+  workspaceName,
 }: {
   discordGuildId?: string
-  showCommunityHeader?: boolean
+  workspaceName?: string
 }) {
   const { isLoaded, userId, sessionId } = useAuth()
   if (!isLoaded || !userId) return <p role="status">Loading billing account…</p>
@@ -32,17 +32,17 @@ export function PremiumPurchases({
     <PremiumPurchasesContent
       key={`${userId}:${sessionId}:${discordGuildId ?? "personal"}`}
       discordGuildId={discordGuildId}
-      showCommunityHeader={showCommunityHeader}
+      workspaceName={workspaceName}
     />
   )
 }
 
 function PremiumPurchasesContent({
   discordGuildId,
-  showCommunityHeader = true,
+  workspaceName,
 }: {
   discordGuildId?: string
-  showCommunityHeader?: boolean
+  workspaceName?: string
 }) {
   const view = useQuery(api.premiumPurchases.view, { discordGuildId })
   const checkout = useAction(api.premiumActions.checkout)
@@ -130,6 +130,7 @@ function PremiumPurchasesContent({
     return (
       <PremiumCheckout
         session={session}
+        showGuildName={workspaceName !== session.offer.guildName}
         discordGuildId={discordGuildId}
         announce={checkoutAnnounce}
         displayRole={checkoutDisplayRole}
@@ -141,7 +142,7 @@ function PremiumPurchasesContent({
       {discordGuildId ? (
         <>
           <header className="flex flex-wrap items-center gap-3">
-            {showCommunityHeader &&
+            {!workspaceName &&
               (guild?.iconUrl ? (
                 <Image
                   src={guild.iconUrl}
@@ -159,7 +160,7 @@ function PremiumPurchasesContent({
               ))}
             <div className="min-w-0 flex-1">
               <h2 className="font-heading text-xl font-semibold [overflow-wrap:anywhere]">
-                {showCommunityHeader
+                {!workspaceName
                   ? (guild?.name ?? "Server Premium")
                   : "Premium coverage"}
               </h2>

@@ -349,15 +349,24 @@ function Billing({
                         <dd className="mt-1">
                           {new Date(
                             stripeSubscription?.periodEnd ?? subscription.endsAt
-                          ).toLocaleDateString()}
+                          ).toLocaleDateString(undefined, {
+                            dateStyle: "long",
+                          })}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="text-muted-foreground">Last verified</dt>
-                        <dd className="mt-1">
-                          {new Date(subscription.reconciledAt).toLocaleString()}
-                        </dd>
-                      </div>
+                      {profileFailed ? (
+                        <div>
+                          <dt className="text-muted-foreground">
+                            Last verified
+                          </dt>
+                          <dd className="mt-1">
+                            {new Date(subscription.reconciledAt).toLocaleString(
+                              undefined,
+                              { dateStyle: "medium", timeStyle: "short" }
+                            )}
+                          </dd>
+                        </div>
+                      ) : null}
                     </dl>
                     {subscription.paymentFailedAt ? (
                       <p className="text-sm text-amber-600 dark:text-amber-400">
@@ -366,10 +375,7 @@ function Billing({
                       </p>
                     ) : null}
                     {recognition ? (
-                      <fieldset
-                        disabled={busy}
-                        className="space-y-3"
-                      >
+                      <fieldset disabled={busy} className="space-y-3">
                         <legend className="mb-3 text-sm font-medium">
                           Your recognition preferences
                         </legend>
@@ -453,7 +459,10 @@ function Billing({
                     {subscription.cancelAtPeriodEnd
                       ? "Scheduled to end"
                       : "Current period ends"}{" "}
-                    {new Date(subscription.periodEnd).toLocaleDateString()}
+                    {new Date(subscription.periodEnd).toLocaleDateString(
+                      undefined,
+                      { dateStyle: "long" }
+                    )}
                   </p>
                 ) : null}
               </article>
