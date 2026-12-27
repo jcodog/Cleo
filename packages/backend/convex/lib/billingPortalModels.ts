@@ -29,6 +29,27 @@ export const billingMethod = v.object({
   nickname: v.optional(v.string()),
   manageable: v.boolean(),
 })
+const legacySource = z.object({
+  id: z.string(),
+  object: z.string(),
+  customer: z.string(),
+  type: z.string().optional(),
+  card: z
+    .object({
+      brand: nullableText,
+      last4: z.string().regex(/^\d{4}$/),
+      exp_month: z.number(),
+      exp_year: z.number(),
+    })
+    .optional(),
+  brand: nullableText,
+  last4: z
+    .string()
+    .regex(/^\d{4}$/)
+    .optional(),
+  exp_month: z.number().optional(),
+  exp_year: z.number().optional(),
+})
 export const stripeCustomer = z.object({
   id: z.string(),
   livemode: z.literal(false),
@@ -37,23 +58,10 @@ export const stripeCustomer = z.object({
   email: nullableText,
   address: stripeAddress.nullable().optional(),
   invoice_settings: z.object({ default_payment_method: z.string().nullable() }),
-  default_source: z
-    .union([
-      z.string(),
-      z.object({
-        id: z.string(),
-        object: z.string(),
-        brand: nullableText,
-        last4: z
-          .string()
-          .regex(/^\d{4}$/)
-          .optional(),
-        exp_month: z.number().optional(),
-        exp_year: z.number().optional(),
-      }),
-    ])
-    .nullable()
-    .optional(),
+  sources: z
+    .object({ data: z.array(legacySource), has_more: z.boolean() })
+    .nullable(),
+  default_source: z.union([z.string(), legacySource]).nullable().optional(),
 })
 const bankLast4 = z.string().regex(/^\d{4}$/)
 const bank = z.object({ last4: bankLast4, bank_name: nullableText })

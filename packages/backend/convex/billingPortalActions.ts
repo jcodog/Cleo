@@ -1,5 +1,6 @@
 "use node"
 
+import { maxSavedCards } from "@workspace/shared/billingCatalogue"
 import { z } from "zod"
 import { ConvexError, v } from "convex/values"
 import { billingOrigin } from "./lib/billingOrigin"
@@ -100,6 +101,64 @@ async function invoicePage(customerId: string) {
 }
 
 /** Stripe supplies billing data. Convex's verified ledger alone supplies entitlements. */
+async function savedMethods(id: string) {
+  const path = `/customers/${encodeURIComponent(id)}`
+  const [rawCustomer, rawMethods] = await Promise.all([
+    stripeRequest(`${path}?expand[]=default_source&expand[]=sources`),
+    stripeRequest(`${path}/payment_methods?limit=100`),
+  ])
+  const customer = stripeCustomer.parse(rawCustomer)
+  const methods = z
+    .object({ data: z.array(stripeMethod).max(100), has_more: z.boolean() })
+    .parse(rawMethods)
+  const sources = customer.sources?.data ?? []
+  const source = customer.default_source
+  if (typeof source === "string")
+    throw new ConvexError(
+      "Your saved legacy payment method could not be loaded. Please contact support."
+    )
+  if (source && !sources.some((row) => row.id === source.id))
+    sources.push(source)
+  if (
+    customer.id !== id ||
+    methods.data.some((row) => row.customer !== id) ||
+    (source && source.customer !== id) ||
+    sources.some((row) => row.customer !== id)
+  )
+    throw new ConvexError(
+      "Stripe billing account identity could not be verified."
+    )
+  const defaultId = customer.invoice_settings.default_payment_method
+  if (defaultId && !methods.data.some((row) => row.id === defaultId))
+    methods.data.unshift(await ownMethod(id, defaultId))
+  const summaries = methods.data.map(methodSummary)
+  for (const legacy of sources) {
+    if (summaries.some((row) => row.id === legacy.id)) continue
+    const details = legacy.card ?? legacy
+    summaries.push({
+      id: legacy.id,
+      type:
+        legacy.object === "card" || legacy.card
+          ? "card"
+          : (legacy.type ?? legacy.object),
+      label: details.brand ? `${details.brand} card` : "Saved payment method",
+      last4: details.last4 ?? null,
+      brand: details.brand ?? null,
+      expiryMonth: details.exp_month ?? null,
+      expiryYear: details.exp_year ?? null,
+      manageable: false,
+    })
+  }
+  return {
+    customer,
+    methods: summaries,
+    hasMoreMethods:
+      methods.has_more ||
+      customer.sources?.has_more !== false ||
+      sources.some((row) => row.object === "source" && !row.type),
+  }
+}
+
 export const profile = action({
   args: { view: v.optional(v.literal("invoices")) },
   returns: v.object({
@@ -140,58 +199,27 @@ export const profile = action({
     const id = context.customer.stripeCustomerId
     if (args.view === "invoices")
       return { ...emptyProfile, ...(await invoicePage(id)) }
-    const [rawCustomer, rawMethods, invoices, rawSubscriptions] =
-      await Promise.all([
-        stripeRequest(
-          `/customers/${encodeURIComponent(id)}?expand[]=default_source`
-        ),
-        stripeRequest(
-          `/customers/${encodeURIComponent(id)}/payment_methods?limit=100`
-        ),
-        invoicePage(id),
-        stripeRequest(
-          `/subscriptions?customer=${encodeURIComponent(id)}&status=all&limit=25&expand[]=data.items.data.price`
-        ),
-      ])
-    const customer = stripeCustomer.parse(rawCustomer)
-    const methods = z
-      .object({ data: z.array(stripeMethod).max(100), has_more: z.boolean() })
-      .parse(rawMethods)
+    const [
+      { customer, methods: summaries, hasMoreMethods },
+      invoices,
+      rawSubscriptions,
+    ] = await Promise.all([
+      savedMethods(id),
+      invoicePage(id),
+      stripeRequest(
+        `/subscriptions?customer=${encodeURIComponent(id)}&status=all&limit=25&expand[]=data.items.data.price`
+      ),
+    ])
     const subscriptions = z
       .object({
         data: z.array(stripeBillingSubscription).max(25),
         has_more: z.boolean(),
       })
       .parse(rawSubscriptions)
-    if (
-      customer.id !== id ||
-      methods.data.some((row) => row.customer !== id) ||
-      subscriptions.data.some((row) => row.customer !== id)
-    )
+    if (subscriptions.data.some((row) => row.customer !== id))
       throw new ConvexError(
         "Stripe billing account identity could not be verified."
       )
-    // A default can be absent from the first page of saved methods.
-    const defaultId = customer.invoice_settings.default_payment_method
-    if (defaultId && !methods.data.some((row) => row.id === defaultId))
-      methods.data.unshift(await ownMethod(id, defaultId))
-    const summaries = methods.data.map(methodSummary)
-    const source = customer.default_source
-    if (typeof source === "string")
-      throw new ConvexError(
-        "Your saved legacy payment method could not be loaded. Please contact support."
-      )
-    if (typeof source === "object" && source)
-      summaries.push({
-        id: source.id,
-        type: source.object,
-        label: source.brand ? `${source.brand} card` : "Saved payment method",
-        last4: source.last4 ?? null,
-        brand: source.brand ?? null,
-        expiryMonth: source.exp_month ?? null,
-        expiryYear: source.exp_year ?? null,
-        manageable: false,
-      })
     if (subscriptions.data.some((row) => row.items.has_more))
       throw new ConvexError(
         "This subscription has more items than can be displayed. Open subscription management for its full details."
@@ -238,8 +266,10 @@ export const profile = action({
         name: customer.name ?? "",
         email: customer.email ?? "",
         defaultMethodId:
-          defaultId ??
-          (typeof source === "string" ? source : source?.id) ??
+          customer.invoice_settings.default_payment_method ??
+          (typeof customer.default_source === "string"
+            ? customer.default_source
+            : customer.default_source?.id) ??
           null,
         address: {
           line1: customer.address?.line1 ?? "",
@@ -251,7 +281,7 @@ export const profile = action({
         },
       },
       methods: summaries,
-      hasMoreMethods: methods.has_more,
+      hasMoreMethods,
       ...invoices,
       subscriptions: subscriptions.data.map((row) => {
         const periods = row.items.data.flatMap((item) =>
@@ -291,6 +321,68 @@ export const beginSetup = action({
     const key = operationKey.parse(args.key)
     const url = `${billingOrigin(args.returnOrigin)}/billing/payment-details`
     const context = await customerFor(ctx)
+    // Read the predecessor before counting. Concurrent tabs share one Stripe
+    // idempotency key even when their client operation IDs differ.
+    const history = z
+      .object({
+        data: z.array(
+          z
+            .object({
+              id: setupId,
+              customer: z.string(),
+              livemode: z.literal(false),
+              status: z.string(),
+              metadata: z
+                .object({
+                  cleo_user: z.string().optional(),
+                  cleo_operation: z.string().optional(),
+                })
+                .nullable(),
+            })
+            .passthrough()
+        ),
+        has_more: z.boolean(),
+      })
+      .parse(
+        await stripeRequest(
+          `/setup_intents?customer=${encodeURIComponent(context.customerId)}&limit=100`
+        )
+      )
+    const owned = history.data.filter(
+      (row) => row.metadata?.cleo_user === context.user._id
+    )
+    const previous = owned[0]
+    if (
+      history.data.some((row) => row.customer !== context.customerId) ||
+      (!previous && history.has_more)
+    )
+      throw new ConvexError("Payment setup history could not be verified.")
+    const { methods, hasMoreMethods } = await savedMethods(context.customerId)
+    if (
+      methods.filter((method) => method.type === "card").length >= maxSavedCards
+    )
+      throw new ConvexError(
+        "You can save up to five cards. Remove a card through Stripe before adding another."
+      )
+    if (hasMoreMethods)
+      throw new ConvexError(
+        "Your saved card count could not be verified. Manage payment methods through Stripe."
+      )
+    const active = owned.find(
+      (row) => !["succeeded", "canceled"].includes(row.status)
+    )
+    if (active) {
+      const open = setupIntent.parse(active)
+      if (open.status !== "requires_payment_method" || !open.client_secret)
+        throw new ConvexError(
+          "Another payment setup is in progress. Check its status before trying again."
+        )
+      return { id: open.id, clientSecret: open.client_secret, returnUrl: url }
+    }
+    if (history.data.some((row) => row.metadata?.cleo_operation === key))
+      throw new ConvexError(
+        "This setup has ended. Refresh your payment details."
+      )
     const intent = setupIntent.parse(
       await stripeRequest(
         "/setup_intents",
@@ -300,8 +392,9 @@ export const beginSetup = action({
           "automatic_payment_methods[enabled]": "true",
           "automatic_payment_methods[allow_redirects]": "never",
           "metadata[cleo_user]": context.user._id,
+          "metadata[cleo_operation]": key,
         },
-        `cleo-method:${context.user._id}:${key}`
+        `cleo-method:${context.user._id}:${previous?.id ?? "first"}`
       )
     )
     if (

@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+export const maxSavedCards = 5
+
 const productId = z.string().regex(/^prod_[A-Za-z0-9]+$/)
 const priceId = z.string().regex(/^price_[A-Za-z0-9]+$/)
 export const catalogueChange = z.discriminatedUnion("kind", [

@@ -32,6 +32,7 @@ const card = {
   },
 }
 const customer = {
+  sources: { data: [], has_more: false },
   id: "cus_alice",
   livemode: false,
   name: "Alice Billing",
@@ -321,6 +322,17 @@ test("Elements setup creates one bound customer and uses dynamic methods with st
       assert.equal(fields.get("metadata[cleo_user]"), f.bob)
       return { id: "cus_bob", livemode: false }
     }
+    if (path.startsWith("/customers/cus_bob?"))
+      return {
+        ...customer,
+        id: "cus_bob",
+        invoice_settings: { default_payment_method: null },
+      }
+    if (
+      path.startsWith("/customers/cus_bob/payment_methods") ||
+      path.startsWith("/setup_intents?customer=cus_bob")
+    )
+      return { data: [], has_more: false }
     if (path === "/setup_intents") {
       assert.equal(fields.get("customer"), "cus_bob")
       return {
@@ -641,6 +653,7 @@ test("legacy default sources remain visible instead of becoming a false empty pa
           invoice_settings: { default_payment_method: null },
           default_source: {
             id: "card_legacy",
+            customer: "cus_alice",
             object: "card",
             brand: "visa",
             last4: "1234",
@@ -697,4 +710,94 @@ test("nicknames require ownership and modify only the Cleo metadata key", async 
   )
   await rename("")
   assert.deepEqual([...calls.at(-1)!.fields], [["metadata[cleo_nickname]", ""]])
+})
+
+test("card capacity includes legacy sources once, ignores bank accounts and rejects incomplete or foreign lists", async (t) => {
+  const f = await fixture()
+  const legacy = { id: "card_legacy", object: "card", customer: "cus_alice" }
+  const cards = [
+    card,
+    { ...card, id: "pm_second" },
+    { ...card, id: "pm_third" },
+  ]
+  let more = false
+  const calls = transport(t, (path) => {
+    if (path.startsWith("/customers/cus_alice?"))
+      return {
+        ...customer,
+        default_source: legacy,
+        sources: { data: [legacy], has_more: false },
+      }
+    if (path.startsWith("/customers/cus_alice/payment_methods"))
+      return {
+        data: [
+          ...cards,
+          { ...card, id: "pm_bank", type: "sepa_debit", card: undefined },
+        ],
+        has_more: more,
+      }
+    if (path.startsWith("/setup_intents?")) return { data: [], has_more: false }
+    if (path === "/setup_intents")
+      return {
+        id: "seti_fifth",
+        customer: "cus_alice",
+        livemode: false,
+        client_secret: "fixture",
+        metadata: { cleo_user: f.alice },
+        status: "requires_payment_method",
+        payment_method: null,
+      }
+    throw new Error(path)
+  })
+  const begin = () =>
+    f.payer.action(api.billingPortalActions.beginSetup, { key })
+  await assert.rejects(f.t.action(api.billingPortalActions.beginSetup, { key }))
+  assert.equal((await begin()).id, "seti_fifth")
+  cards.push({ ...card, id: "pm_fourth" })
+  await assert.rejects(begin(), /five cards/)
+  cards.pop()
+  more = true
+  await assert.rejects(begin(), /count could not be verified/)
+  more = false
+  legacy.customer = "cus_bob"
+  await assert.rejects(begin(), /identity could not be verified/)
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1)
+})
+
+test("different tabs share a setup generation and resume the open intent only for its owner", async (t) => {
+  const f = await fixture()
+  const intent = {
+    id: "seti_active",
+    customer: "cus_alice",
+    livemode: false,
+    client_secret: "fixture",
+    metadata: { cleo_user: f.alice, cleo_operation: key },
+    status: "requires_payment_method",
+    payment_method: null,
+  }
+  let listed = false
+  const calls = transport(t, (path) => {
+    if (path.startsWith("/customers/cus_alice?")) return customer
+    if (path.startsWith("/customers/cus_alice/payment_methods"))
+      return { data: [card], has_more: false }
+    if (path.startsWith("/setup_intents?"))
+      return { data: listed ? [intent] : [], has_more: false }
+    if (path === "/setup_intents") return intent
+    throw new Error(path)
+  })
+  const begin = (operation: string) =>
+    f.payer.action(api.billingPortalActions.beginSetup, { key: operation })
+  await Promise.all([begin(key), begin(crypto.randomUUID())])
+  listed = true
+  assert.equal((await begin(key)).id, intent.id)
+  intent.status = "processing"
+  await assert.rejects(begin(key), /in progress/)
+  intent.customer = "cus_bob"
+  await assert.rejects(begin(key), /history could not be verified/)
+  const posts = calls.filter((c) => c.method === "POST")
+  assert.equal(posts.length, 2)
+  assert.equal(
+    new Set(posts.map((c) => c.headers.get("Idempotency-Key"))).size,
+    1
+  )
 })

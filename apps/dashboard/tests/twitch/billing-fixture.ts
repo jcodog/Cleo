@@ -41,6 +41,17 @@ let methods: BillingProfile["methods"] = params.has("emptyBilling")
         manageable: true,
       },
     ]
+if (params.has("oneMethod")) methods = methods.slice(0, 1)
+if (params.has("fiveCards")) {
+  methods.push(
+    ...["Travel", "Studio", "Personal"].map((nickname, index) => ({
+      ...methods[0]!,
+      nickname,
+      id: "pm_extra" + index,
+      last4: String(1110 + index),
+    }))
+  )
+}
 if (params.has("manyMethods")) {
   customer.defaultMethodId = null
   methods.push(

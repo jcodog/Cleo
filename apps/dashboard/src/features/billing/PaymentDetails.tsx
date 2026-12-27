@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, type CSSProperties } from "react"
 import { useAction } from "convex/react"
 import { toast } from "@workspace/ui/components/sonner"
 import { Input } from "@workspace/ui/components/input"
@@ -14,6 +14,7 @@ import {
   IconDownload,
 } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
+import { maxSavedCards } from "@workspace/shared/billingCatalogue"
 import { dashboardEnv } from "@workspace/env/dashboard"
 import { Button } from "@workspace/ui/components/button"
 import { Skeleton } from "@workspace/ui/components/skeleton"
@@ -47,11 +48,15 @@ function Wallet({
   pendingId?: string
   onDefault: (method: Method) => void
 }) {
-  const ordered = [...methods].sort(
-    (a, b) => Number(b.id === defaultId) - Number(a.id === defaultId)
-  )
+  const [preview, setPreview] = useState<string | null>(null)
+  const ordered = [...methods]
+    .sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
+    .slice(0, maxSavedCards)
   return (
-    <ul className="isolate w-full max-w-sm space-y-1">
+    <ul
+      className="payment-stack"
+      style={{ "--backs": ordered.length - 1 } as CSSProperties}
+    >
       {ordered.map((method, index) => {
         const current = method.id === defaultId
         const selectable = method.manageable && !current
@@ -74,7 +79,7 @@ function Wallet({
               ? IconBrandMastercard
               : IconWallet
         return (
-          <li key={method.id}>
+          <li key={method.id} style={{ "--position": index } as CSSProperties}>
             <button
               type="button"
               aria-label={
@@ -82,27 +87,31 @@ function Wallet({
               }
               aria-disabled={!selectable || busy}
               aria-busy={pendingId === method.id}
+              data-preview={preview === method.id || undefined}
+              onPointerMove={(event) => {
+                if (
+                  !busy &&
+                  event.pointerType === "mouse" &&
+                  preview !== method.id
+                )
+                  setPreview(method.id)
+              }}
+              onPointerLeave={() => setPreview(null)}
+              onFocus={() => setPreview(null)}
+              onKeyDown={() => setPreview(null)}
               onClick={() => {
+                setPreview(null)
                 if (selectable && !busy) onDefault(method)
               }}
               className={cn(
-                "group relative flex w-full items-end overflow-hidden rounded-2xl text-left shadow-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
-                index > 0 &&
-                  "max-h-22 hover:max-h-64 focus-visible:max-h-64 motion-safe:transition-[max-height] motion-safe:duration-200",
+                "rounded-2xl text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
                 selectable && !busy ? "cursor-pointer" : "cursor-default"
               )}
             >
               <span
                 role="img"
                 aria-label={description}
-                className={cn(
-                  "relative flex aspect-[1.586] min-h-44 w-full flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white shadow-[inset_0_1px_0_#ffffff26] transition-colors group-hover:border-white/40 group-focus-visible:border-white/40",
-                  method.brand === "visa"
-                    ? "bg-linear-to-br from-[#165262] via-[#10333f] to-[#101c26]"
-                    : method.brand === "mastercard"
-                      ? "bg-linear-to-br from-[#464355] via-[#323345] to-[#191c29]"
-                      : "bg-linear-to-br from-neutral-700 to-neutral-900"
-                )}
+                className="payment-face flex flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white"
               >
                 <svg
                   aria-hidden="true"
@@ -164,6 +173,28 @@ function Wallet({
                   </span>
                 </span>
               </span>
+              {index > 0 ? (
+                <span className="payment-edge" aria-hidden="true">
+                  <Network className="size-8 shrink-0" />
+                  <span className="truncate">
+                    {method.nickname ||
+                      (Network !== IconWallet && expiry
+                        ? `Exp ${expiry}`
+                        : method.label)}
+                  </span>
+                  {method.last4 ? (
+                    <span className="font-mono">
+                      <span>•• </span>
+                      {method.last4}
+                    </span>
+                  ) : null}
+                  {selectable ? (
+                    <span className="payment-edge-action text-xs">
+                      {pendingId === method.id ? "Updating…" : "Set as default"}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
             </button>
           </li>
         )
@@ -220,11 +251,14 @@ export function PaymentDetails({
   } | null>(null)
   const customer = profile?.customer
   const methods = profile?.methods ?? []
+  const atLimit =
+    methods.filter((method) => method.type === "card").length >= maxSavedCards
   const canCollect =
     dashboardEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith("pk_test_") ===
     true
   async function startSetup() {
-    if (busy) return
+    if (busy || atLimit || profile?.hasMoreMethods || changing.current) return
+    changing.current = true
     setWorking("setup")
     setMethodNotice("")
     onNotice("")
@@ -241,6 +275,7 @@ export function PaymentDetails({
         )
       )
     } finally {
+      changing.current = false
       setWorking(null)
     }
   }
@@ -331,10 +366,10 @@ export function PaymentDetails({
   return (
     <>
       <div className="@container">
-        <div className="grid items-start gap-8 @2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @2xl:gap-12">
+        <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @3xl:gap-8">
           <section
             aria-label="Saved payment methods"
-            className="min-w-0 space-y-4"
+            className="@container min-w-0 space-y-4"
           >
             {methods.length ? (
               <>
@@ -349,9 +384,9 @@ export function PaymentDetails({
                   (method) =>
                     method.manageable && method.id !== customer?.defaultMethodId
                 ) ? (
-                  <p className="max-w-sm text-sm leading-5 text-muted-foreground">
-                    Select a default for future invoices. Individual
-                    subscriptions keep their own payment settings.
+                  <p className="text-sm leading-5 text-muted-foreground">
+                    Select a payment method to make it the default for future
+                    invoices. Subscription-specific settings stay unchanged.
                   </p>
                 ) : null}
               </>
@@ -378,7 +413,7 @@ export function PaymentDetails({
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              {canCollect ? (
+              {canCollect && !atLimit && !profile?.hasMoreMethods ? (
                 <Button
                   ref={addButton}
                   aria-haspopup="dialog"
@@ -405,6 +440,18 @@ export function PaymentDetails({
                 </Button>
               ) : null}
             </div>
+            {atLimit ? (
+              <p className="text-sm text-muted-foreground">
+                You can save up to {maxSavedCards} cards. Remove one in Stripe
+                to add another.
+              </p>
+            ) : null}
+            {profile?.hasMoreMethods && !atLimit ? (
+              <p className="text-sm text-muted-foreground">
+                Manage your full payment method list in Stripe before adding
+                another card.
+              </p>
+            ) : null}
             {!canCollect ? (
               <p className="text-sm text-muted-foreground">
                 Adding payment methods is currently unavailable.
@@ -413,7 +460,7 @@ export function PaymentDetails({
           </section>
           <section
             aria-labelledby="billing-details-heading"
-            className="min-w-0 space-y-4 border-t pt-5 wrap-anywhere @2xl:border-t-0 @2xl:border-l @2xl:pt-0 @2xl:pl-8"
+            className="min-w-0 space-y-4 border-t pt-5 wrap-anywhere @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-8"
           >
             <header className="flex items-center justify-between gap-3">
               <h2
@@ -678,10 +725,9 @@ export function PaymentDetails({
             </div>
           ) : null}
           {profile?.hasMoreMethods ? (
-            <p className="text-xs text-muted-foreground">
-              Showing the first 100 saved methods. Contact support for the
-              remaining methods.
-            </p>
+            <Button variant="outline" onClick={onManage}>
+              View all methods in Stripe
+            </Button>
           ) : null}
         </DialogContent>
       </Dialog>

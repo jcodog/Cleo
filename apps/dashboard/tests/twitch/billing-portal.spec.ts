@@ -388,9 +388,7 @@ test("wallet keeps the confirmed order during a single keyboard default update",
   await expect(card).toBeVisible()
   await page.screenshot({ path: test.info().outputPath("wallet-rest.png") })
   await card.hover()
-  await expect
-    .poll(() => card.evaluate((el) => el.clientHeight))
-    .toBeGreaterThan(220)
+  await expect(card.getByRole("img")).toHaveCSS("opacity", "1")
   await page.screenshot({
     animations: "disabled",
     path: test.info().outputPath("wallet-revealed.png"),
@@ -415,7 +413,9 @@ test("wallet keeps the confirmed order during a single keyboard default update",
   await save.click()
   await expect(page.getByText("Nickname saved.")).toBeVisible()
   await page.keyboard.press("Escape")
-  await expect(wallet.getByText("Travel")).toBeVisible()
+  await expect(
+    wallet.locator(".payment-edge").getByText("Travel")
+  ).toBeVisible()
 })
 test("wallet preserves default after failure and supports long lists without a default", async ({
   page,
@@ -430,9 +430,21 @@ test("wallet preserves default after failure and supports long lists without a d
   ).toBeVisible()
   await page.goto("/billing" + fixture + "&manyMethods")
   await expect(
-    page.getByRole("button", { name: /Bank account ending/ })
-  ).toBeDisabled()
-  await page.getByRole("button", { name: /Set visa card ending 1115/ }).click()
+    page.getByRole("listitem").filter({ has: page.getByRole("img") })
+  ).toHaveCount(5)
+  await expect(
+    page.getByRole("button", { name: "Add payment method" })
+  ).toHaveCount(0)
+  await page.getByRole("button", { name: "Manage saved methods" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("Bank account")
+  await dialog
+    .getByText(/visa card.*1115/)
+    .locator("../..")
+    .getByRole("button", { name: "Make default" })
+    .click()
+  await expect(dialog).toContainText("Default payment method updated")
+  await page.keyboard.press("Escape")
   await expect(page.getByRole("img", { name: /1115.*Default/ })).toBeVisible()
   expect(
     await page.evaluate(
@@ -444,27 +456,39 @@ test("wallet preserves default after failure and supports long lists without a d
 test("wallet keeps adjacent methods reachable while keyboard and pointer differ", async ({
   page,
 }) => {
-  await page.goto("/billing" + fixture + "&manyMethods")
+  await page.goto("/billing" + fixture + "&fiveCards")
   const focused = page.getByRole("button", {
     name: /Set visa card ending 1111/,
   })
   const hovered = page.getByRole("button", {
     name: /Set visa card ending 1112/,
   })
-  await page.setViewportSize({ width: 1440, height: 1450 })
-  await expect(hovered).toHaveCSS("height", "88px")
+  const stack = page
+    .getByRole("region", { name: "Saved payment methods" })
+    .getByRole("list")
+  const faces = stack.getByRole("img")
+  await expect(faces).toHaveCount(5)
+  await expect(
+    page.getByRole("button", { name: "Add payment method" })
+  ).toHaveCount(0)
+  await expect(page.getByText(/up to 5 cards/)).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath("five-rest.png") })
+  const original = await hovered.boundingBox()
   await focused.press("Tab")
   await page.keyboard.press("Shift+Tab")
-  await expect
-    .poll(() => focused.evaluate((el) => el.clientHeight))
-    .toBeGreaterThan(220)
+  await expect(focused.getByRole("img")).toHaveCSS("opacity", "1")
   await hovered.hover()
+  await expect(hovered.getByRole("img")).toHaveCSS("opacity", "1")
   await expect(focused).toBeFocused()
+  expect(await hovered.boundingBox()).toEqual(original)
+  expect(original!.width).toBeLessThan(
+    (await faces.first().boundingBox())!.width / 2
+  )
+  await page.screenshot({
+    path: test.info().outputPath("five-hover.png"),
+    animations: "disabled",
+  })
   for (const button of [focused, hovered]) {
-    await expect
-      .poll(() => button.evaluate((el) => el.clientHeight))
-      .toBeGreaterThan(220)
-    await expect(button.getByText("Set as default")).toBeInViewport()
     expect(
       await button.evaluate((el) => {
         const r = el.getBoundingClientRect()
@@ -478,6 +502,9 @@ test("wallet keeps adjacent methods reachable while keyboard and pointer differ"
   }
   await page.keyboard.press("Enter")
   await expect(page.getByRole("img", { name: /1111.*Default/ })).toBeVisible()
+  await hovered.click()
+  await expect(faces.first()).toHaveAccessibleName(/1112.*Default/)
+  await expect(stack.locator("[data-preview]")).toHaveCount(0)
 })
 test("a saved nickname cannot be edited again with stale profile data", async ({
   page,
@@ -537,12 +564,20 @@ test.describe("touch wallet", () => {
   test("a compact method has a visible action and accepts a single tap", async ({
     page,
   }, info) => {
-    await page.goto("/billing" + fixture)
+    await page.goto("/billing" + fixture + "&fiveCards")
     const card = page.getByRole("button", { name: /Set mastercard/ })
-    const action = card.getByText("Set as default")
+    const action = card.locator(".payment-edge").getByText("Set as default")
     await expect(action).toBeInViewport()
     await page.screenshot({ path: info.outputPath("mobile-rest.png") })
     await action.tap()
     await expect(page.getByRole("img", { name: /4444.*Default/ })).toBeVisible()
   })
+})
+
+test("one saved method leaves room to add another", async ({ page }) => {
+  await page.goto("/billing" + fixture + "&oneMethod")
+  await expect(page.getByRole("img", { name: /4242.*Default/ })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Add payment method" })
+  ).toBeEnabled()
 })
