@@ -69,7 +69,6 @@ function Wallet({
       style={{ "--backs": ordered.length - 1 } as CSSProperties}
     >
       {ordered.map((method, index) => {
-        const position = index === front ? 0 : index === 0 ? front : index
         const current = method.id === defaultId
         const selectable = method.manageable && !current
         const expiry =
@@ -93,10 +92,12 @@ function Wallet({
         return (
           <li
             key={method.id}
-            data-front={position === 0 || undefined}
-            style={
-              { "--position": position, "--origin": index } as CSSProperties
+            data-front={index === front || undefined}
+            data-before={index < front || undefined}
+            data-raised={
+              (index === front && preview !== null && !busy) || undefined
             }
+            style={{ zIndex: ordered.length - Math.abs(index - front) }}
           >
             <button
               type="button"
@@ -106,14 +107,10 @@ function Wallet({
               aria-disabled={!selectable || busy}
               aria-busy={pendingId === method.id}
               aria-haspopup={selectable ? "dialog" : undefined}
-              data-preview={
-                (front === index && preview?.pointer && index > 0) || undefined
-              }
               onPointerMove={(event) => {
                 if (
                   !busy &&
                   event.pointerType === "mouse" &&
-                  index > 0 &&
                   (index !== front || !preview?.pointer)
                 )
                   setPreview({ id: method.id, pointer: true })
@@ -141,7 +138,7 @@ function Wallet({
                 selectable && !busy ? "cursor-pointer" : "cursor-default"
               )}
             >
-              {position === 0 ? (
+              {index === front ? (
                 <span
                   role="img"
                   aria-label={description}

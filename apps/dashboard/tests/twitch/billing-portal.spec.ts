@@ -495,7 +495,7 @@ test("wallet preserves default after failure and supports long lists without a d
   ).toBe(true)
 })
 
-test("preview swaps each card with the default until exit or explicit confirmation", async ({
+test("preview expands in place without changing card order or click identity", async ({
   page,
 }, info) => {
   await page.goto("/billing" + fixture + "&fiveCards&holdDefault")
@@ -520,40 +520,68 @@ test("preview swaps each card with the default until exit or explicit confirmati
   ).toHaveCount(0)
   await expect(page.getByText(/up to 5 cards/)).toBeVisible()
   await page.screenshot({ path: info.outputPath("five-rest.png") })
-  const positions = await edges.evaluateAll((rows) =>
-    rows.map((row) => {
-      const r = row.getBoundingClientRect()
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
-    })
-  )
-  expect(positions).toHaveLength(4)
-  for (const [index, point] of positions.entries()) {
-    await page.mouse.move(point.x, point.y)
-    await expect(front).toContainText(ids[index + 1]!)
+  const buttons = stack.getByRole("button")
+  const bounds = (await stack.boundingBox())!
+  const width = (await front.boundingBox())!.width
+  const edge = (bounds.width - width) / 4
+  async function checkFan(active: number) {
+    await expect(front).toContainText(ids[active]!)
     await expect(edges).toHaveCount(4)
-    await expect(edges.getByText("Default", { exact: true })).toBeVisible()
-    await expect(edges).toContainText(ids.filter((_, i) => i !== index + 1))
-    expect(
-      await page.evaluate(
-        ({ x, y }) =>
-          document
-            .elementFromPoint(x, y)
-            ?.closest("button")
-            ?.getAttribute("aria-label"),
-        point
-      )
-    ).toContain(ids[index + 1])
+    await expect(buttons).toContainText(ids)
+    await expect
+      .poll(async () => {
+        const boxes = await buttons.evaluateAll((rows) =>
+          rows.map((row) => {
+            const { x, y, width, height } = row.getBoundingClientRect()
+            return {
+              x,
+              y,
+              width,
+              hit: row.contains(
+                document.elementFromPoint(x + width / 2, y + height / 2)
+              ),
+            }
+          })
+        )
+        return boxes.every(
+          (box, k) =>
+            box.hit &&
+            Math.abs(
+              box.x - bounds.x - k * edge - (k > active ? width - edge : 0)
+            ) < 1 &&
+            Math.abs(box.width - (k === active ? width : edge)) < 1 &&
+            Math.abs(box.y - bounds.y + (active > 0 && k === active ? 6 : 0)) <
+              1
+        )
+      })
+      .toBe(true)
   }
-  await page.screenshot({
-    path: info.outputPath("five-hover.png"),
-    animations: "disabled",
-  })
+  await checkFan(0)
+  const y = bounds.y + bounds.height / 2
+  const middle = bounds.x + width + 1.5 * edge
+  const last = bounds.x + width + 3.5 * edge
+  await page.mouse.move(middle, y)
+  await checkFan(2)
+  await page.mouse.move(middle - 2, y)
+  await checkFan(2)
+  await page.screenshot({ path: info.outputPath("five-middle.png") })
+  await page.mouse.move(last, y)
+  await checkFan(4)
+  await page.screenshot({ path: info.outputPath("five-last.png") })
   await page.mouse.move(10, 10)
-  await expect(front).toContainText("4242")
-  const last = positions[3]!
-  await page.mouse.move(last.x, last.y)
-  await expect(front).toContainText("1112")
-  await page.mouse.click(last.x, last.y)
+  await checkFan(0)
+  await page.mouse.move(last, y)
+  await checkFan(4)
+  await page.mouse.move(bounds.x + 1.5 * edge, y)
+  await checkFan(1)
+  await page.mouse.move(bounds.x + width + 2.5 * edge, y)
+  await checkFan(3)
+  await page.mouse.move(last, y)
+  await checkFan(4)
+  await page.mouse.move(bounds.x + 4 * edge + width / 2, y, { steps: 8 })
+  await checkFan(4)
+  await page.mouse.down()
+  await page.mouse.up()
   await expect(dialog).toContainText("Personal")
   await expect(dialog).toContainText("1112")
   await page.screenshot({
@@ -575,14 +603,15 @@ test("preview swaps each card with the default until exit or explicit confirmati
   await expect(dialog).toBeHidden()
   await expect(front).toContainText("4242")
   await expect(page.locator("body")).toHaveAttribute("data-count", "0")
-  await page.mouse.move(last.x, last.y)
+  await page.mouse.move(last, y)
   await expect(front).toContainText("1112")
-  await front.click()
+  await checkFan(4)
+  await buttons.nth(4).click()
   await expect(dialog).toContainText("1112")
   await confirmDefault(page)
   await expect(page.locator("body")).toHaveAttribute("data-count", "1")
   await expect(front).toContainText("4242")
-  await page.mouse.move(last.x, last.y)
+  await page.mouse.move(last, y)
   await page.evaluate(() => window.dispatchEvent(new Event("confirm-default")))
   await expect(front).toContainText("1112")
   await expect(front).toContainText("Default")
@@ -652,6 +681,26 @@ test.describe("touch wallet", () => {
     const action = card.locator(".payment-edge").getByText("Set as default")
     await expect(action).toBeInViewport()
     await page.screenshot({ path: info.outputPath("mobile-rest.png") })
+    const stack = page.locator(".payment-stack")
+    const cards = stack.getByRole("button")
+    const cardHeight = (await cards.first().boundingBox())!.height
+    const edgeHeight = (await card.boundingBox())!.height
+    const top = (await stack.boundingBox())!.y
+    await card.press("Tab")
+    await expect(stack.locator(".payment-face")).toContainText("1110")
+    for (let i = 0; i < 5; i++) {
+      const box = (await cards.nth(i).boundingBox())!
+      expect(box.y).toBeCloseTo(
+        top +
+          i * edgeHeight +
+          (i > 2 ? cardHeight - edgeHeight : 0) -
+          (i === 2 ? 6 : 0),
+        0
+      )
+      expect(box.height).toBeCloseTo(i === 2 ? cardHeight : edgeHeight, 0)
+    }
+    await page.screenshot({ path: info.outputPath("mobile-middle.png") })
+    await page.keyboard.press("Escape")
     await action.tap()
     await expect(defaultDialog(page)).toContainText("4444")
     await page.screenshot({
