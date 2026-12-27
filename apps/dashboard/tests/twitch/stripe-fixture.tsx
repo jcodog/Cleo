@@ -1,4 +1,5 @@
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
+import { IconCreditCard, IconChevronDown } from "@tabler/icons-react"
 import type { StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js"
 
 const params = new URLSearchParams(location.search)
@@ -17,10 +18,49 @@ export function CheckoutElementsProvider({
 }) {
   return <>{children}</>
 }
-export function PaymentElement() {
+export function PaymentElement({ onLoadError }: { onLoadError?: () => void }) {
+  useEffect(() => {
+    if (params.has("elementError")) onLoadError?.()
+  }, [onLoadError])
+  if (!onLoadError)
+    return (
+      <div aria-label="Stripe payment collection">
+        Secure payment form fixture
+      </div>
+    )
   return (
-    <div aria-label="Stripe payment collection">
-      Secure payment form fixture
+    <div aria-label="Stripe payment collection" className="space-y-4 text-sm">
+      <div className="flex items-center gap-2 rounded-lg border border-primary px-3 py-3 font-medium text-primary">
+        <IconCreditCard className="size-5" /> Card
+      </div>
+      {["Card number", "Expiry date", "Country or region"].map((label) => (
+        <div key={label} className="flex gap-3">
+          {(label === "Expiry date" ? [label, "Security code"] : [label]).map(
+            (field) => (
+              <div
+                key={field}
+                className="min-w-0 flex-1 space-y-1.5 font-medium"
+              >
+                <div>{field}</div>
+                <div className="flex h-11 items-center justify-between rounded-lg border border-input px-3 text-base font-normal text-muted-foreground">
+                  {field === "Country or region" ? (
+                    <>
+                      United Kingdom
+                      <IconChevronDown className="size-4" />
+                    </>
+                  ) : field === "Expiry date" ? (
+                    "MM / YY"
+                  ) : field === "Security code" ? (
+                    "CVC"
+                  ) : (
+                    "1234 1234 1234 1234"
+                  )}
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      ))}
     </div>
   )
 }
@@ -89,12 +129,26 @@ export function useStripe() {
   }
 }
 export function ExpressCheckoutElement({
+  onReady,
   onConfirm,
 }: {
+  onReady: (event: { availablePaymentMethods?: { applePay: boolean } }) => void
   onConfirm: (event: StripeExpressCheckoutElementConfirmEvent) => void
 }) {
+  const available = params.has("wallet")
+  useEffect(
+    () =>
+      onReady({
+        availablePaymentMethods: params.has("noWallet")
+          ? undefined
+          : { applePay: available },
+      }),
+    [available, onReady]
+  )
+  if (!available) return null
   return (
     <button
+      className="h-11 w-full rounded-lg bg-foreground font-medium text-background"
       type="button"
       onClick={() => onConfirm({} as StripeExpressCheckoutElementConfirmEvent)}
     >

@@ -14,7 +14,15 @@ import {
 import { api } from "@workspace/backend/convex/_generated/api.js"
 import { dashboardEnv } from "@workspace/env/dashboard"
 import { Button } from "@workspace/ui/components/button"
-import { IconCircleCheck, IconLock } from "@tabler/icons-react"
+import { Skeleton } from "@workspace/ui/components/skeleton"
+import {
+  IconCircleCheck,
+  IconLock,
+  IconBrandDiscord,
+  IconMail,
+  IconCalendarRepeat,
+  IconSpeakerphone,
+} from "@tabler/icons-react"
 import { formatStripeAmount } from "./formatStripeAmount"
 import Link from "next/link"
 import { useAuth } from "@clerk/nextjs"
@@ -47,6 +55,8 @@ export function PremiumCheckout({
   const [legacyError, setLegacyError] = useState("")
   const [canceling, setCanceling] = useState(false)
   const { resolvedTheme } = useTheme()
+  const dark = resolvedTheme === "dark"
+  const accent = dark ? "#22d3ee" : "#0e7490"
   const key = dashboardEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
   const stripe = useMemo(
     () => (key?.startsWith("pk_test_") ? loadStripe(key) : null),
@@ -108,10 +118,10 @@ export function PremiumCheckout({
     )
   return (
     <section
-      className="mx-auto w-full max-w-4xl space-y-6"
+      className="@container mx-auto w-full max-w-4xl space-y-5 py-2 @2xl:space-y-8"
       aria-labelledby="checkout-heading"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
         <h2
           ref={focusHeading}
           tabIndex={-1}
@@ -132,23 +142,44 @@ export function PremiumCheckout({
             clientSecret: session.clientSecret,
             defaultValues: { email: session.offer.email },
             elementsOptions: {
+              loader: "auto",
               appearance: {
-                theme: resolvedTheme === "dark" ? "night" : "stripe",
+                theme: dark ? "night" : "stripe",
                 labels: "above",
-                rules: {
-                  ".Input": { boxShadow: "none", padding: "12px" },
-                  ".Label": { fontWeight: "500", marginBottom: "6px" },
-                },
                 variables: {
-                  colorPrimary:
-                    resolvedTheme === "dark" ? "#22d3ee" : "#0e7490",
-                  colorBackground:
-                    resolvedTheme === "dark" ? "#171717" : "#ffffff",
-                  colorText: resolvedTheme === "dark" ? "#fafafa" : "#171717",
-                  colorDanger: resolvedTheme === "dark" ? "#f87171" : "#dc2626",
+                  colorPrimary: accent,
+                  colorBackground: dark ? "#171717" : "#ffffff",
+                  colorText: dark ? "#fafafa" : "#171717",
+                  colorTextSecondary: dark ? "#a3a3a3" : "#525252",
+                  colorDanger: dark ? "#fca5a5" : "#b91c1c",
                   fontFamily: "Geist, system-ui, sans-serif",
                   spacingUnit: "4px",
                   borderRadius: "8px",
+                },
+                rules: {
+                  ".Input, .Tab": {
+                    border: dark ? "1px solid #525252" : "1px solid #d4d4d4",
+                    boxShadow: "none",
+                  },
+                  ".Input": { padding: "11px 12px" },
+                  ".Label": {
+                    fontSize: "14px",
+                    fontWeight: "500",
+                    marginBottom: "6px",
+                  },
+                  ".Input:focus, .Tab:focus": {
+                    borderColor: accent,
+                    boxShadow: `0 0 0 3px ${accent}30`,
+                  },
+                  ".Tab--selected": {
+                    borderColor: accent,
+                    color: accent,
+                    boxShadow: `0 0 0 1px ${accent}`,
+                  },
+                  ".Input--invalid": {
+                    borderColor: "var(--colorDanger)",
+                    boxShadow: "none",
+                  },
                 },
               },
             },
@@ -195,6 +226,9 @@ function PaymentForm({
   onRetry: () => void
 }) {
   const state = useCheckoutElements()
+  const [walletAvailable, setWalletAvailable] = useState(false)
+  const [interrupted, setInterrupted] = useState(false)
+  const [formFailed, setFormFailed] = useState(false)
   const cancel = useAction(api.premiumActions.cancelCheckout)
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
@@ -208,7 +242,14 @@ function PaymentForm({
     return () => clearTimeout(timer)
   }, [session.expiresAt])
   async function confirm(event?: StripeExpressCheckoutElementConfirmEvent) {
-    if (state.type !== "success" || inFlight.current || expired) return
+    if (
+      state.type !== "success" ||
+      inFlight.current ||
+      expired ||
+      interrupted ||
+      formFailed
+    )
+      return
     inFlight.current = true
     setBusy(true)
     setError("")
@@ -223,9 +264,7 @@ function PaymentForm({
       if (result.type === "error") setError(result.error.message)
       else onComplete()
     } catch {
-      setError(
-        "Payment confirmation was interrupted. Check your payment status before retrying."
-      )
+      setInterrupted(true)
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -252,141 +291,219 @@ function PaymentForm({
       setBusy(false)
     }
   }
-  if (state.type === "loading")
-    return <p role="status">Loading secure payment form…</p>
-  if (state.type === "error")
-    return (
-      <div className="space-y-4">
-        <p role="alert">{error || state.error.message}</p>
-        <Button onClick={onRetry}>Reload payment form</Button>
-        <Button variant="outline" disabled={busy} onClick={cancelPayment}>
-          Cancel checkout
-        </Button>
-      </div>
-    )
-  const checkout = state.checkout
-  const terms = checkout.recurring ?? session.offer
+  const checkout = state.type === "success" ? state.checkout : null
+  const terms = checkout?.recurring ?? session.offer
   const period =
     terms.intervalCount === 1
       ? terms.interval
       : `${terms.intervalCount} ${terms.interval}s`
+  const renewal =
+    checkout?.recurring?.dueNext.total.amount ??
+    formatStripeAmount(session.offer.unitAmount, session.offer.currency)
+  const currency = (checkout?.currency ?? session.offer.currency).toUpperCase()
+  const loadError =
+    state.type === "error"
+      ? state.error.message
+      : formFailed
+        ? "The payment form could not load. Reload it to try again."
+        : null
   return (
-    <div className="@container">
-      <div className="grid overflow-hidden rounded-xl border bg-card @2xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-        <aside
-          className="min-w-0 space-y-5 border-b bg-muted/40 p-5 [overflow-wrap:anywhere] @2xl:border-r @2xl:border-b-0 @2xl:p-7"
-          aria-label="Order summary"
-        >
-          <h3 className="sr-only">Order summary</h3>
+    <div className="grid items-start gap-6 @2xl:grid-cols-[minmax(0,0.86fr)_minmax(0,1.14fr)] @2xl:gap-10 @4xl:gap-16">
+      <aside
+        className="min-w-0 space-y-5 [overflow-wrap:anywhere] @2xl:space-y-8 @2xl:pt-6"
+        aria-label="Order summary"
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <IconBrandDiscord aria-hidden className="size-6" />
+          </span>
           <div>
+            <h3 className="font-heading text-xl font-semibold">
+              {showGuildName ? session.offer.guildName : session.offer.name}
+            </h3>
             {showGuildName ? (
-              <p className="font-heading text-xl font-semibold">
-                {session.offer.guildName}
+              <p className="text-sm text-muted-foreground">
+                {session.offer.name}
               </p>
             ) : null}
-            <p
-              className={
-                showGuildName
-                  ? "mt-1 text-sm text-muted-foreground"
-                  : "font-heading text-xl font-semibold"
-              }
-            >
-              {session.offer.name}
-            </p>
           </div>
-          <dl className="space-y-3 border-t pt-5 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <dt className="font-medium">Due today</dt>
-              <dd className="font-heading text-3xl font-semibold tabular-nums">
+        </div>
+        <div>
+          <p className="text-sm font-medium text-muted-foreground">Due today</p>
+          {checkout ? (
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+              <span className="font-heading text-4xl font-semibold tracking-tight tabular-nums @2xl:text-5xl">
                 {checkout.total.total.amount}
-              </dd>
+              </span>
+              <span className="text-sm font-medium text-muted-foreground">
+                {currency}
+              </span>
             </div>
-            <div className="flex flex-wrap justify-between gap-x-3">
+          ) : state.type === "error" || expired ? (
+            <p className="mt-1 text-sm">Total unavailable</p>
+          ) : (
+            <Skeleton aria-hidden className="mt-2 h-11 w-36" />
+          )}
+        </div>
+        <div className="space-y-4 border-t pt-5 text-sm">
+          <div className="flex gap-3">
+            <IconCalendarRepeat
+              aria-hidden
+              className="size-5 shrink-0 text-muted-foreground"
+            />
+            <dl>
               <dt className="text-muted-foreground">Renews every {period}</dt>
-              <dd className="font-medium tabular-nums">
-                {checkout.recurring?.dueNext.total.amount ??
-                  formatStripeAmount(
-                    session.offer.unitAmount,
-                    session.offer.currency
-                  )}{" "}
-                {(checkout.currency ?? session.offer.currency).toUpperCase()}
+              <dd className="mt-0.5 font-medium tabular-nums">
+                {renewal} {currency}
               </dd>
+            </dl>
+          </div>
+          <div className="flex gap-3">
+            <IconMail
+              aria-hidden
+              className="size-5 shrink-0 text-muted-foreground"
+            />
+            <dl>
+              <dt className="text-muted-foreground">Receipt email</dt>
+              <dd className="mt-0.5 font-medium">{session.offer.email}</dd>
+            </dl>
+          </div>
+          {announce || displayRole ? (
+            <div className="flex gap-3">
+              <IconSpeakerphone
+                aria-hidden
+                className="size-5 shrink-0 text-muted-foreground"
+              />
+              <dl>
+                <dt className="text-muted-foreground">Public recognition</dt>
+                <dd className="mt-0.5 font-medium">
+                  {[
+                    announce && "Server announcement",
+                    displayRole && "Supporter role",
+                  ]
+                    .filter(Boolean)
+                    .join(" and ")}
+                </dd>
+              </dl>
             </div>
-            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-              <dt className="text-muted-foreground">Email</dt>
-              <dd>{checkout.email ?? session.offer.email}</dd>
-            </div>
-          </dl>
-          <p className="text-xs leading-5 text-muted-foreground">
-            Recognition · announcements {announce ? "on" : "off"}, Supporter
-            role {displayRole ? "on" : "off"}.
-          </p>
-        </aside>
-        <form
-          className="min-w-0 space-y-4 p-5 @2xl:p-7"
-          aria-label="Payment details"
-          onSubmit={(event) => {
-            event.preventDefault()
-            void confirm()
-          }}
-        >
-          <h3 className="flex items-center gap-2 font-heading text-lg font-medium">
-            <IconLock aria-hidden className="size-5 text-muted-foreground" />
+          ) : null}
+        </div>
+      </aside>
+      <form
+        className="min-w-0 space-y-5 rounded-2xl bg-card p-5 text-card-foreground shadow-lg ring-1 shadow-black/5 ring-border @2xl:p-7"
+        aria-label="Payment details"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (checkout?.canConfirm && !loadError) void confirm()
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-heading text-xl font-semibold">
             Payment details
           </h3>
-          {!expired ? <ExpressCheckoutElement onConfirm={confirm} /> : null}
-          <PaymentElement
-            onLoadError={() =>
-              setError(
-                "The payment form could not load. Reload it to try again."
-              )
-            }
-          />
-          {expired ? (
-            <p role="alert">
-              This checkout has expired. Cancel it before starting again.
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <IconLock aria-hidden className="size-4" />
+            Secure with Stripe
+          </span>
+        </div>
+        {interrupted ? (
+          <div className="space-y-4">
+            <p role="alert" className="text-sm">
+              Payment confirmation was interrupted. Check your payment status
+              before retrying.
             </p>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <p className="text-xs leading-5 text-muted-foreground">
-            By subscribing, you authorise recurring payments every {period}{" "}
-            until you cancel.
+            <Button type="button" disabled={busy} onClick={onComplete}>
+              Check payment status
+            </Button>
+          </div>
+        ) : expired ? (
+          <p role="alert" className="text-sm">
+            This checkout has expired. Cancel it to start a new checkout.
           </p>
-          <div className="grid gap-2">
+        ) : loadError ? (
+          <div className="space-y-4">
+            <p role="alert" className="text-sm text-destructive">
+              {loadError}
+            </p>
+            <Button type="button" disabled={busy} onClick={onRetry}>
+              Reload payment form
+            </Button>
+          </div>
+        ) : !checkout ? (
+          <div role="status" className="space-y-4">
+            <span className="sr-only">Loading secure payment form…</span>
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-11 w-full" />
+            <div className="flex gap-3">
+              <Skeleton className="h-11 flex-1" />
+              <Skeleton className="h-11 flex-1" />
+            </div>
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : (
+          <div className="relative">
+            <div
+              className={
+                walletAvailable ? "mb-5" : "invisible absolute inset-x-0 top-0"
+              }
+              aria-hidden={!walletAvailable}
+            >
+              <ExpressCheckoutElement
+                onConfirm={confirm}
+                onReady={({ availablePaymentMethods }) =>
+                  setWalletAvailable(
+                    Object.values(availablePaymentMethods ?? {}).some(Boolean)
+                  )
+                }
+                onLoadError={() => setWalletAvailable(false)}
+              />
+              {walletAvailable ? (
+                <div className="mt-5 flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  or pay another way
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              ) : null}
+            </div>
+            <PaymentElement
+              options={{ layout: "tabs" }}
+              onLoadError={() => setFormFailed(true)}
+            />
+          </div>
+        )}
+        {error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {checkout && !loadError && !expired && !interrupted ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-5 text-muted-foreground">
+              By subscribing, you authorise recurring payments every {period}{" "}
+              until you cancel.
+            </p>
             <Button
               type="submit"
-              size="lg"
-              disabled={busy || expired || !checkout.canConfirm}
+              className="h-11 w-full text-base"
+              disabled={busy || !checkout.canConfirm}
             >
               {busy
                 ? "Processing…"
                 : `Subscribe · ${checkout.total.total.amount}`}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={cancelPayment}
-            >
-              Cancel checkout
-            </Button>
           </div>
-          {error ? (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={onRetry}
-            >
-              Reload payment form
-            </Button>
-          ) : null}
-        </form>
-      </div>
+        ) : null}
+        <Button
+          type="button"
+          className="w-full text-muted-foreground"
+          variant="ghost"
+          disabled={busy}
+          onClick={cancelPayment}
+        >
+          Cancel checkout
+        </Button>
+      </form>
     </div>
   )
 }
@@ -457,13 +574,13 @@ function CheckoutReturnContent({
   }, [attempt, discordGuildId, sessionId, status])
   return (
     <section
-      className="mx-auto w-full max-w-lg space-y-5 rounded-xl border bg-card p-6 [overflow-wrap:anywhere] sm:p-8"
+      className="mx-auto mt-6 w-full max-w-lg space-y-5 rounded-2xl bg-card p-6 [overflow-wrap:anywhere] shadow-lg ring-1 shadow-black/5 ring-border sm:p-8"
       aria-labelledby="payment-heading"
     >
       {result?.status === "complete" && result.paymentStatus === "paid" ? (
         <IconCircleCheck
           aria-hidden
-          className="size-10 text-emerald-600 dark:text-emerald-400"
+          className="size-14 rounded-full bg-emerald-500/10 p-2.5 text-emerald-600 dark:text-emerald-400"
         />
       ) : null}
       <h1
