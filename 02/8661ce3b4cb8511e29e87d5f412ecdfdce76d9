@@ -1,0 +1,49 @@
+packages/backend/convex/liveNotifications.test.ts
+  s_4c66d069295d9c::t_be45491e90fa7b 4092-4133
+  s_4c66d069295d9c::t_fd885feb33b914 383,408-411,428
+apps/twitch-bot/src/services/timers/TimerScheduler.test.ts
+  s_4c66d069295d9c::t_569cd3474e2ff2 727,995-996,1008-1009,1128,1730,1970-1971
+  s_4c66d069295d9c::t_be45491e90fa7b 1731,1749-1752,1985-1986,1993-1994,2001-2002,2198-2281,2283
+  s_4c66d069295d9c::t_519ab65b76069b 2282
+packages/backend/convex/twitchEventSubActions.ts
+  s_4c66d069295d9c::t_be45491e90fa7b 90,154-156
+  s_4c66d069295d9c::t_6f167a6bf6d6f4 42-48
+packages/backend/convex/twitchChat.ts
+  s_4c66d069295d9c::t_9612fee0e8b315 12
+  s_4c66d069295d9c::t_b02f770a0c686a 103,148,154-155,159,163,168,243
+packages/backend/convex/twitchTimers.test.ts
+  s_4c66d069295d9c::t_582e34e510bcfc 1071-1081
+apps/twitch-bot/src/services/timers/TimerScheduler.ts
+  s_4c66d069295d9c::t_db41688d80d96a 65-69
+  s_4c66d069295d9c::t_569cd3474e2ff2 174-177,179-180,655,659,662,664,676-678
+  s_4c66d069295d9c::t_be45491e90fa7b 555-558,604,634-635,665-675
+  s_4c66d069295d9c::t_10ccdd6a7172ce 39,62-64,70-72,353-355,365-367,405-409
+docs/twitch/architecture.md
+  s_366c23ec41c458::t_48530315d4946e 58
+docs/twitch/chatbot-rollout.md
+  s_366c23ec41c458::t_65d5df3528b33a 47,50,104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "028661ce3b4cb8511e29e87d5f412ecdfdce76d9",
+  "prompts": {},
+  "sessions": {
+    "s_366c23ec41c458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274de-ffd2-7160-8647-1210eeb7eef0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    },
+    "s_4c66d069295d9c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a2c3-4d40-7b20-8afa-6e28b2f21450",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Jason Connolly <jcodog@jconet.co.uk>"
+    }
+  }
+}
