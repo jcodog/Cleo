@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react"
+import { createContext, useContext, useEffect, type ReactNode } from "react"
 import { IconCreditCard, IconChevronDown } from "@tabler/icons-react"
 import type { StripeExpressCheckoutElementConfirmEvent } from "@stripe/stripe-js"
 
@@ -11,12 +11,19 @@ export const loadStripe = () =>
         })
       })
     : Promise.resolve(params.has("stripeUnavailable") ? null : {})
+const Annual = createContext(false)
 export function CheckoutElementsProvider({
+  options,
   children,
 }: {
   children: ReactNode
+  options: { clientSecret: string }
 }) {
-  return <>{children}</>
+  return (
+    <Annual value={options.clientSecret === "cs_test_annual_secret_fixture"}>
+      {children}
+    </Annual>
+  )
 }
 export function PaymentElement({ onLoadError }: { onLoadError?: () => void }) {
   useEffect(() => {
@@ -157,10 +164,10 @@ export function ExpressCheckoutElement({
   )
 }
 export function useCheckoutElements() {
+  const annual = useContext(Annual)
   if (params.has("formLoading")) return { type: "loading" }
   if (params.has("formError") || params.has("stripeUnavailable"))
     return { type: "error", error: { message: "Payment form unavailable" } }
-  const annual = params.has("multiOffer")
   const amount = annual ? "£49.90" : "£4.99"
   return {
     type: "success",

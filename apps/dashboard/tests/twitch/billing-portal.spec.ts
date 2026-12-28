@@ -560,6 +560,14 @@ test("preview expands in place without changing card order or click identity", a
   const y = bounds.y + bounds.height / 2
   const middle = bounds.x + width + 1.5 * edge
   const last = bounds.x + width + 3.5 * edge
+  await page.mouse.move(last, bounds.y + bounds.height - 3)
+  await checkFan(4)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(dialog).toContainText("1112", { timeout: 1500 })
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await page.mouse.move(0, 0)
+  await checkFan(0)
   await page.mouse.move(middle, y)
   await checkFan(2)
   await page.mouse.move(middle - 2, y)
@@ -689,7 +697,11 @@ test.describe("touch wallet", () => {
     await card.press("Tab")
     await expect(stack.locator(".payment-face")).toContainText("1110")
     for (let i = 0; i < 5; i++) {
-      const box = (await cards.nth(i).boundingBox())!
+      const box = (await stack.locator("li").nth(i).boundingBox())!
+      if (i === 2) {
+        const hit = (await cards.nth(i).boundingBox())!
+        expect(hit.height).toBeCloseTo(cardHeight + 6, 0)
+      }
       expect(box.y).toBeCloseTo(
         top +
           i * edgeHeight +

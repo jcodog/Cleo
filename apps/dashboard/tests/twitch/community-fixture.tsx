@@ -161,13 +161,22 @@ const annualOffer = {
   unitAmount: 4990,
 }
 let purchaseView = {
-  offers: params.has("noOffer")
-    ? []
-    : params.has("multiOffer")
-      ? [monthlyOffer, annualOffer]
-      : [monthlyOffer],
+  offers:
+    params.has("noOffer") ||
+    (location.pathname.startsWith("/staff/") &&
+      !params.has("published") &&
+      !params.has("multiOffer"))
+      ? []
+      : params.has("multiOffer")
+        ? [monthlyOffer, annualOffer]
+        : [monthlyOffer],
   pendingCheckout: params.has("pendingCheckout")
-    ? { sessionId: "cs_test_fixture", announce: true, displayRole: false }
+    ? {
+        sessionId: params.has("legacyWaiting") ? undefined : "cs_test_fixture",
+        priceId: params.has("pendingAnnual") ? annualOffer.priceId : undefined,
+        announce: true,
+        displayRole: false,
+      }
     : null,
   configured: !params.has("checkoutDisabled"),
   canManageOwnBilling: true,
@@ -424,7 +433,7 @@ export async function communityWrite(
           usageType: "licensed",
           active: true,
           approved: true,
-          published: params.has("published"),
+          published: purchaseView.offers.includes(monthlyOffer),
         },
         {
           id: "price_annual",
@@ -434,7 +443,8 @@ export async function communityWrite(
           intervalCount: 1,
           usageType: "licensed",
           active: true,
-          approved: false,
+          approved: params.has("multiOffer"),
+          published: purchaseView.offers.includes(annualOffer),
         },
       ],
     }
@@ -474,6 +484,18 @@ export async function communityWrite(
     if (params.has("uncertainCatalogue")) {
       sessionStorage.setItem("catalogue-fixture-attempt", JSON.stringify(args))
       throw new Error("Uncertain catalogue response")
+    }
+    const change = JSON.parse((args as { request: string }).request)
+    if (change.kind === "setPremiumSale") {
+      const offer =
+        change.priceId === annualOffer.priceId ? annualOffer : monthlyOffer
+      const rest = purchaseView.offers.filter(
+        (row) => row.priceId !== offer.priceId
+      )
+      purchaseView = {
+        ...purchaseView,
+        offers: change.published ? [...rest, offer] : rest,
+      }
     }
     return "prod_fixture"
   }
@@ -677,16 +699,18 @@ export async function communityWrite(
         .publishIdentity,
     }
   } else if (path === "premiumActions:checkout") {
+    const annual =
+      (args as { priceId?: string }).priceId === annualOffer.priceId
     return {
       sessionId: "cs_test_fixture",
-      clientSecret: "cs_test_fixture_secret_fixture",
+      clientSecret: annual
+        ? "cs_test_annual_secret_fixture"
+        : "cs_test_fixture_secret_fixture",
       expiresAt: params.has("expiredCheckout")
         ? Date.now() - 1
         : Date.now() + 1800000,
       offer: {
-        ...((args as { priceId?: string }).priceId === "price_annual"
-          ? annualOffer
-          : monthlyOffer),
+        ...(annual ? annualOffer : monthlyOffer),
         guildName: premiumGuildName,
         email: "alice@example.com",
       },

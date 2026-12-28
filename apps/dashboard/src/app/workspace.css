@@ -33,6 +33,10 @@ body:has([data-platform-shell]) {
 .payment-stack li[data-raised] {
   translate: 0 -0.375rem;
 }
+/* Keep the original bottom edge clickable while the face lifts. */
+.payment-stack li[data-raised] button {
+  height: calc(100% + 0.375rem);
+}
 .payment-stack li:nth-child(2) {
   --tone: #544c71;
 }

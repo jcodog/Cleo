@@ -99,9 +99,19 @@ for (const width of [1440, 375]) {
     await expect(
       page.getByRole("table", { name: "Stripe prices" })
     ).toBeVisible()
-    await page.getByRole("button", { name: "Publish to Premium Guild" }).click()
-    await expect(page.getByRole("dialog")).toContainText("setPremiumSale")
-    await page.keyboard.press("Escape")
+    for (const name of ["Publish to Premium Guild", "Remove from sale"]) {
+      await page.getByRole("button", { name }).click()
+      const confirm = page.getByRole("dialog")
+      await expect(confirm).toContainText("setPremiumSale")
+      await confirm
+        .getByLabel("Type CONFIRM SANDBOX CHANGE")
+        .fill("CONFIRM SANDBOX CHANGE")
+      await confirm.getByRole("button", { name: "Confirm change" }).click()
+      await expect(confirm).toHaveCount(0)
+    }
+    await expect(
+      page.getByRole("button", { name: "Publish to Premium Guild" })
+    ).toBeVisible()
     await page.getByRole("button", { name: "Make default" }).click()
     const dialog = page.getByRole("dialog")
     await expect(dialog).toContainText(

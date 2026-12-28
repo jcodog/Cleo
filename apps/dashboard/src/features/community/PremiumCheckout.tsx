@@ -481,7 +481,8 @@ function PaymentForm({
           <div className="space-y-3">
             <p className="text-xs leading-5 text-muted-foreground">
               By subscribing, you authorise recurring payments every {period}{" "}
-              until you cancel.
+              until you cancel. Premium doesn’t change Discord ownership or
+              permissions.
             </p>
             <Button
               type="submit"

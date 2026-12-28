@@ -238,6 +238,12 @@ for (const width of [375, 1440])
     await expect(
       page.getByRole("link", { name: "My billing", exact: true })
     ).toHaveCount(0)
+    await expect(
+      page.getByRole("heading", { name: "Cleo community", exact: true })
+    ).toHaveCount(1)
+    await expect(
+      page.getByRole("heading", { name: "Premium coverage" })
+    ).toBeVisible()
     const annual = page.getByRole("radio", { name: /49.90 GBP/ })
     await annual.press("Space")
     await expect(annual).toBeChecked()
@@ -375,4 +381,34 @@ test("failed Payment Element cannot submit and has reload and cancellation", asy
   await expect(
     page.getByRole("button", { name: "Continue to checkout" })
   ).toBeEnabled()
+})
+
+test("checkout uses the selected monthly price and resumes a withdrawn annual reservation", async ({
+  page,
+}) => {
+  await page.goto(premium + "&multiOffer")
+  await page.getByRole("radio", { name: /4.99 GBP/ }).check()
+  await page.getByRole("button", { name: "Continue to checkout" }).click()
+  await expect(page.getByText("Renews every month")).toBeVisible()
+  await expect(page.getByTestId("community-calls")).toContainText(
+    '"priceId":"price_premium"'
+  )
+  await page.goto(premium + "&pendingCheckout&pendingAnnual&noOffer")
+  await page.getByRole("button", { name: "Resume checkout" }).click()
+  await expect(page.getByText("£49.90 GBP", { exact: true })).toBeVisible()
+  await expect(page.getByTestId("community-calls")).toContainText(
+    '"priceId":"price_annual"'
+  )
+})
+test("legacy reservations without a session or selection wait for expiry", async ({
+  page,
+}) => {
+  await page.goto(premium + "&pendingCheckout&legacyWaiting")
+  await expect(
+    page.getByRole("button", { name: "Awaiting checkout expiry" })
+  ).toBeDisabled()
+  await expect(page.getByText(/can’t be resumed/)).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: /Resume checkout|Cancel checkout/ })
+  ).toHaveCount(0)
 })

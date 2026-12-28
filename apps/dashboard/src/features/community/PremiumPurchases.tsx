@@ -49,6 +49,7 @@ function PremiumPurchasesContent({
   const [selectedId, setSelectedId] = useState<string>()
   const offers = view?.offers ?? []
   const pending = view?.pendingCheckout
+  const waiting = !!pending && !pending.sessionId && !pending.priceId
   const offer = pending
     ? offers.find((row) => row.priceId === pending.priceId)
     : selectedId === undefined && offers.length === 1
@@ -81,7 +82,7 @@ function PremiumPurchasesContent({
   const checkoutAnnounce = view?.pendingCheckout?.announce ?? announce
   const checkoutDisplayRole = view?.pendingCheckout?.displayRole ?? displayRole
   async function beginCheckout() {
-    if (!discordGuildId || busy) return
+    if (!discordGuildId || busy || waiting) return
     setBusy(true)
     setNotice("")
     try {
@@ -251,9 +252,11 @@ function PremiumPurchasesContent({
                     </p>
                   ) : eligible ? (
                     <p role="status" className="text-sm text-muted-foreground">
-                      {pending
-                        ? "Resume to review your original price before paying."
-                        : "No Premium subscriptions are currently on sale."}
+                      {waiting
+                        ? "This checkout can’t be resumed. Wait for it to expire before starting another."
+                        : pending
+                          ? "Resume to review your original price before paying."
+                          : "No Premium subscriptions are currently on sale."}
                     </p>
                   ) : null}
                 </div>
@@ -342,9 +345,11 @@ function PremiumPurchasesContent({
                     />
                   </Field>
                   <p className="text-xs leading-5 text-muted-foreground">
-                    {view.pendingCheckout
-                      ? "Cancel this checkout to change your choices."
-                      : "Both are optional and off by default."}{" "}
+                    {view.pendingCheckout && !view.pendingCheckout.sessionId
+                      ? "Your choices are locked for this checkout."
+                      : view.pendingCheckout
+                        ? "Cancel this checkout to change your choices."
+                        : "Both are optional and off by default."}{" "}
                     Test payments won’t publish either.
                   </p>
                 </>
@@ -362,12 +367,14 @@ function PremiumPurchasesContent({
               <Button
                 className="mt-auto w-full"
                 size="lg"
-                disabled={busy || !eligible || (!offer && !pending)}
+                disabled={busy || waiting || !eligible || (!offer && !pending)}
                 onClick={beginCheckout}
               >
-                {view.pendingCheckout
-                  ? "Resume checkout"
-                  : "Continue to checkout"}{" "}
+                {waiting
+                  ? "Awaiting checkout expiry"
+                  : view.pendingCheckout
+                    ? "Resume checkout"
+                    : "Continue to checkout"}{" "}
                 <IconArrowRight aria-hidden />
               </Button>
               {view.pendingCheckout?.sessionId ? (
