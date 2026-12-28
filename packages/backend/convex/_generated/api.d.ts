@@ -2526,7 +2526,7 @@ export declare const api: {
     view: FunctionReference<
       "query",
       "public",
-      { discordGuildId?: string },
+      { discordGuildId?: string; includeOffers?: boolean },
       {
         canManageOwnBilling: boolean;
         communityPublishIdentity: boolean | null;

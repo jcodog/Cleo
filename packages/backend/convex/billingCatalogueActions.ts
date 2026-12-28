@@ -2,6 +2,7 @@
 
 import type { Infer } from "convex/values"
 import type { premiumTerms } from "./dbTables/guildBilling"
+import { maxIntervalCount } from "@workspace/shared/billingCatalogue"
 import { randomUUID } from "node:crypto"
 import { createRemoteJWKSet, errors, jwtVerify } from "jose"
 import { z } from "zod"
@@ -361,6 +362,12 @@ export const change = action({
                       .parse(existing.recurring.interval_count),
                   },
                 }
+                if (
+                  sale.terms &&
+                  sale.terms.intervalCount >
+                    maxIntervalCount[sale.terms.interval]
+                )
+                  throw new Error("Billing period exceeds three years")
               } else mapping = pair
             }
           }

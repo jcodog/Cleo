@@ -1,4 +1,4 @@
-import { premiumTerms } from "./dbTables/guildBilling"
+import { premiumTerms, maxPublishedOffers } from "./dbTables/guildBilling"
 import { ConvexError, v } from "convex/values"
 import { backendEnv } from "@workspace/env/backend"
 import {
@@ -275,22 +275,32 @@ export const complete = internalMutation({
       )
     const { outcome } = args
     const mapping = "result" in outcome ? outcome.mapping : undefined
+    const published = () =>
+      ctx.db
+        .query("guildBillingPrices")
+        .withIndex("by_sale_account", (q) =>
+          q.eq("sale.accountId", row.accountId)
+        )
+        .take(maxPublishedOffers)
+    // Claim order, including same-millisecond claims, survives reversed completions.
+    const revision = row._creationTime
     if ("result" in outcome && outcome.product) {
       const product = outcome.product
-      const prices = await ctx.db
-        .query("guildBillingPrices")
-        .withIndex("by_product", (q) => q.eq("stripeProductId", product.id))
-        .collect()
-      for (const price of prices) {
+      for (const price of await published()) {
+        if (
+          !price.sale ||
+          price.stripeProductId !== product.id ||
+          price.updatedAt > revision
+        )
+          continue
         await ctx.db.patch(price._id, {
-          updatedAt: Date.now(),
-          sale:
-            product.active && price.sale
-              ? {
-                  ...price.sale,
-                  terms: { ...price.sale.terms, name: product.name },
-                }
-              : undefined,
+          updatedAt: revision,
+          sale: product.active
+            ? {
+                ...price.sale,
+                terms: { ...price.sale.terms, name: product.name },
+              }
+            : undefined,
         })
       }
     }
@@ -302,14 +312,32 @@ export const complete = internalMutation({
           q.eq("stripePriceId", sale.priceId)
         )
         .unique()
+      let rejection: string | undefined
       if (
-        sale.terms &&
-        (!current?.enabled ||
-          current.stripeProductId !== sale.productId ||
-          current.updatedAt > row.createdAt)
+        !current ||
+        current.stripeProductId !== sale.productId ||
+        current.updatedAt > revision ||
+        (sale.terms && !current.enabled)
       ) {
-        const rejection =
-          "Premium mapping missing or changed. Refresh the catalogue and check the mapping before publishing."
+        if (sale.terms || current?.stripeProductId === sale.productId)
+          rejection =
+            "Premium mapping missing or changed. Refresh the catalogue before changing availability."
+      } else if (
+        sale.terms &&
+        current.sale?.accountId !== row.accountId &&
+        (await published()).length >= maxPublishedOffers
+      ) {
+        rejection =
+          "Withdraw an existing Premium offer before publishing another."
+      } else {
+        await ctx.db.patch(current._id, {
+          sale: sale.terms
+            ? { accountId: row.accountId, terms: sale.terms }
+            : undefined,
+          updatedAt: revision,
+        })
+      }
+      if (rejection) {
         await ctx.db.patch(row._id, {
           rejection,
           completedAt: Date.now(),
@@ -317,13 +345,6 @@ export const complete = internalMutation({
         })
         return rejection
       }
-      if (current && current.stripeProductId === sale.productId)
-        await ctx.db.patch(current._id, {
-          sale: sale.terms
-            ? { accountId: row.accountId, terms: sale.terms }
-            : undefined,
-          updatedAt: Date.now(),
-        })
     }
     if (mapping) {
       const current = await ctx.db

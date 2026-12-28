@@ -131,13 +131,17 @@ References: [Clerk session claims](https://clerk.com/docs/guides/sessions/sessio
    variable or redeployment is needed for later changes.
 4. **Remove from sale** stops new purchases. Existing Stripe sessions retain
    their original terms. Never disable the historical mapping to stop sales.
-   Display terms come from the verified publication snapshot. For changes
+   The guild listing shows the verified publication snapshot. For changes
    made directly in Stripe, withdraw and republish to refresh the snapshot.
-   Checkout verifies the Stripe account, Product and Price again.
+   Checkout verifies the account and displays current Stripe Product and Price terms.
+   Each account supports 100 simultaneous published offers. Before rollout,
+   withdraw excess offers if necessary. Historical mappings need no migration.
+   Sync the backend before building Preview. Its read-only Premium view probe
+   requires the includeOffers argument to reach the authentication guard.
 5. Legacy reservations with a saved session use its single Stripe line item.
    Existing subscriptions retain their recorded pair. If an older pending
-   reservation has neither a session nor a provable price, let existing recovery
-   reconcile it before starting a new checkout. Never guess a replacement Price.
+   reservation has neither a session nor a provable price, wait for recovery to close it
+   after expiry before starting a new checkout. Never guess a replacement Price.
 
 ## Payment and entitlement boundaries
 

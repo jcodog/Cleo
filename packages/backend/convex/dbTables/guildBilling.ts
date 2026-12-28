@@ -30,6 +30,8 @@ export const premiumTerms = v.object({
   intervalCount: v.number(),
 })
 
+export const maxPublishedOffers = 100
+
 export const guildBillingPrices = defineTable({
   stripeProductId: v.string(),
   stripePriceId: v.string(),

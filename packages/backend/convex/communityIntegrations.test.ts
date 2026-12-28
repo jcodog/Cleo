@@ -1968,6 +1968,8 @@ test("Stripe reconciliation releases failures, acknowledges unmanaged webhooks a
       ],
     },
   }
+  let legacySubscription = "sub_wrong",
+    legacyPrice = "price_premium"
   let mode:
     | "offline"
     | "schema"
@@ -1989,6 +1991,19 @@ test("Stripe reconciliation releases failures, acknowledges unmanaged webhooks a
   globalThis.fetch = async (input) => {
     if (mode === "offline") throw new Error("Stripe unavailable")
     const url = String(input)
+    if (url.endsWith("/checkout/sessions/cs_legacy"))
+      return Response.json({
+        ...checkoutFixture("cs_legacy", now + 3600, "complete"),
+        payment_status: "paid",
+        subscription: legacySubscription,
+      })
+    if (url.endsWith("/checkout/sessions/cs_legacy/line_items"))
+      return Response.json({
+        has_more: false,
+        data: [
+          { quantity: 1, price: { id: legacyPrice, product: "prod_premium" } },
+        ],
+      })
     if (url.includes("/invoices/")) {
       if (mode === "invoice") throw new Error("invoice lookup unavailable")
       return Response.json({
@@ -2115,7 +2130,32 @@ test("Stripe reconciliation releases failures, acknowledges unmanaged webhooks a
   finish()
   await first
   mode = "success"
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.reservation._id, {
+      selection: undefined,
+      sessionId: "cs_legacy",
+    })
+  )
+  await assert.rejects(
+    f.t.action(internal.premiumActions.reconcile, args),
+    /does not match its checkout/
+  )
+  legacySubscription = subscription.id
+  legacyPrice = "price_wrong"
+  await assert.rejects(
+    f.t.action(internal.premiumActions.reconcile, args),
+    /does not match its checkout/
+  )
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(f.reservation._id)))?.selection,
+    undefined
+  )
+  legacyPrice = "price_premium"
   await f.t.action(internal.premiumActions.reconcile, args)
+  assert.deepEqual(
+    (await f.t.run((ctx) => ctx.db.get(f.reservation._id)))?.selection,
+    { priceId: "price_premium", productId: "prod_premium" }
+  )
   assert.ok(await f.t.run((ctx) => ctx.db.query("guildSubscriptions").first()))
   await f.t.mutation(internal.premiumPurchases.acquire, {
     subscriptionId: subscription.id,
@@ -3302,5 +3342,40 @@ test("withdrawal fences new dispatch and another approved price cannot grant cov
       eventId: "evt_legacy",
     }),
     /legacy checkout price/
+  )
+})
+
+test("legacy first payment requires the exact requested session on retry", async () => {
+  const f = await purchased()
+  await f.t.run((ctx) =>
+    ctx.db.patch(f.reservation._id, {
+      selection: undefined,
+      sessionId: "cs_legacy",
+    })
+  )
+  await f.t.mutation(internal.premiumPurchases.acquire, {
+    subscriptionId: f.apply.subscriptionId,
+    worker: f.apply.worker,
+  })
+  const args = { ...f.apply, eventId: "evt_legacy" }
+  assert.equal(
+    await f.t.mutation(internal.premiumPurchases.apply, args),
+    "cs_legacy"
+  )
+  await assert.rejects(
+    f.t.mutation(internal.premiumPurchases.apply, {
+      ...args,
+      verifiedLegacySession: "cs_wrong",
+    }),
+    /Legacy session mismatch/
+  )
+  await f.t.mutation(internal.premiumPurchases.apply, {
+    ...args,
+    verifiedLegacySession: "cs_legacy",
+  })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.query("guildSubscriptions").unique()))
+      ?.stripePriceId,
+    f.apply.priceId
   )
 })

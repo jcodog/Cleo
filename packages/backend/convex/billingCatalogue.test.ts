@@ -14,7 +14,7 @@ import {
 process.env.STRIPE_SECRET_KEY = "sk_test_fixture"
 process.env.STRIPE_EXPECTED_ACCOUNT_ID = "acct_1RGgwvE1e1YdqDQQ"
 process.env.STRIPE_CATALOGUE_WRITES_ENABLED = "true"
-process.env.STRIPE_CATALOGUE_MANAGER_IDS = "finance"
+process.env.STRIPE_CATALOGUE_MANAGER_IDS = "finance,finance2"
 process.env.CLEO_DASHBOARD_ORIGIN = "https://review.example.com"
 process.env.CLERK_JWT_ISSUER_DOMAIN = "https://catalogue.clerk.accounts.dev"
 const modules = {
@@ -27,6 +27,7 @@ async function fixture() {
   await t.run(async (ctx) => {
     for (const [clerkUserId, role] of [
       ["finance", "admin"],
+      ["finance2", "admin"],
       ["staff", "staff"],
       ["admin", "admin"],
       ["ordinary", "user"],
@@ -683,6 +684,9 @@ test("recurring and one-time prices, defaults, mapping and archival preserve his
         .unique()
     )
   assert.equal((await mapped())?.sale, undefined)
+  recurring.interval_count = 37
+  await assert.rejects(run(publication), rejected)
+  recurring.interval_count = 1
   const publishKey = randomUUID()
   await run(publication, publishKey)
   assert.equal((await mapped())?.sale?.terms.unitAmount, 599)
@@ -732,4 +736,125 @@ test("recurring and one-time prices, defaults, mapping and archival preserve his
       (path) => path.startsWith("/v1/prices") || path.startsWith("/v1/products")
     )
   )
+})
+
+test("catalogue completions preserve newer publications, withdrawals and product names", async () => {
+  const f = await fixture()
+  const second = f.t.withIdentity({
+    subject: "finance2",
+    sid: "session_finance2",
+  })
+  const accountId = process.env.STRIPE_EXPECTED_ACCOUNT_ID!
+  const pair = { productId: "prod_one", priceId: "price_one" }
+  const terms = {
+    name: "Original",
+    unitAmount: 499,
+    currency: "gbp",
+    interval: "month" as const,
+    intervalCount: 1,
+  }
+  const start = async (who: typeof second) => {
+    const args = { worker: randomUUID(), key: randomUUID() }
+    await who.mutation(internal.billingCatalogue.claim, {
+      ...args,
+      accountId,
+      request: "{}",
+    })
+    return (change: {
+      sale?: typeof pair & { terms: typeof terms | null }
+      product?: { id: string; name: string; active: boolean }
+    }) =>
+      who.mutation(internal.billingCatalogue.complete, {
+        ...args,
+        outcome: { result: "ok", ...change },
+      })
+  }
+  const publish = { sale: { ...pair, terms } }
+  const withdraw = { sale: { ...pair, terms: null } }
+  assert.match((await (await start(f.finance))(publish))!, /mapping missing/)
+  const id = await f.t.run((ctx) =>
+    ctx.db.insert("guildBillingPrices", {
+      enabled: true,
+      updatedAt: 1,
+      stripeProductId: pair.productId,
+      stripePriceId: pair.priceId,
+    })
+  )
+  const read = () => f.t.run((ctx) => ctx.db.get(id))
+  for (const [stale, latest] of [
+    [withdraw, publish],
+    [publish, withdraw],
+  ] as const) {
+    const finish = await start(f.finance)
+    await (
+      await start(second)
+    )(latest)
+    assert.match((await finish(stale))!, /mapping missing or changed/)
+    assert.equal(!!(await read())?.sale, !!latest.sale.terms)
+  }
+  await (
+    await start(second)
+  )(publish)
+  const product = { id: pair.productId, name: "Newest", active: true }
+  const older = await start(f.finance)
+  await (
+    await start(second)
+  )({ product })
+  await older({ product: { ...product, name: "Older" } })
+  assert.equal((await read())?.sale?.terms.name, "Newest")
+  await (
+    await start(second)
+  )({ product: { ...product, active: false } })
+  assert.equal((await read())?.sale, undefined)
+  assert.equal((await read())?.enabled, true)
+  await f.t.run(async (ctx) => {
+    for (let i = 0; i < 100; i++)
+      await ctx.db.insert("guildBillingPrices", {
+        enabled: true,
+        updatedAt: 1,
+        stripeProductId: "prod_other",
+        stripePriceId: "price_" + i,
+        sale: { accountId, terms },
+      })
+  })
+  assert.match(
+    (await (
+      await start(f.finance)
+    )(publish))!,
+    /Withdraw an existing/
+  )
+  assert.equal((await read())?.sale, undefined)
+})
+
+test("inactive products and prices are rejected for new purchases but remain readable for reservations", async (t) => {
+  const before = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = before
+  })
+  const { approvedCheckoutPrice } = await import("./lib/stripeCheckout")
+  for (const active of [true, false]) {
+    globalThis.fetch = async () =>
+      Response.json({
+        id: "price_one",
+        active,
+        livemode: false,
+        type: "recurring",
+        currency: "gbp",
+        unit_amount: 499,
+        recurring: {
+          interval: "month",
+          interval_count: 1,
+          usage_type: "licensed",
+        },
+        product: { id: "prod_one", active: !active, name: "Premium" },
+      })
+    await assert.rejects(
+      approvedCheckoutPrice("price_one", "prod_one"),
+      /Inactive/
+    )
+    assert.equal(
+      (await approvedCheckoutPrice("price_one", "prod_one", true)).unitAmount,
+      499
+    )
+  }
 })

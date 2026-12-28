@@ -10,7 +10,11 @@ import { getGuildAccess } from "./lib/guildEntitlements"
 import { nextSubscriptionReconciliation } from "./lib/communityReconciliation"
 import { queueRoleSync } from "./lib/cleoRoleEligibility"
 import { backendEnv } from "@workspace/env/backend"
-import { subscriptionStatus, premiumTerms } from "./dbTables/guildBilling"
+import {
+  subscriptionStatus,
+  premiumTerms,
+  maxPublishedOffers,
+} from "./dbTables/guildBilling"
 import { userDoc } from "./lib/validators"
 import {
   billingCustomerDoc,
@@ -36,7 +40,10 @@ export const billingUser = internalQuery({
 })
 
 export const view = query({
-  args: { discordGuildId: v.optional(v.string()) },
+  args: {
+    discordGuildId: v.optional(v.string()),
+    includeOffers: v.optional(v.boolean()),
+  },
   returns: v.object({
     configured: v.boolean(),
     offers: v.array(v.object({ priceId: v.string(), ...premiumTerms.fields })),
@@ -150,14 +157,17 @@ export const view = query({
     }
     const accountId = backendEnv.STRIPE_EXPECTED_ACCOUNT_ID
     const offers =
-      guildPremium && accountId && !guildPremium.capabilities.length
+      args.includeOffers !== false &&
+      guildPremium &&
+      accountId &&
+      !guildPremium.capabilities.length
         ? (
             await ctx.db
               .query("guildBillingPrices")
               .withIndex("by_sale_account", (q) =>
                 q.eq("sale.accountId", accountId)
               )
-              .collect()
+              .take(maxPublishedOffers)
           ).flatMap((row) =>
             row.enabled && row.sale
               ? [{ priceId: row.stripePriceId, ...row.sale.terms }]

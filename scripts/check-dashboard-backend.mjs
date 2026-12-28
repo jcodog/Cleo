@@ -4,7 +4,11 @@ const functions = [
   ["query", "accountBilling:overview", {}],
   ["query", "billingCatalogue:access", {}],
   ["action", "billingPortalActions:profile", {}],
-  ["query", "premiumPurchases:view", { discordGuildId: "000000000000000000" }],
+  [
+    "query",
+    "premiumPurchases:view",
+    { discordGuildId: "000000000000000000", includeOffers: true },
+  ],
 ]
 
 export function checkDashboardPreviewEnvironment(env) {

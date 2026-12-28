@@ -2,6 +2,8 @@ import { z } from "zod"
 
 export const maxSavedCards = 5
 
+export const maxIntervalCount = { day: 1095, week: 156, month: 36, year: 3 }
+
 const productId = z.string().regex(/^prod_[A-Za-z0-9]+$/)
 const priceId = z.string().regex(/^price_[A-Za-z0-9]+$/)
 export const catalogueChange = z.discriminatedUnion("kind", [
@@ -29,8 +31,7 @@ export const catalogueChange = z.discriminatedUnion("kind", [
     .refine(
       (x) =>
         x.interval === "one_time" ||
-        x.intervalCount <=
-          { day: 1095, week: 156, month: 36, year: 3 }[x.interval],
+        x.intervalCount <= maxIntervalCount[x.interval],
       "Billing period exceeds three years"
     ),
   z.object({ kind: z.literal("archivePrice"), productId, priceId }),

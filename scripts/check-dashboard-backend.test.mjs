@@ -81,3 +81,19 @@ test("preview checks fail on missing backend functions rather than accepting a r
     /expected authentication guard/
   )
 })
+
+test("an older Premium view without catalogue offers fails the preview guard", async () => {
+  await assert.rejects(
+    checkDashboardBackend("https://dev.convex.cloud", async (_url, init) => {
+      const { path, args } = JSON.parse(init.body)
+      return Response.json({
+        status: "error",
+        errorMessage:
+          path === "premiumPurchases:view" && args.includeOffers === true
+            ? "ArgumentValidationError: unexpected field includeOffers"
+            : "You must be signed in.",
+      })
+    }),
+    /premiumPurchases:view did not return/
+  )
+})
