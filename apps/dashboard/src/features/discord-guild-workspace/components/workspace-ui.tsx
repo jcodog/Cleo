@@ -168,13 +168,13 @@ export function BotStatusBadge({
 }: {
   isBotLeft: boolean
   overview: GuildOverview
-}): JSX.Element {
+}): JSX.Element | null {
   if (isBotLeft) {
     return <Badge variant="destructive">Bot absent</Badge>
   }
 
   if (overview.botJoinedAt !== undefined) {
-    return <Badge variant="secondary">Bot synced</Badge>
+    return null
   }
 
   if (overview.botInstallationVerifiedAt !== undefined) {

@@ -65,6 +65,7 @@ test("idle time alone does not close an authorised workspace", async ({
   )
   const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
   await expect(server).toBeVisible()
+  await expect(page.getByText("Bot synced", { exact: true })).toHaveCount(0)
   await page.clock.fastForward(241000)
   await expect(server).toBeVisible()
   await expect(
