@@ -41,9 +41,67 @@ let methods: BillingProfile["methods"] = params.has("emptyBilling")
         manageable: true,
       },
     ]
+if (params.has("oneMethod")) methods = methods.slice(0, 1)
+if (params.has("fiveCards")) {
+  methods.push(
+    ...["Travel", "Studio", "Personal"].map((nickname, index) => ({
+      ...methods[0]!,
+      nickname,
+      id: "pm_extra" + index,
+      last4: String(1110 + index),
+    }))
+  )
+}
+if (params.has("manyMethods")) {
+  customer.defaultMethodId = null
+  methods.push(
+    ...Array.from({ length: 6 }, (_, index) => ({
+      ...methods[0]!,
+      id: "pm_extra" + index,
+      last4: String(1110 + index),
+    })),
+    {
+      ...methods[0]!,
+      type: "bank",
+      brand: null,
+      label: "Bank account",
+      id: "src_bank",
+      manageable: false,
+      expiryMonth: null,
+      expiryYear: null,
+    }
+  )
+}
 export function billingFixture(path: string, args: unknown): unknown {
+  if (path === "billingPortalActions:renameMethod") {
+    const { nickname, paymentMethodId } = args as {
+      nickname: string
+      paymentMethodId: string
+    }
+    const save = () => {
+      methods = methods.map((method) =>
+        method.id === paymentMethodId ? { ...method, nickname } : method
+      )
+      return null
+    }
+    if (params.has("holdNicknameRefresh"))
+      return new Promise((resolve) =>
+        window.addEventListener("confirm-rename", () => resolve(save()), {
+          once: true,
+        })
+      )
+    return save()
+  }
   if (path === "billingPortalActions:profile") {
     profileRequests++
+    if (params.has("holdNicknameRefresh") && profileRequests === 3)
+      return new Promise((resolve) =>
+        window.addEventListener(
+          "refresh-nickname",
+          () => resolve(billingFixture(path, args)),
+          { once: true }
+        )
+      )
     if (
       failNextProfile ||
       new URLSearchParams(location.search).has("failBillingProfile") ||
@@ -52,11 +110,20 @@ export function billingFixture(path: string, args: unknown): unknown {
       failNextProfile = false
       throw new Error("Provider unavailable")
     }
+    const noSubscriptions =
+      params.has("emptyBilling") || params.has("missingSubscription")
     return {
       clerkUserId: "fixture-clerk",
       customer: hasCustomer ? { ...customer } : null,
-      methods: methods.map((method) => ({ ...method })),
-      hasMoreMethods: false,
+      methods: methods.map((method) => ({
+        ...method,
+        ...(params.has("holdNicknameRefresh") &&
+        profileRequests === 2 &&
+        method.id === "pm_fixture"
+          ? { nickname: "Previous" }
+          : {}),
+      })),
+      hasMoreMethods: params.has("moreMethods"),
       invoices: params.has("emptyBilling")
         ? []
         : [
@@ -72,14 +139,16 @@ export function billingFixture(path: string, args: unknown): unknown {
             },
           ],
       hasMoreInvoices: false,
-      subscriptions: params.has("emptyBilling")
+      subscriptions: noSubscriptions
         ? []
         : [
             {
               id: "sub_fixture",
               status: "active",
               cancelAtPeriodEnd: false,
-              periodEnd: Date.now() + 86400000,
+              periodEnd: params.has("missingPeriod")
+                ? null
+                : Date.now() + 86400000,
               items: params.has("hidePlans")
                 ? []
                 : [
@@ -210,8 +279,19 @@ export function billingFixture(path: string, args: unknown): unknown {
       throw new Error("Provider rejected update")
     const id = args.paymentMethodId
     if (path.endsWith(":makeDefault")) {
-      customer.defaultMethodId = id
-      failNextProfile = params.has("failBillingRefresh")
+      const confirm = () => {
+        customer.defaultMethodId = id
+        failNextProfile = params.has("failBillingRefresh")
+        return null
+      }
+      if (params.has("holdDefault"))
+        return new Promise((resolve) => {
+          window.addEventListener("confirm-default", () => resolve(confirm()), {
+            once: true,
+          })
+          window.dispatchEvent(new Event("default-request"))
+        })
+      return confirm()
     } else methods = methods.filter((method) => method.id !== id)
     return null
   }

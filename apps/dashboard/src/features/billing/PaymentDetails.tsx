@@ -1,8 +1,9 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, type CSSProperties } from "react"
 import { useAction } from "convex/react"
-import Image from "next/image"
+import { toast } from "@workspace/ui/components/sonner"
+import { Input } from "@workspace/ui/components/input"
 import type { FunctionReturnType } from "convex/server"
 import {
   IconBrandMastercard,
@@ -13,6 +14,7 @@ import {
   IconDownload,
 } from "@tabler/icons-react"
 import { api } from "@workspace/backend/convex/_generated/api.js"
+import { maxSavedCards } from "@workspace/shared/billingCatalogue"
 import { dashboardEnv } from "@workspace/env/dashboard"
 import { Button } from "@workspace/ui/components/button"
 import { Skeleton } from "@workspace/ui/components/skeleton"
@@ -21,6 +23,7 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
 } from "@workspace/ui/components/dialog"
@@ -33,115 +36,214 @@ import {
 } from "./PaymentForms"
 
 type Method = BillingProfile["methods"][number]
-const walletGrid =
-  "grid max-w-5xl grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4"
-const tileSize = "aspect-[1.586] w-full max-w-sm"
-
-function SavedPaymentMethod({
-  method,
-  isDefault,
+function Wallet({
+  methods,
+  defaultId,
+  busy,
+  pendingId,
+  onDefault,
 }: {
-  method: Method
-  isDefault: boolean
+  methods: Method[]
+  defaultId?: string | null
+  busy: boolean
+  pendingId?: string
+  onDefault: (method: Method) => void
 }) {
-  const isCard = method.type === "card"
-  const expiry =
-    method.expiryMonth && method.expiryYear
-      ? `${String(method.expiryMonth).padStart(2, "0")}/${String(method.expiryYear).slice(-2)}`
-      : null
-  const network =
-    method.brand === "visa" ? (
-      <IconBrandVisa aria-hidden className="size-9" />
-    ) : method.brand === "mastercard" ? (
-      <IconBrandMastercard aria-hidden className="size-8" />
-    ) : (
-      <span className="text-right text-xs font-medium capitalize">
-        {method.label}
-      </span>
-    )
-
+  const [preview, setPreview] = useState<{
+    id: string
+    pointer: boolean
+  } | null>(null)
+  const ordered = [...methods]
+    .sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
+    .slice(0, maxSavedCards)
+  const front = busy
+    ? 0
+    : Math.max(
+        0,
+        ordered.findIndex((method) => method.id === preview?.id)
+      )
   return (
-    <div
-      role={isCard ? "img" : undefined}
-      aria-label={
-        isCard
-          ? [
-              method.label + (method.last4 ? ` ending ${method.last4}` : ""),
-              expiry && `expires ${expiry}`,
-              isDefault && "Default",
-            ]
-              .filter(Boolean)
-              .join(", ")
-          : undefined
-      }
-      className={cn(
-        tileSize,
-        "flex flex-col justify-between rounded-xl border p-4 sm:p-5",
-        isCard
-          ? "border-white/15 bg-neutral-900 text-white shadow-sm"
-          : "bg-muted/40",
-        isCard &&
-          (method.brand === "visa"
-            ? "bg-linear-to-br from-cyan-950 to-neutral-950"
-            : method.brand === "mastercard"
-              ? "bg-linear-to-br from-indigo-950 to-neutral-950"
-              : "bg-linear-to-br from-neutral-800 to-neutral-950")
-      )}
+    <ul
+      className="payment-stack"
+      onPointerLeave={() => setPreview(null)}
+      style={{ "--backs": ordered.length - 1 } as CSSProperties}
     >
-      <div className="flex items-center justify-between gap-2">
-        {isCard ? (
-          <span className="flex items-center gap-2 font-heading font-medium">
-            <Image
-              src="/favicon-32x32.png"
-              width={24}
-              height={24}
-              alt=""
-              className="rounded-full"
-            />
-            Cleo
-          </span>
-        ) : (
-          <IconWallet aria-hidden className="size-6 text-muted-foreground" />
-        )}
-        {isDefault ? (
-          <span
-            className={cn(
-              "rounded-md px-2 py-1 text-xs font-medium",
-              isCard
-                ? "bg-white/15 text-white"
-                : "bg-primary/10 text-foreground"
-            )}
+      {ordered.map((method, index) => {
+        const current = method.id === defaultId
+        const selectable = method.manageable && !current
+        const expiry =
+          method.expiryMonth && method.expiryYear
+            ? `${String(method.expiryMonth).padStart(2, "0")}/${String(method.expiryYear).slice(-2)}`
+            : null
+        const description = [
+          method.label + (method.last4 ? ` ending ${method.last4}` : ""),
+          expiry && `expires ${expiry}`,
+          method.nickname,
+          current && "Default",
+        ]
+          .filter(Boolean)
+          .join(", ")
+        const Network =
+          method.brand === "visa"
+            ? IconBrandVisa
+            : method.brand === "mastercard"
+              ? IconBrandMastercard
+              : IconWallet
+        return (
+          <li
+            key={method.id}
+            data-front={index === front || undefined}
+            data-before={index < front || undefined}
+            data-raised={
+              (index === front && preview !== null && !busy) || undefined
+            }
+            style={{ zIndex: ordered.length - Math.abs(index - front) }}
           >
-            Default
-          </span>
-        ) : null}
-      </div>
-      <div className="flex items-end justify-between gap-2">
-        <div className="min-w-0 space-y-1">
-          {!isCard ? (
-            <p className="text-sm font-medium break-words capitalize">
-              {method.label}
-            </p>
-          ) : null}
-          {method.last4 ? (
-            <p className="font-mono text-sm tracking-wider">
-              {isCard ? "••••  " : "Ending in "}
-              {method.last4}
-            </p>
-          ) : null}
-          {expiry ? (
-            <p className="text-xs text-neutral-300">Expires {expiry}</p>
-          ) : null}
-        </div>
-        {isCard ? network : null}
-      </div>
-    </div>
+            <button
+              type="button"
+              aria-label={
+                selectable ? `Set ${description} as default` : description
+              }
+              aria-disabled={!selectable || busy}
+              aria-busy={pendingId === method.id}
+              aria-haspopup={selectable ? "dialog" : undefined}
+              onPointerMove={(event) => {
+                if (
+                  !busy &&
+                  event.pointerType === "mouse" &&
+                  (index !== front || !preview?.pointer)
+                )
+                  setPreview({ id: method.id, pointer: true })
+              }}
+              onFocus={(event) => {
+                if (
+                  !busy &&
+                  event.currentTarget.matches(":focus-visible") &&
+                  !event.relatedTarget?.closest?.('[role="dialog"]')
+                )
+                  setPreview({ id: method.id, pointer: false })
+              }}
+              onBlur={() =>
+                setPreview((active) => (active?.pointer ? active : null))
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setPreview(null)
+              }}
+              onClick={() => {
+                setPreview(null)
+                if (selectable && !busy) onDefault(method)
+              }}
+              className={cn(
+                "rounded-2xl text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring",
+                selectable && !busy ? "cursor-pointer" : "cursor-default"
+              )}
+            >
+              {index === front ? (
+                <span
+                  role="img"
+                  aria-label={description}
+                  className="payment-face flex flex-col justify-between overflow-hidden rounded-2xl border border-white/15 px-5 pt-5 pb-3 text-white"
+                >
+                  <svg
+                    aria-hidden="true"
+                    className="absolute inset-0 size-full text-white/10"
+                    viewBox="0 0 400 220"
+                    preserveAspectRatio="none"
+                    fill="none"
+                    stroke="currentColor"
+                  >
+                    {Array.from({ length: 16 }, (_, i) => (
+                      <path
+                        key={i}
+                        d={`M ${40 + i * 8} -10 C ${80 + i * 6} 140 290 ${20 + i * 6} 420 ${94 + i * 4}`}
+                      />
+                    ))}
+                  </svg>
+                  <span className="relative flex items-center justify-between gap-2">
+                    <span className="font-heading text-xl font-semibold tracking-tight">
+                      Cleo
+                    </span>
+                    {current ? (
+                      <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
+                        Default
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="relative flex items-center gap-3">
+                    {Network !== IconWallet ? (
+                      <Network aria-hidden className="size-11 shrink-0" />
+                    ) : null}
+                    <span className="min-w-0 flex-1">
+                      {method.nickname || Network === IconWallet ? (
+                        <span
+                          className="block text-sm leading-4 font-medium break-words"
+                          title={method.nickname}
+                        >
+                          {method.nickname ?? method.label}
+                        </span>
+                      ) : null}
+                      {method.last4 ? (
+                        <span className="font-mono text-lg tracking-widest">
+                          •••• {method.last4}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      {selectable ? (
+                        <span className="shrink-0 text-xs">
+                          {pendingId === method.id
+                            ? "Updating…"
+                            : "Set as default"}
+                        </span>
+                      ) : null}
+                      {expiry ? (
+                        <span className="shrink-0 text-xs text-white/85 tabular-nums">
+                          Expires {expiry}
+                        </span>
+                      ) : null}
+                    </span>
+                  </span>
+                </span>
+              ) : (
+                <span
+                  className="payment-edge"
+                  role="img"
+                  aria-label={description}
+                >
+                  <Network className="size-8 shrink-0" />
+                  <span className="truncate">
+                    {current
+                      ? "Default"
+                      : method.nickname ||
+                        (Network !== IconWallet && expiry
+                          ? `Exp ${expiry}`
+                          : method.label)}
+                  </span>
+                  {method.last4 ? (
+                    <span className="font-mono">
+                      <span>•• </span>
+                      {method.last4}
+                    </span>
+                  ) : null}
+                  {selectable ? (
+                    <span className="payment-edge-action text-xs">
+                      {pendingId === method.id ? "Updating…" : "Set as default"}
+                    </span>
+                  ) : null}
+                </span>
+              )}
+            </button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
 export function PaymentDetails({
   profile,
   loading,
+  refreshing,
   failed,
   onRefresh,
   onNotice,
@@ -150,6 +252,7 @@ export function PaymentDetails({
 }: {
   profile: BillingProfile | null
   loading: boolean
+  refreshing: boolean
   failed: boolean
   onRefresh: () => void
   onNotice: (notice: string) => void
@@ -167,9 +270,18 @@ export function PaymentDetails({
   const editButton = useRef<HTMLButtonElement>(null)
   const manageButton = useRef<HTMLButtonElement>(null)
   const [showMethods, setShowMethods] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const rename = useAction(api.billingPortalActions.renameMethod)
+  const [renaming, setRenaming] = useState<Method | null>(null)
+  const [nickname, setNickname] = useState("")
+  const changing = useRef(false)
+  const [nicknameKey, setNicknameKey] = useState(() => crypto.randomUUID())
+  const [working, setWorking] = useState<
+    "setup" | "default" | "nickname" | null
+  >(null)
+  const busy = !!working || refreshing
   const [methodNotice, setMethodNotice] = useState("")
   const [removing, setRemoving] = useState<Method | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
   const [pending, setPending] = useState<{
     key: string
     id: string
@@ -177,12 +289,17 @@ export function PaymentDetails({
   } | null>(null)
   const customer = profile?.customer
   const methods = profile?.methods ?? []
+  const candidate = methods.find((method) => method.id === confirmId)
+  const atLimit =
+    methods.filter((method) => method.type === "card").length >= maxSavedCards
   const canCollect =
     dashboardEnv.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith("pk_test_") ===
     true
   async function startSetup() {
-    if (busy) return
-    setBusy(true)
+    if (busy || atLimit || profile?.hasMoreMethods || changing.current) return
+    changing.current = true
+    setWorking("setup")
+    setMethodNotice("")
     onNotice("")
     const key = setupKey
     try {
@@ -197,13 +314,51 @@ export function PaymentDetails({
         )
       )
     } finally {
-      setBusy(false)
+      changing.current = false
+      setWorking(null)
     }
   }
-  async function changeMethod(method: Method, kind: "default") {
-    if (busy) return
-    setBusy(true)
+  async function saveNickname(method: Method) {
+    if (busy || changing.current || nickname.trim() === (method.nickname ?? ""))
+      return
+    changing.current = true
+    setWorking("nickname")
     setMethodNotice("")
+    try {
+      await rename({
+        paymentMethodId: method.id,
+        nickname: nickname.trim(),
+        key: nicknameKey,
+      })
+      setRenaming(null)
+      setMethodNotice("Nickname saved.")
+      onRefresh()
+    } catch (error) {
+      setMethodNotice(
+        billingError(error, "Could not save this nickname. Try again.")
+      )
+    } finally {
+      changing.current = false
+      setWorking(null)
+    }
+  }
+  function requestDefault(method: Method) {
+    setMethodNotice("")
+    setConfirmId(method.id)
+  }
+  async function changeMethod(method: Method, kind: "default") {
+    if (
+      busy ||
+      changing.current ||
+      method.id === customer?.defaultMethodId ||
+      !method.manageable
+    )
+      return
+    changing.current = true
+    setConfirmId(null)
+    setWorking("default")
+    setMethodNotice("")
+    setRenaming(null)
     const operation =
       pending?.id === method.id && pending.kind === kind
         ? pending
@@ -216,7 +371,8 @@ export function PaymentDetails({
       })
       setPending(null)
       setRemoving(null)
-      setMethodNotice("Default payment method updated.")
+      if (showMethods) setMethodNotice("Default payment method updated.")
+      else toast.success("Default payment method updated.")
       onRefresh()
     } catch (error) {
       setMethodNotice(
@@ -226,7 +382,8 @@ export function PaymentDetails({
         )
       )
     } finally {
-      setBusy(false)
+      changing.current = false
+      setWorking(null)
     }
   }
   if (failed)
@@ -242,119 +399,170 @@ export function PaymentDetails({
     )
   if (loading)
     return (
-      <div role="status" className={walletGrid}>
+      <div role="status" className="max-w-md">
         <span className="sr-only">Loading payment methods…</span>
-        <Skeleton aria-hidden="true" className={cn(tileSize, "rounded-xl")} />
+        <Skeleton
+          aria-hidden="true"
+          className="aspect-[1.85] w-full rounded-2xl"
+        />
       </div>
     )
   return (
     <>
-      <section aria-label="Saved payment methods" className="space-y-4">
-        {methods.length ? (
-          <Button
-            ref={manageButton}
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              setMethodNotice("")
-              setShowMethods(true)
-            }}
+      <div className="@container">
+        <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] @3xl:gap-8">
+          <section
+            aria-label="Saved payment methods"
+            className="@container min-w-0 space-y-4"
           >
-            Manage saved methods
-          </Button>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No payment method saved. Add one to use for future invoices.
-          </p>
-        )}
-        <div className={walletGrid}>
-          {methods.map((method) => (
-            <SavedPaymentMethod
-              key={method.id}
-              method={method}
-              isDefault={method.id === customer?.defaultMethodId}
-            />
-          ))}
-          {canCollect ? (
-            <Button
-              ref={addButton}
-              variant="outline"
-              className="h-auto min-h-24 w-full max-w-sm flex-col gap-2 rounded-xl border-dashed bg-transparent whitespace-normal sm:aspect-[1.586]"
-              aria-haspopup="dialog"
-              aria-busy={busy && !showMethods}
-              disabled={busy}
-              onClick={() => void startSetup()}
-            >
-              <IconPlus aria-hidden className="size-5" />
-              {busy && !showMethods
-                ? "Opening payment form…"
-                : "Add payment method"}
-            </Button>
-          ) : null}
-        </div>
-        {!canCollect ? (
-          <p className="text-sm text-muted-foreground">
-            Adding payment methods is currently unavailable.
-          </p>
-        ) : null}
-      </section>
-      <section
-        aria-labelledby="billing-details-heading"
-        className="max-w-5xl space-y-4 border-t pt-5"
-      >
-        <header className="flex items-center justify-between gap-3">
-          <h2
-            id="billing-details-heading"
-            className="font-heading text-lg font-medium"
-          >
-            Billing details
-          </h2>
-          <Button
-            ref={editButton}
-            variant="ghost"
-            size="sm"
-            disabled={!canCollect}
-            onClick={() => setEditing(true)}
-          >
-            <IconPencil aria-hidden />
-            Edit
-          </Button>
-        </header>
-        {customer?.name || customer?.email || customer?.address.line1 ? (
-          <div className="space-y-3 text-sm leading-6">
-            <p className="font-medium">{customer.name}</p>
-            <p className="text-muted-foreground">{customer.email}</p>
-            {customer.address.line1 ? (
-              <address className="text-muted-foreground not-italic">
-                {[
-                  customer.address.line1,
-                  customer.address.line2,
-                  [
-                    customer.address.city,
-                    customer.address.state,
-                    customer.address.postalCode,
-                  ]
-                    .filter(Boolean)
-                    .join(", "),
-                  customer.address.country,
-                ]
-                  .filter(Boolean)
-                  .map((line, index) => (
-                    <span key={index} className="block">
-                      {line}
-                    </span>
-                  ))}
-              </address>
+            {methods.length ? (
+              <>
+                <Wallet
+                  methods={methods}
+                  defaultId={customer?.defaultMethodId}
+                  busy={busy}
+                  pendingId={working === "default" ? pending?.id : undefined}
+                  onDefault={requestDefault}
+                />
+                {methods.some(
+                  (method) =>
+                    method.manageable && method.id !== customer?.defaultMethodId
+                ) ? (
+                  <p className="text-sm leading-5 text-muted-foreground">
+                    Select a payment method to make it the default for future
+                    invoices. Subscription-specific settings stay unchanged.
+                  </p>
+                ) : null}
+              </>
             ) : (
-              <p className="text-muted-foreground">No billing address added</p>
+              <div className="rounded-xl border border-dashed p-6">
+                <IconWallet
+                  aria-hidden
+                  className="mb-4 size-7 text-muted-foreground"
+                />
+                <p className="font-medium">No payment method saved</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Add one to use for future invoices.
+                </p>
+              </div>
             )}
-          </div>
-        ) : (
-          <p className="text-sm leading-6 text-muted-foreground">
-            Add the name, email and address you want on future invoices.
-          </p>
-        )}
-      </section>
+            {!showMethods &&
+            (methodNotice || working === "default" || refreshing) ? (
+              <p role="status" className="text-sm">
+                {working === "default"
+                  ? "Updating default…"
+                  : refreshing
+                    ? "Refreshing payment methods…"
+                    : methodNotice}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {canCollect && !atLimit && !profile?.hasMoreMethods ? (
+                <Button
+                  ref={addButton}
+                  aria-haspopup="dialog"
+                  disabled={busy}
+                  onClick={() => void startSetup()}
+                >
+                  <IconPlus aria-hidden />
+                  {working === "setup"
+                    ? "Opening payment form…"
+                    : "Add payment method"}
+                </Button>
+              ) : null}
+              {methods.length ? (
+                <Button
+                  ref={manageButton}
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setMethodNotice("")
+                    setShowMethods(true)
+                  }}
+                >
+                  Manage saved methods
+                </Button>
+              ) : null}
+            </div>
+            {atLimit ? (
+              <p className="text-sm text-muted-foreground">
+                You can save up to {maxSavedCards} cards. Remove one in Stripe
+                to add another.
+              </p>
+            ) : null}
+            {profile?.hasMoreMethods && !atLimit ? (
+              <p className="text-sm text-muted-foreground">
+                Manage your full payment method list in Stripe before adding
+                another card.
+              </p>
+            ) : null}
+            {!canCollect ? (
+              <p className="text-sm text-muted-foreground">
+                Adding payment methods is currently unavailable.
+              </p>
+            ) : null}
+          </section>
+          <section
+            aria-labelledby="billing-details-heading"
+            className="min-w-0 space-y-4 border-t pt-5 wrap-anywhere @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-8"
+          >
+            <header className="flex items-center justify-between gap-3">
+              <h2
+                id="billing-details-heading"
+                className="font-heading text-lg font-medium"
+              >
+                Billing details
+              </h2>
+              <Button
+                ref={editButton}
+                variant="ghost"
+                size="sm"
+                disabled={!canCollect || busy}
+                onClick={() => setEditing(true)}
+              >
+                <IconPencil aria-hidden />
+                Edit
+              </Button>
+            </header>
+            {customer?.name || customer?.email || customer?.address.line1 ? (
+              <div className="space-y-2 text-sm leading-6">
+                <p className="font-medium">{customer.name}</p>
+                <p className="text-muted-foreground">{customer.email}</p>
+                {customer.address.line1 ? (
+                  <address className="mt-5 border-t pt-4 text-muted-foreground not-italic">
+                    {[
+                      customer.address.line1,
+                      customer.address.line2,
+                      [
+                        customer.address.city,
+                        customer.address.state,
+                        customer.address.postalCode,
+                      ]
+                        .filter(Boolean)
+                        .join(", "),
+                      customer.address.country,
+                    ]
+                      .filter(Boolean)
+                      .map((line, index) => (
+                        <span key={index} className="block">
+                          {line}
+                        </span>
+                      ))}
+                  </address>
+                ) : (
+                  <p className="text-muted-foreground">
+                    No billing address added
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm leading-6 text-muted-foreground">
+                Add the name, email and address you want on future invoices.
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
       {setup ? (
         <PaymentSetupDialog
           setup={setup}
@@ -395,6 +603,8 @@ export function PaymentDetails({
         open={showMethods}
         onOpenChange={(open) => {
           if (!busy) {
+            setRenaming(null)
+            setMethodNotice("")
             setShowMethods(open)
             setRemoving(null)
           }
@@ -411,9 +621,13 @@ export function PaymentDetails({
               subscription-specific payment methods stay unchanged.
             </DialogDescription>
           </DialogHeader>
-          {methodNotice ? (
+          {methodNotice || working ? (
             <p role="status" className="text-sm">
-              {methodNotice}
+              {working === "nickname"
+                ? "Saving nickname…"
+                : working === "default"
+                  ? "Updating default…"
+                  : methodNotice}
             </p>
           ) : null}
           <div className="divide-y">
@@ -431,9 +645,26 @@ export function PaymentDetails({
                     {method.id === customer?.defaultMethodId
                       ? "Default"
                       : "Saved payment method"}
+                    {method.nickname ? ` · ${method.nickname}` : ""}
                   </p>
                 </div>
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
+                  {method.manageable ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        setNicknameKey(crypto.randomUUID())
+                        setRenaming(method)
+                        setRemoving(null)
+                        setNickname(method.nickname ?? "")
+                        setMethodNotice("")
+                      }}
+                    >
+                      Nickname
+                    </Button>
+                  ) : null}
                   {!method.manageable ? (
                     <Button size="sm" variant="outline" onClick={onManage}>
                       Manage in Stripe
@@ -445,7 +676,7 @@ export function PaymentDetails({
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => void changeMethod(method, "default")}
+                      onClick={() => requestDefault(method)}
                     >
                       Make default
                     </Button>
@@ -461,6 +692,7 @@ export function PaymentDetails({
                           : undefined
                       }
                       onClick={() => {
+                        setRenaming(null)
                         setRemoving(method)
                         setMethodNotice("")
                       }}
@@ -472,6 +704,45 @@ export function PaymentDetails({
               </div>
             ))}
           </div>
+          {renaming ? (
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void saveNickname(renaming)
+              }}
+            >
+              <label className="text-sm" htmlFor="method-nickname">
+                Nickname for {renaming.label} {renaming.last4}
+              </label>
+              <Input
+                id="method-nickname"
+                value={nickname}
+                disabled={busy}
+                maxLength={24}
+                onChange={(event) => {
+                  setNickname(event.target.value)
+                  setNicknameKey(crypto.randomUUID())
+                }}
+                autoComplete="off"
+                aria-describedby="nickname-help"
+              />
+              <p id="nickname-help" className="text-xs text-muted-foreground">
+                Use up to 24 letters, spaces, apostrophes or hyphens. Leave
+                blank to clear. Avoid personal information.
+              </p>
+              <Button
+                type="submit"
+                disabled={
+                  busy ||
+                  nickname.trim() === (renaming.nickname ?? "") ||
+                  !/^(?:\p{L}[\p{L} '-]*)?$/u.test(nickname.trim())
+                }
+              >
+                Save nickname
+              </Button>
+            </form>
+          ) : null}
           {removing ? (
             <div className="space-y-3 rounded-lg border p-4">
               <p className="text-sm">
@@ -498,11 +769,55 @@ export function PaymentDetails({
             </div>
           ) : null}
           {profile?.hasMoreMethods ? (
-            <p className="text-xs text-muted-foreground">
-              Showing the first 100 saved methods. Contact support for the
-              remaining methods.
+            <Button variant="outline" onClick={onManage}>
+              View all methods in Stripe
+            </Button>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!candidate}
+        onOpenChange={(open) => {
+          if (!open) setConfirmId(null)
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Change default payment method?</DialogTitle>
+            <DialogDescription>
+              Future invoices will use this payment method. Subscriptions with
+              their own payment method will keep using it.
+            </DialogDescription>
+          </DialogHeader>
+          {candidate ? (
+            <p className="flex items-center justify-between gap-3 font-medium">
+              <span className="min-w-0 break-words">
+                {candidate.nickname || candidate.label}
+              </span>
+              {candidate.last4 ? (
+                <span className="shrink-0 font-mono">
+                  •••• {candidate.last4}
+                </span>
+              ) : null}
             </p>
           ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmId(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                busy ||
+                !candidate?.manageable ||
+                candidate.id === customer?.defaultMethodId
+              }
+              onClick={() =>
+                candidate && void changeMethod(candidate, "default")
+              }
+            >
+              Set as default
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
@@ -519,7 +834,7 @@ export function BillingInvoices({
   onManage: () => void
 }) {
   return (
-    <section aria-label="Invoices" className="space-y-5 border-t pt-7">
+    <section aria-label="Invoices" className="space-y-5">
       {profile?.hasMoreInvoices ? (
         <Button variant="ghost" size="sm" onClick={onManage}>
           View all invoices
@@ -538,13 +853,13 @@ export function BillingInvoices({
           Your invoices will appear here after your first purchase.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto rounded-xl border">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Billing invoices</caption>
-            <thead className="border-b text-muted-foreground">
+            <thead className="border-b bg-muted/50 text-muted-foreground">
               <tr>
-                <th className="py-3 font-medium">Invoice</th>
-                <th className="px-3 font-medium">Date</th>
+                <th className="py-3 pl-3 font-medium">Invoice</th>
+                <th className="hidden px-3 font-medium sm:table-cell">Date</th>
                 <th className="px-3 font-medium">Amount</th>
                 <th className="px-3 font-medium">Status</th>
                 <th className="sr-only">Download</th>
@@ -553,7 +868,7 @@ export function BillingInvoices({
             <tbody className="divide-y">
               {profile.invoices.map((invoice) => (
                 <tr key={invoice.id}>
-                  <td className="py-4 font-medium">
+                  <td className="py-4 pl-3 font-medium wrap-anywhere">
                     {invoice.url ? (
                       <a
                         href={invoice.url}
@@ -566,17 +881,37 @@ export function BillingInvoices({
                     ) : (
                       (invoice.number ?? "Draft invoice")
                     )}
+                    <span className="mt-1 block text-xs text-muted-foreground sm:hidden">
+                      {new Date(invoice.createdAt).toLocaleDateString(
+                        undefined,
+                        { dateStyle: "medium" }
+                      )}
+                    </span>
                   </td>
-                  <td className="px-3 whitespace-nowrap text-muted-foreground">
-                    {new Date(invoice.createdAt).toLocaleDateString()}
+                  <td className="hidden px-3 whitespace-nowrap text-muted-foreground sm:table-cell">
+                    {new Date(invoice.createdAt).toLocaleDateString(undefined, {
+                      dateStyle: "medium",
+                    })}
                   </td>
-                  <td className="px-3 whitespace-nowrap">
-                    {formatStripeAmount(invoice.amount, invoice.currency)}
+                  <td className="px-2 font-medium whitespace-nowrap tabular-nums">
+                    {formatStripeAmount(invoice.amount, invoice.currency)}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      {invoice.currency.toUpperCase()}
+                    </span>
                   </td>
-                  <td className="px-3 capitalize">
-                    {invoice.status.replaceAll("_", " ")}
+                  <td className="px-1 capitalize sm:px-3">
+                    <span
+                      className={cn(
+                        "inline-flex rounded-md px-2 py-1 text-xs font-medium",
+                        invoice.status === "paid"
+                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                          : "bg-muted"
+                      )}
+                    >
+                      {invoice.status.replaceAll("_", " ")}
+                    </span>
                   </td>
-                  <td className="text-right">
+                  <td className="pr-1 text-right sm:pr-3">
                     {invoice.pdf ? (
                       <a
                         href={invoice.pdf}

@@ -142,7 +142,7 @@ function Catalogue({ productId }: { productId?: string }) {
       active = false
     }
   }, [access?.canRead, cursor, detail, list, productId, revision])
-  function propose(request: Record<string, string | number>) {
+  function propose(request: Record<string, string | number | boolean>) {
     if (!history || !recoveryReady) {
       setError("Wait for recent operations to load before making a change.")
       return
@@ -419,7 +419,11 @@ function Catalogue({ productId }: { productId?: string }) {
                           {price.active ? "Active" : "Archived"}
                         </td>
                         <td className="px-4 py-4">
-                          {price.approved ? "Guild Premium" : "Unmapped"}
+                          {price.published
+                            ? "On sale"
+                            : price.approved
+                              ? "Premium · Not on sale"
+                              : "Unmapped"}
                         </td>
                         <td className="px-4 py-4">
                           {access?.canWrite && product ? (
@@ -460,6 +464,31 @@ function Catalogue({ productId }: { productId?: string }) {
                                   }
                                 >
                                   Map Premium
+                                </Button>
+                              ) : null}
+                              {price.approved &&
+                              (price.published ||
+                                (price.active &&
+                                  product.active &&
+                                  price.interval &&
+                                  price.usageType === "licensed" &&
+                                  price.amount !== null &&
+                                  price.amount > 0)) ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    propose({
+                                      kind: "setPremiumSale",
+                                      productId: product.id,
+                                      priceId: price.id,
+                                      published: !price.published,
+                                    })
+                                  }
+                                >
+                                  {price.published
+                                    ? "Remove from sale"
+                                    : "Publish to Premium Guild"}
                                 </Button>
                               ) : null}
                               {price.active &&
@@ -729,8 +758,8 @@ function Catalogue({ productId }: { productId?: string }) {
             <DialogTitle>Confirm sandbox catalogue change</DialogTitle>
             <DialogDescription>
               This affects new sales in Cleo Dev Sandbox. Existing subscriptions
-              and historical mappings remain. Changing a default does not change
-              the configured checkout Price.
+              and historical mappings remain. Changing a default does not
+              publish a price to Premium Guild.
             </DialogDescription>
           </DialogHeader>
           <pre className="overflow-x-auto rounded-md border p-3 text-xs">

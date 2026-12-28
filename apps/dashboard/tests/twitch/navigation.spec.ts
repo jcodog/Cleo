@@ -65,6 +65,7 @@ test("idle time alone does not close an authorised workspace", async ({
   )
   const server = page.getByRole("heading", { name: "Cleo community", level: 1 })
   await expect(server).toBeVisible()
+  await expect(page.getByText("Bot synced", { exact: true })).toHaveCount(0)
   await page.clock.fastForward(241000)
   await expect(server).toBeVisible()
   await expect(
@@ -795,8 +796,8 @@ for (const width of [1440, 375])
       page.getByRole("button", { name: "Manage my Stripe billing" })
     ).toHaveCount(0)
     await expect(
-      page.getByRole("link", { name: "My billing", exact: true }).last()
-    ).toHaveAttribute("href", "/billing")
+      page.getByRole("link", { name: "My billing", exact: true })
+    ).toHaveCount(0)
     const premiumUrl = page.url()
     for (const status of ["pending", "unavailable", "expired", "ready"]) {
       await page.evaluate(

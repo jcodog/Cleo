@@ -50,6 +50,7 @@ export const configurePrice = internalMutation({
     if (existing)
       await ctx.db.patch(existing._id, {
         enabled: args.enabled,
+        ...(!args.enabled ? { sale: undefined } : {}),
         updatedAt: Date.now(),
       })
     else

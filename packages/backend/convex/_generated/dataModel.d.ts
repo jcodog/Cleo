@@ -2398,6 +2398,16 @@ export type DataModel = {
   guildBillingPrices: {
     document: {
       enabled: boolean;
+      sale?: {
+        accountId: string;
+        terms: {
+          currency: string;
+          interval: "day" | "week" | "month" | "year";
+          intervalCount: number;
+          name: string;
+          unitAmount: number;
+        };
+      };
       stripePriceId: string;
       stripeProductId: string;
       updatedAt: number;
@@ -2408,12 +2418,22 @@ export type DataModel = {
       | "_creationTime"
       | "_id"
       | "enabled"
+      | "sale"
+      | "sale.accountId"
+      | "sale.terms"
+      | "sale.terms.currency"
+      | "sale.terms.interval"
+      | "sale.terms.intervalCount"
+      | "sale.terms.name"
+      | "sale.terms.unitAmount"
       | "stripePriceId"
       | "stripeProductId"
       | "updatedAt";
     indexes: {
       by_id: ["_id"];
       by_creation_time: ["_creationTime"];
+      by_product: ["stripeProductId", "_creationTime"];
+      by_sale_account: ["sale.accountId", "_creationTime"];
       by_stripe_price_id: ["stripePriceId", "_creationTime"];
     };
     searchIndexes: {};
@@ -2886,6 +2906,7 @@ export type DataModel = {
       guildId: Id<"guilds">;
       key: string;
       purchaserKind: "owner" | "administrator";
+      selection?: { priceId: string; productId: string };
       sessionId?: string;
       url?: string;
       userId: Id<"users">;
@@ -2905,6 +2926,9 @@ export type DataModel = {
       | "guildId"
       | "key"
       | "purchaserKind"
+      | "selection"
+      | "selection.priceId"
+      | "selection.productId"
       | "sessionId"
       | "url"
       | "userId";

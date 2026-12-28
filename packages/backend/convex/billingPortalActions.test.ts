@@ -32,6 +32,7 @@ const card = {
   },
 }
 const customer = {
+  sources: { data: [], has_more: false },
   id: "cus_alice",
   livemode: false,
   name: "Alice Billing",
@@ -109,7 +110,8 @@ function transport(
       method: init?.method ?? "GET",
     })
     if (path === "/account") return Response.json({ id: "acct_fixture" })
-    return Response.json(respond(path, fields, init))
+    const result = respond(path, fields, init)
+    return result instanceof Response ? result : Response.json(result)
   }
   return requests
 }
@@ -321,6 +323,17 @@ test("Elements setup creates one bound customer and uses dynamic methods with st
       assert.equal(fields.get("metadata[cleo_user]"), f.bob)
       return { id: "cus_bob", livemode: false }
     }
+    if (path.startsWith("/customers/cus_bob?"))
+      return {
+        ...customer,
+        id: "cus_bob",
+        invoice_settings: { default_payment_method: null },
+      }
+    if (
+      path.startsWith("/customers/cus_bob/payment_methods") ||
+      path.startsWith("/setup_intents?customer=cus_bob")
+    )
+      return { data: [], has_more: false }
     if (path === "/setup_intents") {
       assert.equal(fields.get("customer"), "cus_bob")
       return {
@@ -641,6 +654,7 @@ test("legacy default sources remain visible instead of becoming a false empty pa
           invoice_settings: { default_payment_method: null },
           default_source: {
             id: "card_legacy",
+            customer: "cus_alice",
             object: "card",
             brand: "visa",
             last4: "1234",
@@ -668,5 +682,209 @@ test("invoice links accept only valid Stripe HTTPS destinations", () => {
   assert.equal(
     stripeBillingUrl("https://invoice.stripe.com/i/test"),
     "https://invoice.stripe.com/i/test"
+  )
+})
+
+test("nicknames require ownership and modify only the Cleo metadata key", async (t) => {
+  const f = await fixture()
+  let owner = "cus_bob"
+  const calls = transport(t, (_, fields) => ({
+    ...card,
+    customer: owner,
+    metadata: { cleo_nickname: fields.get("metadata[cleo_nickname]") ?? "" },
+  }))
+  const rename = (nickname: string) =>
+    f.payer.action(api.billingPortalActions.renameMethod, {
+      paymentMethodId: "pm_alice",
+      key,
+      nickname,
+    })
+  for (const invalid of ["a".repeat(25), "4242", "a@b", "a\nb"])
+    await assert.rejects(rename(invalid), /24 letters/)
+  await assert.rejects(rename("Travel"), /does not belong/)
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0)
+  owner = "cus_alice"
+  await rename(" Travel ")
+  assert.deepEqual(
+    [...calls.at(-1)!.fields],
+    [["metadata[cleo_nickname]", "Travel"]]
+  )
+  await rename("")
+  assert.deepEqual([...calls.at(-1)!.fields], [["metadata[cleo_nickname]", ""]])
+})
+
+test("card capacity includes legacy sources once, ignores bank accounts and rejects incomplete or foreign lists", async (t) => {
+  const f = await fixture()
+  const legacy = { id: "card_legacy", object: "card", customer: "cus_alice" }
+  const cards = [
+    card,
+    { ...card, id: "pm_second" },
+    { ...card, id: "pm_third" },
+  ]
+  let more = false
+  const calls = transport(t, (path) => {
+    if (path.startsWith("/customers/cus_alice?"))
+      return {
+        ...customer,
+        default_source: legacy,
+        sources: { data: [legacy], has_more: false },
+      }
+    if (path.startsWith("/customers/cus_alice/payment_methods"))
+      return {
+        data: [
+          ...cards,
+          { ...card, id: "pm_bank", type: "sepa_debit", card: undefined },
+        ],
+        has_more: more,
+      }
+    if (path.startsWith("/setup_intents?")) return { data: [], has_more: false }
+    if (path === "/setup_intents")
+      return {
+        id: "seti_fifth",
+        customer: "cus_alice",
+        livemode: false,
+        client_secret: "fixture",
+        metadata: { cleo_user: f.alice },
+        status: "requires_payment_method",
+        payment_method: null,
+      }
+    throw new Error(path)
+  })
+  const begin = () =>
+    f.payer.action(api.billingPortalActions.beginSetup, { key })
+  await assert.rejects(f.t.action(api.billingPortalActions.beginSetup, { key }))
+  assert.equal((await begin()).id, "seti_fifth")
+  cards.push({ ...card, id: "pm_fourth" })
+  await assert.rejects(begin(), /five cards/)
+  cards.pop()
+  more = true
+  await assert.rejects(begin(), /count could not be verified/)
+  more = false
+  legacy.customer = "cus_bob"
+  await assert.rejects(begin(), /identity could not be verified/)
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1)
+})
+
+test("missing and null sources use one bounded lookup and include non-default legacy cards", async (t) => {
+  const f = await fixture()
+  let missing = false
+  let more = false
+  const legacy = { id: "card_old", object: "card", customer: "cus_alice" }
+  const calls = transport(t, (path) => {
+    if (path.startsWith("/customers/cus_alice?"))
+      return { ...customer, sources: missing ? undefined : null }
+    if (path.startsWith("/customers/cus_alice/payment_methods"))
+      return {
+        data: [
+          card,
+          ...["2", "3", "4"].map((id) => ({ ...card, id: "pm_" + id })),
+        ],
+        has_more: false,
+      }
+    if (path === "/customers/cus_alice/sources?limit=100")
+      return { data: missing ? [legacy] : [], has_more: more }
+    if (path.startsWith("/setup_intents?")) return { data: [], has_more: false }
+    if (path === "/setup_intents")
+      return {
+        id: "seti_fifth",
+        customer: "cus_alice",
+        livemode: false,
+        client_secret: "fixture",
+        metadata: { cleo_user: f.alice },
+        status: "requires_payment_method",
+        payment_method: null,
+      }
+    throw new Error(path)
+  })
+  const begin = () =>
+    f.payer.action(api.billingPortalActions.beginSetup, { key })
+  assert.equal((await begin()).id, "seti_fifth")
+  more = true
+  await assert.rejects(begin(), /count could not be verified/)
+  more = false
+  missing = true
+  await assert.rejects(begin(), /five cards/)
+  legacy.customer = "cus_bob"
+  await assert.rejects(begin(), /identity could not be verified/)
+  assert.equal(
+    calls.filter((c) => c.path.endsWith("/sources?limit=100")).length,
+    4
+  )
+  assert.equal(calls.filter((c) => c.method === "POST").length, 1)
+})
+
+test("different tabs share a setup generation and resume the open intent only for its owner", async (t) => {
+  const f = await fixture()
+  const intent = {
+    id: "seti_active",
+    customer: "cus_alice",
+    livemode: false,
+    client_secret: "fixture",
+    metadata: {
+      cleo_user: f.alice,
+      cleo_operation: key,
+      cleo_predecessor: "first",
+    },
+    status: "requires_payment_method",
+    payment_method: null,
+  }
+  let listed = false
+  const requests = new Map<string, string>()
+  const calls = transport(t, (path, fields, init) => {
+    if (path.startsWith("/customers/cus_alice?")) return customer
+    if (path.startsWith("/customers/cus_alice/payment_methods"))
+      return { data: [card], has_more: false }
+    if (path.startsWith("/setup_intents?"))
+      return { data: listed ? [intent] : [], has_more: false }
+    if (path === "/setup_intents") {
+      const idempotency = new Headers(init?.headers).get("Idempotency-Key")!
+      const first = requests.get(idempotency)
+      if (first && first !== fields.toString()) {
+        listed = true
+        return Response.json(
+          { error: { type: "idempotency_error" } },
+          { status: 400 }
+        )
+      }
+      requests.set(idempotency, fields.toString())
+      intent.metadata.cleo_operation = fields.get("metadata[cleo_operation]")!
+      intent.metadata.cleo_predecessor = fields.get(
+        "metadata[cleo_predecessor]"
+      )!
+      return intent
+    }
+    throw new Error(path)
+  })
+  const begin = (operation: string) =>
+    f.payer.action(api.billingPortalActions.beginSetup, { key: operation })
+  const results = await Promise.all([begin(key), begin(crypto.randomUUID())])
+  assert.equal(listed, true)
+  assert.equal(requests.size, 1)
+  assert.deepEqual(results[0], results[1])
+  assert.equal(intent.metadata.cleo_predecessor, "first")
+  assert.equal((await begin(key)).id, intent.id)
+  intent.status = "processing"
+  await assert.rejects(begin(key), /in progress/)
+  intent.status = "canceled"
+  await assert.rejects(begin(intent.metadata.cleo_operation), /setup has ended/)
+  listed = false
+  await assert.rejects(
+    begin(crypto.randomUUID()),
+    /Stripe integration unavailable/
+  )
+  intent.status = "requires_payment_method"
+  listed = false
+  intent.metadata.cleo_predecessor = "seti_other"
+  await assert.rejects(
+    begin(crypto.randomUUID()),
+    /Stripe integration unavailable/
+  )
+  intent.customer = "cus_bob"
+  await assert.rejects(begin(key), /history could not be verified/)
+  const posts = calls.filter((c) => c.method === "POST")
+  assert.equal(posts.length, 4)
+  assert.equal(
+    new Set(posts.map((c) => c.headers.get("Idempotency-Key"))).size,
+    1
   )
 })

@@ -23,7 +23,7 @@ process.env.DISCORD_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString(
 )
 process.env.STRIPE_SECRET_KEY = "sk_test_fixture"
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture"
-process.env.STRIPE_GUILD_PREMIUM_PRICE_ID = "price_premium"
+process.env.STRIPE_EXPECTED_ACCOUNT_ID = "acct_cleo_test"
 
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }))
 afterEach(() => mock.timers.reset())
@@ -82,6 +82,16 @@ async function fixture() {
     })
     await ctx.db.insert("guildBillingPrices", {
       stripePriceId: "price_premium",
+      sale: {
+        accountId: "acct_cleo_test",
+        terms: {
+          name: "Cleo Server Premium",
+          unitAmount: 499,
+          currency: "gbp",
+          interval: "month",
+          intervalCount: 1,
+        },
+      },
       stripeProductId: "prod_premium",
       enabled: true,
       updatedAt: now,
@@ -89,6 +99,7 @@ async function fixture() {
     return { userId, guildId, customerId }
   })
   const reservation = await t.mutation(internal.premiumPurchases.reserve, {
+    priceId: "price_premium",
     ...{ userId: ids.userId },
     discordUserId,
     discordGuildId,
@@ -955,7 +966,8 @@ test("due reconciliation excludes historical subscriptions and revoked Linked Ro
         )
       ).filter(
         (job) =>
-          job.name.endsWith("discordConnections:reconcile") && !seen.has(job._id)
+          job.name.endsWith("discordConnections:reconcile") &&
+          !seen.has(job._id)
       )
       if (!pending.length) return
       for (const job of pending) {

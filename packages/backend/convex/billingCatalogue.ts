@@ -1,3 +1,4 @@
+import { premiumTerms, maxPublishedOffers } from "./dbTables/guildBilling"
 import { ConvexError, v } from "convex/values"
 import { backendEnv } from "@workspace/env/backend"
 import {
@@ -58,7 +59,13 @@ export const authority = internalQuery({
 })
 export const mappings = internalQuery({
   args: { productId: v.string(), priceIds: v.array(v.string()) },
-  returns: v.array(v.object({ productId: v.string(), priceId: v.string() })),
+  returns: v.array(
+    v.object({
+      productId: v.string(),
+      priceId: v.string(),
+      published: v.boolean(),
+    })
+  ),
   handler: async (ctx, args) => {
     await requireStaff(ctx)
     if (args.priceIds.length > 100)
@@ -77,6 +84,9 @@ export const mappings = internalQuery({
       .map((row) => ({
         productId: row.stripeProductId,
         priceId: row.stripePriceId,
+        published:
+          !!row.sale &&
+          row.sale.accountId === backendEnv.STRIPE_EXPECTED_ACCOUNT_ID,
       }))
   },
 })
@@ -231,6 +241,16 @@ export const complete = internalMutation({
     outcome: v.union(
       v.object({
         result: v.string(),
+        product: v.optional(
+          v.object({ id: v.string(), name: v.string(), active: v.boolean() })
+        ),
+        sale: v.optional(
+          v.object({
+            priceId: v.string(),
+            productId: v.string(),
+            terms: v.union(premiumTerms, v.null()),
+          })
+        ),
         mapping: v.optional(
           v.object({ productId: v.string(), priceId: v.string() })
         ),
@@ -238,7 +258,7 @@ export const complete = internalMutation({
       v.object({ rejection: v.string() })
     ),
   },
-  returns: v.null(),
+  returns: v.union(v.null(), v.string()),
   handler: async (ctx, args) => {
     const user = await manager(ctx)
     const row = await operationByKey(ctx, user._id, args.key)
@@ -255,6 +275,77 @@ export const complete = internalMutation({
       )
     const { outcome } = args
     const mapping = "result" in outcome ? outcome.mapping : undefined
+    const published = () =>
+      ctx.db
+        .query("guildBillingPrices")
+        .withIndex("by_sale_account", (q) =>
+          q.eq("sale.accountId", row.accountId)
+        )
+        .take(maxPublishedOffers)
+    // Claim order, including same-millisecond claims, survives reversed completions.
+    const revision = row._creationTime
+    if ("result" in outcome && outcome.product) {
+      const product = outcome.product
+      for (const price of await published()) {
+        if (
+          !price.sale ||
+          price.stripeProductId !== product.id ||
+          price.updatedAt > revision
+        )
+          continue
+        await ctx.db.patch(price._id, {
+          updatedAt: revision,
+          sale: product.active
+            ? {
+                ...price.sale,
+                terms: { ...price.sale.terms, name: product.name },
+              }
+            : undefined,
+        })
+      }
+    }
+    if ("result" in outcome && outcome.sale) {
+      const sale = outcome.sale
+      const current = await ctx.db
+        .query("guildBillingPrices")
+        .withIndex("by_stripe_price_id", (q) =>
+          q.eq("stripePriceId", sale.priceId)
+        )
+        .unique()
+      let rejection: string | undefined
+      if (
+        !current ||
+        current.stripeProductId !== sale.productId ||
+        current.updatedAt > revision ||
+        (sale.terms && !current.enabled)
+      ) {
+        if (sale.terms || current?.stripeProductId === sale.productId)
+          rejection =
+            "Premium mapping missing or changed. Refresh the catalogue before changing availability."
+      } else if (
+        sale.terms &&
+        current.sale?.accountId !== row.accountId &&
+        (await published()).length >= maxPublishedOffers
+      ) {
+        rejection =
+          "Withdraw an existing Premium offer before publishing another."
+      } else {
+        await ctx.db.patch(current._id, {
+          sale: sale.terms
+            ? { accountId: row.accountId, terms: sale.terms }
+            : undefined,
+          updatedAt: revision,
+        })
+      }
+      if (rejection) {
+        await ctx.db.patch(row._id, {
+          rejection,
+          completedAt: Date.now(),
+          leaseUntil: 0,
+        })
+        return rejection
+      }
+    }
     if (mapping) {
       const current = await ctx.db
         .query("guildBillingPrices")

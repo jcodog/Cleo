@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { z } from "zod"
 import { v } from "convex/values"
 import { action, internalAction, type ActionCtx } from "./_generated/server"
-import { api, internal } from "./_generated/api"
+import { internal } from "./_generated/api"
 import { backendEnv } from "@workspace/env/backend"
 import { verifiedDiscordGuilds } from "./lib/communityDiscord"
 import { verifyBotCanAccessDiscordGuild } from "./actions/dashboard/discord/lib/restAccess"
@@ -65,41 +65,49 @@ async function purchaseAuthority(ctx: ActionCtx, discordGuildId: string) {
       : ("administrator" as const),
   }
 }
-export const offer = action({
-  args: { discordGuildId: v.string() },
-  returns: v.union(
-    v.null(),
-    v.object({
-      name: v.string(),
-      unitAmount: v.number(),
-      currency: v.string(),
-      interval: v.union(
-        v.literal("day"),
-        v.literal("week"),
-        v.literal("month"),
-        v.literal("year")
-      ),
-      intervalCount: v.number(),
-    })
-  ),
-  handler: async (ctx, args) => {
-    const view = await ctx.runQuery(api.premiumPurchases.view, args)
-    if (!view.guildPremium) return null
-    const { user } = await ctx.runQuery(
-      internal.premiumPurchases.billingUser,
-      {}
+async function readOpenSession(sessionId: string, customerId: string) {
+  const session = checkoutSession.parse(
+    await stripeRequest(`/checkout/sessions/${encodeURIComponent(sessionId)}`)
+  )
+  if (
+    session.id !== sessionId ||
+    session.customer !== customerId ||
+    session.status !== "open" ||
+    (session.ui_mode === "elements" && !session.client_secret) ||
+    session.expires_at * 1000 <= Date.now()
+  )
+    throw new Error(
+      "This checkout is no longer payable. Check My billing before trying again."
     )
-    const { price } = await ctx.runQuery(internal.premiumPurchases.context, {
-      userId: user._id,
-      discordGuildId: args.discordGuildId,
+  return session
+}
+
+async function sessionPrice(sessionId: string) {
+  const lines = z
+    .object({
+      data: z
+        .array(
+          z.object({
+            quantity: z.literal(1),
+            price: z.object({ id: z.string(), product: z.string() }),
+          })
+        )
+        .length(1),
+      has_more: z.literal(false),
     })
-    if (!price?.enabled) return null
-    return approvedCheckoutPrice(price.stripePriceId, price.stripeProductId)
-  },
-})
+    .parse(
+      await stripeRequest(
+        `/checkout/sessions/${encodeURIComponent(sessionId)}/line_items`
+      )
+    )
+  return lines.data[0]!.price
+}
+
 export const checkout = action({
   args: {
     discordGuildId: v.string(),
+    priceId: v.optional(v.string()),
+    resumeSessionId: v.optional(v.string()),
     announce: v.boolean(),
     displayRole: v.boolean(),
   },
@@ -116,22 +124,66 @@ export const checkout = action({
     const context = await ctx.runQuery(internal.premiumPurchases.context, {
       userId: account.user._id,
       discordGuildId: args.discordGuildId,
+      checkout: true,
+      priceId: args.priceId,
     })
-    if (
-      !context.guild ||
-      !context.price?.enabled ||
-      !backendEnv.CLEO_DASHBOARD_ORIGIN
-    )
+    const { pending } = context
+    if (!context.guild || !backendEnv.CLEO_DASHBOARD_ORIGIN)
       throw new Error("Guild Premium pricing is not configured.")
+    if (args.resumeSessionId && args.resumeSessionId !== pending?.sessionId)
+      throw new Error("This checkout has changed. Refresh Premium.")
+    let selected = context.price
+    let resumed: z.infer<typeof checkoutSession> | undefined
+    if (pending?.sessionId) {
+      if (!context.customer) throw new Error("Checkout customer unavailable.")
+      await verifyStripeAccount()
+      resumed = await readOpenSession(
+        pending.sessionId,
+        context.customer.stripeCustomerId
+      )
+      const line = await sessionPrice(resumed.id)
+      if (args.priceId && args.priceId !== line.id)
+        throw new Error("Reserved price mismatch.")
+      if (!pending.selection) {
+        const legacy = await ctx.runQuery(internal.premiumPurchases.context, {
+          userId: account.user._id,
+          discordGuildId: args.discordGuildId,
+          priceId: line.id,
+        })
+        selected = legacy.price
+      }
+      if (
+        selected?.stripePriceId !== line.id ||
+        selected.stripeProductId !== line.product
+      )
+        throw new Error("The reserved checkout uses a different price.")
+    }
+    if (
+      !selected?.enabled ||
+      (args.priceId && args.priceId !== selected.stripePriceId) ||
+      (pending?.selection &&
+        pending.selection.productId !== selected.stripeProductId) ||
+      (!pending &&
+        (!selected.sale ||
+          selected.sale.accountId !== backendEnv.STRIPE_EXPECTED_ACCOUNT_ID)) ||
+      (pending && !pending.selection && !pending.sessionId)
+    )
+      throw new Error("Select an available Premium price.")
     const origin = billingOrigin()
+    if (!resumed) await verifyStripeAccount()
     const price = await approvedCheckoutPrice(
-      context.price.stripePriceId,
-      context.price.stripeProductId
+      selected.stripePriceId,
+      selected.stripeProductId,
+      !!pending
     )
     const reservation = await ctx.runMutation(
       internal.premiumPurchases.reserve,
       {
-        ...args,
+        discordGuildId: args.discordGuildId,
+        announce: args.announce,
+        displayRole: args.displayRole,
+        priceId: selected.stripePriceId,
+        resumeKey: pending?.key,
         userId: account.user._id,
         discordUserId: account.discord.providerAccountId,
         purchaserKind: account.purchaserKind,
@@ -155,37 +207,16 @@ export const checkout = action({
       { clerkUserId: account.user.clerkUserId, stripeCustomerId: customerId }
     )
     if (reservation.sessionId) {
-      const session = checkoutSession.parse(
-        await stripeRequest(
-          `/checkout/sessions/${encodeURIComponent(reservation.sessionId)}`
+      const session =
+        resumed ?? (await readOpenSession(reservation.sessionId, customerId))
+      if (!resumed) {
+        const line = await sessionPrice(session.id)
+        if (
+          line.id !== selected.stripePriceId ||
+          line.product !== selected.stripeProductId
         )
-      )
-      if (
-        session.id !== reservation.sessionId ||
-        session.customer !== customerId ||
-        session.status !== "open" ||
-        (session.ui_mode === "elements" && !session.client_secret) ||
-        session.expires_at * 1000 <= Date.now()
-      )
-        throw new Error(
-          "This checkout is no longer payable. Check My billing before trying again."
-        )
-      const lines = z
-        .object({
-          data: z
-            .array(z.object({ price: z.object({ id: z.string() }) }))
-            .length(1),
-          has_more: z.literal(false),
-        })
-        .parse(
-          await stripeRequest(
-            `/checkout/sessions/${encodeURIComponent(session.id)}/line_items`
-          )
-        )
-      if (lines.data[0]?.price.id !== context.price.stripePriceId)
-        throw new Error(
-          "The reserved checkout uses a different price. Cancel it before starting again."
-        )
+          throw new Error("The reserved checkout uses a different price.")
+      }
       return {
         clientSecret:
           session.ui_mode === "elements" ? session.client_secret! : null,
@@ -224,7 +255,7 @@ export const checkout = action({
               String.fromCharCode(97 + parseInt(character, 16))
             )
             .join("")}`,
-          "line_items[0][price]": context.price.stripePriceId,
+          "line_items[0][price]": selected.stripePriceId,
           "line_items[0][quantity]": "1",
           "subscription_data[metadata][cleo_checkout]": reservation.key,
           "metadata[cleo_checkout]": reservation.key,
@@ -733,7 +764,7 @@ export const reconcile = internalAction({
           }
         }
       }
-      await ctx.runMutation(internal.premiumPurchases.apply, {
+      const evidence = {
         eventId: args.eventId,
         worker,
         subscriptionId: subscription.id,
@@ -752,7 +783,33 @@ export const reconcile = internalAction({
         testMode: true,
         paidInvoice,
         associatedInvoices,
-      })
+      }
+      const legacySession = await ctx.runMutation(
+        internal.premiumPurchases.apply,
+        evidence
+      )
+      if (legacySession) {
+        const session = checkoutSession
+          .extend({ subscription: z.string() })
+          .parse(
+            await stripeRequest(
+              `/checkout/sessions/${encodeURIComponent(legacySession)}`
+            )
+          )
+        const line = await sessionPrice(legacySession)
+        if (
+          session.id !== legacySession ||
+          session.customer !== subscription.customer ||
+          session.subscription !== subscription.id ||
+          line.id !== item.price.id ||
+          line.product !== item.price.product
+        )
+          throw new Error("Legacy subscription does not match its checkout.")
+        await ctx.runMutation(internal.premiumPurchases.apply, {
+          ...evidence,
+          verifiedLegacySession: legacySession,
+        })
+      }
       return null
     } finally {
       await ctx.runMutation(internal.premiumPurchases.release, {

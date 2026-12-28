@@ -143,21 +143,52 @@ window.addEventListener("config-fixture", (event) => {
 })
 let testGrant: { roles: string[]; expiresAt: number; reason: string } | null =
   null
+const premiumGuildName = params.has("workspaceGate")
+  ? cleoCommunity.name
+  : "Premium Guild"
+const monthlyOffer = {
+  priceId: "price_premium",
+  name: "Cleo Server Premium",
+  currency: "gbp",
+  interval: "month",
+  intervalCount: 1,
+  unitAmount: 499,
+}
+const annualOffer = {
+  ...monthlyOffer,
+  priceId: "price_annual",
+  interval: "year",
+  unitAmount: 4990,
+}
 let purchaseView = {
+  offers:
+    params.has("noOffer") ||
+    (location.pathname.startsWith("/staff/") &&
+      !params.has("published") &&
+      !params.has("multiOffer"))
+      ? []
+      : params.has("multiOffer")
+        ? [monthlyOffer, annualOffer]
+        : [monthlyOffer],
   pendingCheckout: params.has("pendingCheckout")
-    ? { sessionId: "cs_test_fixture", announce: true, displayRole: false }
+    ? {
+        sessionId: params.has("legacyWaiting") ? undefined : "cs_test_fixture",
+        priceId: params.has("pendingAnnual") ? annualOffer.priceId : undefined,
+        announce: true,
+        displayRole: false,
+      }
     : null,
-  configured: true,
+  configured: !params.has("checkoutDisabled"),
   canManageOwnBilling: true,
   communityPublishIdentity: false,
   guildPremium: {
-    name: "Premium Guild",
-    state: "expired",
+    name: premiumGuildName,
+    state: params.has("premiumActive") ? "active" : "expired",
     capabilities: params.has("premiumActive")
       ? ["guild.welcome.premium-style", "guild.twitch.premium-style"]
       : [],
     validUntil: params.has("premiumActive") ? Date.now() + 86400000 : 0,
-    canPurchase: true,
+    canPurchase: !params.has("cannotPurchase"),
   },
   subscriptions: params.has("existing")
     ? [
@@ -171,6 +202,11 @@ let purchaseView = {
       ]
     : [],
 }
+window.addEventListener("withdraw-annual", () => {
+  purchaseView = { ...purchaseView, offers: [monthlyOffer] }
+  window.dispatchEvent(new Event("fixture-update"))
+})
+
 export function communityQuery(path: string, args?: unknown) {
   if (
     path === "queries/dashboard/discord/install/context:getInstallSessionStatus"
@@ -397,6 +433,7 @@ export async function communityWrite(
           usageType: "licensed",
           active: true,
           approved: true,
+          published: purchaseView.offers.includes(monthlyOffer),
         },
         {
           id: "price_annual",
@@ -406,17 +443,10 @@ export async function communityWrite(
           intervalCount: 1,
           usageType: "licensed",
           active: true,
-          approved: false,
+          approved: params.has("multiOffer"),
+          published: purchaseView.offers.includes(annualOffer),
         },
       ],
-    }
-  if (path === "premiumActions:offer")
-    return {
-      name: "Cleo Server Premium",
-      unitAmount: 499,
-      currency: "gbp",
-      interval: "month",
-      intervalCount: 1,
     }
   calls.push({ path, args })
   if (
@@ -454,6 +484,18 @@ export async function communityWrite(
     if (params.has("uncertainCatalogue")) {
       sessionStorage.setItem("catalogue-fixture-attempt", JSON.stringify(args))
       throw new Error("Uncertain catalogue response")
+    }
+    const change = JSON.parse((args as { request: string }).request)
+    if (change.kind === "setPremiumSale") {
+      const offer =
+        change.priceId === annualOffer.priceId ? annualOffer : monthlyOffer
+      const rest = purchaseView.offers.filter(
+        (row) => row.priceId !== offer.priceId
+      )
+      purchaseView = {
+        ...purchaseView,
+        offers: change.published ? [...rest, offer] : rest,
+      }
     }
     return "prod_fixture"
   }
@@ -657,32 +699,37 @@ export async function communityWrite(
         .publishIdentity,
     }
   } else if (path === "premiumActions:checkout") {
+    const annual =
+      (args as { priceId?: string }).priceId === annualOffer.priceId
     return {
       sessionId: "cs_test_fixture",
-      clientSecret: "cs_test_fixture_secret_fixture",
+      clientSecret: annual
+        ? "cs_test_annual_secret_fixture"
+        : "cs_test_fixture_secret_fixture",
       expiresAt: params.has("expiredCheckout")
         ? Date.now() - 1
         : Date.now() + 1800000,
       offer: {
-        name: "Cleo Server Premium",
-        guildName: "Premium Guild",
+        ...(annual ? annualOffer : monthlyOffer),
+        guildName: premiumGuildName,
         email: "alice@example.com",
-        unitAmount: 499,
-        currency: "gbp",
-        interval: "month",
-        intervalCount: 1,
       },
     }
   } else if (path === "premiumActions:checkoutStatus") {
     if (params.has("statusError")) throw new Error("Status unavailable")
     return {
-      status: params.has("expiredCheckout") ? "expired" : "complete",
-      paymentStatus: params.has("asyncPayment")
-        ? "unpaid"
-        : params.has("freeCheckout")
-          ? "no_payment_required"
-          : "paid",
-      guildName: "Premium Guild",
+      status: params.has("expiredCheckout")
+        ? "expired"
+        : params.has("openCheckout")
+          ? "open"
+          : "complete",
+      paymentStatus:
+        params.has("asyncPayment") || params.has("openCheckout")
+          ? "unpaid"
+          : params.has("freeCheckout")
+            ? "no_payment_required"
+            : "paid",
+      guildName: premiumGuildName,
     }
   } else if (path === "premiumActions:cancelCheckout") {
     if (params.has("cancelError")) throw new Error("Expiration uncertain")

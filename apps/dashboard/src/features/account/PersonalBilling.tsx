@@ -36,7 +36,7 @@ export function PersonalBilling({ view }: { view: BillingView }) {
 
 function BillingSkeleton() {
   return (
-    <div role="status" className="mx-auto w-full max-w-7xl space-y-5 py-2">
+    <div role="status" className="mx-auto w-full max-w-4xl space-y-5 py-2">
       <span className="sr-only">Loading billing…</span>
       <Skeleton aria-hidden="true" className="h-8 w-40" />
       <Skeleton
@@ -65,6 +65,7 @@ function Billing({
   const [profile, setProfile] = useState<BillingProfile | null>(null)
   const [profileFailed, setProfileFailed] = useState(false)
   const [profileRevision, setProfileRevision] = useState(0)
+  const [loadedRevision, setLoadedRevision] = useState(0)
   const [pendingSetup, setPendingSetup] = useState<string | null>(null)
   const currentSetup = useRef<string | null>(null)
   const storageKey = `cleo:billing-setup:${clerkUserId}:${sessionId}`
@@ -89,12 +90,14 @@ function Billing({
         if (value.clerkUserId !== clerkUserId)
           throw new Error("Billing profile identity mismatch")
         if (active) {
+          setLoadedRevision(profileRevision)
           setProfile(value)
           setProfileFailed(false)
         }
       })
       .catch(() => {
         if (active) {
+          setLoadedRevision(profileRevision)
           setProfile(null)
           setProfileFailed(true)
         }
@@ -144,7 +147,7 @@ function Billing({
               ? "Payment method saved."
               : "Payment setup was not completed. Please try again."
           )
-          setProfileRevision((value) => value + 1)
+          refreshProfile()
         } else {
           setPendingSetup(setupIntentId)
           setNotice("Your bank is still confirming the payment method.")
@@ -189,21 +192,16 @@ function Billing({
   }
   if (!ledger || ledger.clerkUserId !== clerkUserId) return <BillingSkeleton />
   return (
-    <section className="mx-auto w-full max-w-7xl min-w-0 space-y-6 py-2 sm:py-4">
-      <header className="flex flex-wrap items-start justify-between gap-4">
+    <section className="mx-auto w-full max-w-4xl min-w-0 space-y-6 py-2 sm:py-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
         <div className="max-w-xl space-y-2">
-          <h1 className="font-heading text-2xl font-medium">
+          <h1 className="font-heading text-3xl font-semibold">
             {view === "subscriptions"
               ? "Subscriptions"
               : view === "payment-details"
                 ? "Payment methods"
                 : "Invoices"}
           </h1>
-          {view === "subscriptions" ? (
-            <p className="text-sm leading-6 text-muted-foreground">
-              Manage your community Premium subscriptions.
-            </p>
-          ) : null}
         </div>
         {view === "subscriptions" &&
         ledger.canManageBilling &&
@@ -246,6 +244,7 @@ function Billing({
       ) : null}
       {view === "payment-details" ? (
         <PaymentDetails
+          refreshing={loadedRevision !== profileRevision}
           profile={profile}
           loading={!profile && !profileFailed}
           failed={profileFailed}
@@ -301,9 +300,9 @@ function Billing({
                 return (
                   <article
                     key={subscription.id}
-                    className="space-y-5 py-6 first:pt-0"
+                    className="grid items-start gap-5 py-6 first:pt-0 md:grid-cols-[1.2fr_1fr] md:gap-x-10"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex flex-wrap items-start justify-between gap-4 md:col-span-2">
                       <div className="space-y-1">
                         <h2 className="font-heading text-lg font-medium">
                           {subscription.guildName ?? "Community unavailable"}
@@ -333,14 +332,14 @@ function Billing({
                           </p>
                         )}
                       </div>
-                      <span className="text-sm capitalize">
+                      <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium capitalize">
                         {(
                           stripeSubscription?.status ?? subscription.status
                         ).replaceAll("_", " ")}
                         {recognition?.testMode ? " · Test subscription" : ""}
                       </span>
                     </div>
-                    <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                    <dl className="grid gap-4 border-t pt-4 text-sm">
                       <div>
                         <dt className="text-muted-foreground">
                           {(stripeSubscription?.cancelAtPeriodEnd ??
@@ -354,15 +353,25 @@ function Billing({
                         <dd className="mt-1">
                           {new Date(
                             stripeSubscription?.periodEnd ?? subscription.endsAt
-                          ).toLocaleDateString()}
+                          ).toLocaleDateString(undefined, {
+                            dateStyle: "long",
+                          })}
                         </dd>
                       </div>
-                      <div>
-                        <dt className="text-muted-foreground">Last verified</dt>
-                        <dd className="mt-1">
-                          {new Date(subscription.reconciledAt).toLocaleString()}
-                        </dd>
-                      </div>
+                      {profileFailed ||
+                      (profile && stripeSubscription?.periodEnd == null) ? (
+                        <div>
+                          <dt className="text-muted-foreground">
+                            Last verified
+                          </dt>
+                          <dd className="mt-1">
+                            {new Date(subscription.reconciledAt).toLocaleString(
+                              undefined,
+                              { dateStyle: "medium", timeStyle: "short" }
+                            )}
+                          </dd>
+                        </div>
+                      ) : null}
                     </dl>
                     {subscription.paymentFailedAt ? (
                       <p className="text-sm text-amber-600 dark:text-amber-400">
@@ -375,7 +384,7 @@ function Billing({
                         <legend className="mb-3 text-sm font-medium">
                           Your recognition preferences
                         </legend>
-                        <label className="flex items-center gap-3 text-sm">
+                        <label className="flex flex-row-reverse items-center justify-between gap-3 text-sm">
                           <Switch
                             checked={recognition.announce}
                             aria-label={`Announce support for ${subscription.guildName ?? "community"}`}
@@ -391,7 +400,7 @@ function Billing({
                           />
                           Announce my support
                         </label>
-                        <label className="flex items-center gap-3 text-sm">
+                        <label className="flex flex-row-reverse items-center justify-between gap-3 text-sm">
                           <Switch
                             checked={recognition.displayRole}
                             aria-label={`Supporter role for ${subscription.guildName ?? "community"}`}
@@ -432,7 +441,7 @@ function Billing({
                   <h2 className="font-medium">
                     {subscription.items[0]?.name ?? "Subscription"}
                   </h2>
-                  <span className="text-sm capitalize">
+                  <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium capitalize">
                     {subscription.status.replaceAll("_", " ")}
                   </span>
                 </div>
@@ -455,7 +464,10 @@ function Billing({
                     {subscription.cancelAtPeriodEnd
                       ? "Scheduled to end"
                       : "Current period ends"}{" "}
-                    {new Date(subscription.periodEnd).toLocaleDateString()}
+                    {new Date(subscription.periodEnd).toLocaleDateString(
+                      undefined,
+                      { dateStyle: "long" }
+                    )}
                   </p>
                 ) : null}
               </article>

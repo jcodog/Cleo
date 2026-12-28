@@ -102,6 +102,9 @@ export const communityPreferences = defineTable({
   updatedAt: v.number(),
 }).index("by_guild", ["guildId"])
 export const premiumCheckouts = defineTable({
+  selection: v.optional(
+    v.object({ priceId: v.string(), productId: v.string() })
+  ),
   guildId: v.id("guilds"),
   userId: v.id("users"),
   discordUserId: v.string(),

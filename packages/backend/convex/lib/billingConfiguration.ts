@@ -23,9 +23,6 @@ export function billingConfiguration() {
     ...(!backendEnv.STRIPE_EXPECTED_ACCOUNT_ID
       ? ["STRIPE_EXPECTED_ACCOUNT_ID"]
       : []),
-    ...(!backendEnv.STRIPE_GUILD_PREMIUM_PRICE_ID
-      ? ["STRIPE_GUILD_PREMIUM_PRICE_ID"]
-      : []),
     ...(!backendEnv.STRIPE_WEBHOOK_SECRET ? ["STRIPE_WEBHOOK_SECRET"] : []),
     ...(invalidOriginSetting ? [invalidOriginSetting] : []),
   ]
