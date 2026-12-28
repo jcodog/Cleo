@@ -1068,14 +1068,17 @@ test("claim preflight rejects revoked capacity without provider verification, in
     await ctx.db.delete(runtime!._id)
     await ctx.db.patch(id, { lastAttemptAt: Date.now() - 400000 })
   })
-  assert.equal(
-    await t.query(internal.twitchTimers.claimContext, {
-      id,
-      revision: 1,
-      streamId: "100",
-    }),
-    null
-  )
+  const preflight = () =>
+    t.query(internal.twitchTimers.claimContext, { id, revision: 1, streamId: "100" })
+  assert.ok(await preflight(), "an absent heartbeat cannot block an authorized timer")
+  const { backendEnv } = await import("@workspace/env/backend")
+  const presence = backendEnv.TWITCH_CHAT_PRESENCE_ENABLED
+  try {
+    Object.defineProperty(backendEnv, "TWITCH_CHAT_PRESENCE_ENABLED", { value: "false" })
+    assert.equal(await preflight(), null, "the chat rollout switch still blocks sends")
+  } finally {
+    Object.defineProperty(backendEnv, "TWITCH_CHAT_PRESENCE_ENABLED", { value: presence })
+  }
   await t.mutation(internal.twitchTimers.session, {
     broadcasterId: "222",
     streamId: "101",

@@ -380,7 +380,7 @@ test("dashboard chat status requires a unique link to the subscribed broadcaster
   assert.equal(await status(), "notConnected")
 })
 
-test("chat activation fails closed without matching fresh runtime and broadcaster scopes", async (t) => {
+test("chat activation requires valid broadcaster scopes, not a worker heartbeat", async (t) => {
   const f = await fixture()
   const owner = f.t.withIdentity({ subject: "owner" })
   assert.equal(
@@ -405,15 +405,10 @@ test("chat activation fails closed without matching fresh runtime and broadcaste
     /identity mismatch/
   )
   await activateChat(t, f.t)
-  await f.t.run(async (ctx) => {
-    const runtime = (await ctx.db.query("twitchBotRuntime").collect())[0]!
-    await ctx.db.patch(runtime._id, { updatedAt: Date.now() - 100000 })
-  })
-  assert.equal(
-    await owner.action(api.twitchChatActions.retry, {}),
-    "runtimeUnavailable"
-  )
-  assert.equal(f.subscriptionRequests.length, 0)
+  assert.equal((await f.t.run((ctx) => ctx.db.query("twitchBotRuntime").collect())).length, 0)
+  assert.equal(await owner.action(api.twitchChatActions.retry, {}), "ready")
+  const created = f.subscriptionRequests.filter((request) => request.method === "POST").length
+  assert.equal(created, 1)
   await f.t.action(api.twitchChatActions.reportReadiness, {
     secret: "test-runtime-secret",
     clientId: "test-client",
@@ -430,7 +425,7 @@ test("chat activation fails closed without matching fresh runtime and broadcaste
   f.setClientId("test-client")
   f.setTokenId("111")
   assert.equal(await owner.action(api.twitchChatActions.retry, {}), "stale")
-  assert.equal(f.subscriptionRequests.length, 0)
+  assert.equal(f.subscriptionRequests.filter((request) => request.method === "POST").length, created)
   await assert.rejects(f.t.action(api.twitchChatActions.retry, {}), /signed in/)
 })
 
@@ -4093,4 +4088,46 @@ test("owner changes during provider verification cannot return a cached display 
     JSON.stringify(after).includes("private-owner-twitch-token"),
     false
   )
+})
+
+test("stream subscription repair stops after three retries or earlier recovery", async () => {
+  const f = await fixture()
+  await f.manager.mutation(internal.liveNotifications.save, {
+    ...config,
+    expectedBroadcasterId: "222",
+    expectedOwnerDiscordId: ownerDiscordId,
+  })
+  const row = (await f.t.run((ctx) =>
+    ctx.db.query("twitchEventSubscriptions").unique()
+  ))!
+  const subscription = row._id
+  const reconcile = (attempt: number) =>
+    f.t.action(internal.twitchEventSubActions.reconcile, {
+      subscription,
+      attempt,
+    })
+  const retries = async () =>
+    (
+      await f.t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    ).filter(
+      (job) =>
+        job.name.endsWith("twitchEventSubActions:reconcile") &&
+        job.args[0]?.attempt
+    ).length
+  f.setSubscriptionUnavailable(true)
+  for (const key of ["streamOnline", "streamOffline"]) {
+    await f.t.run((ctx) => ctx.db.patch(subscription, { key }))
+    const before = await retries()
+    for (let attempt = 0; attempt <= 3; attempt++) await reconcile(attempt)
+    assert.equal(await retries(), before + 3)
+    await f.t.run((ctx) => ctx.db.patch(subscription, { status: "ready" }))
+    await reconcile(1)
+    assert.equal(
+      (await f.t.run((ctx) => ctx.db.get(subscription)))?.status,
+      "ready"
+    )
+    assert.equal(await retries(), before + 3)
+  }
 })

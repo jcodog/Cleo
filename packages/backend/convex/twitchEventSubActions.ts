@@ -39,6 +39,13 @@ export const reconcile = internalAction({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    if (args.attempt) {
+      // A webhook or configuration change can finish repair during backoff.
+      const current = await ctx.runQuery(internal.twitchEventSub.subscription, {
+        subscription: args.subscription,
+      })
+      if (current?.status !== "providerUnavailable") return null
+    }
     const lease = randomUUID()
     const row = await ctx.runMutation(internal.twitchEventSub.acquire, {
       subscription: args.subscription,
@@ -80,10 +87,7 @@ export const reconcile = internalAction({
                 consumer,
               })
             : null
-          if (
-            !owner?.runtimeReady ||
-            backendEnv.TWITCH_CHAT_PRESENCE_ENABLED !== "true"
-          )
+          if (!owner || backendEnv.TWITCH_CHAT_PRESENCE_ENABLED !== "true")
             throw new EventSubProviderError("providerUnavailable")
           const source =
             owner.user &&
@@ -147,7 +151,9 @@ export const reconcile = internalAction({
         : {}),
     })
     if (
-      row.key === "chatMessage" &&
+      (row.key === "chatMessage" ||
+        row.key === "streamOnline" ||
+        row.key === "streamOffline") &&
       status === "providerUnavailable" &&
       (args.attempt ?? 0) < 3
     )

@@ -323,7 +323,6 @@ export function TimerEditor({
   }, [dirty])
   useEffect(() => {
     const deadlines = [
-      health?.botValidUntil,
       group?.diagnosticAt === undefined
         ? undefined
         : group.diagnosticAt + 90_000,
@@ -337,7 +336,7 @@ export function TimerEditor({
       Math.min(2_147_000_000, Math.max(0, expires - Date.now()))
     )
     return () => clearTimeout(timer)
-  }, [health?.botValidUntil, group?.diagnosticAt, now])
+  }, [group?.diagnosticAt, now])
   function patch(value: Partial<TimerConfiguration>) {
     const next = { ...draft, ...value }
     setDraft(next)
@@ -395,8 +394,8 @@ export function TimerEditor({
     ? "Disabled"
     : locked
       ? "Group locked"
-      : !health || !health.botReady || health.botValidUntil <= now
-        ? "Worker unavailable"
+      : !health || !health.activated
+        ? "Chat unavailable"
         : health.authorization !== "ready"
           ? "Needs authorization"
           : health.chat === "revoked"

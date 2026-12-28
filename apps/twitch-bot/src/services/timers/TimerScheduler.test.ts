@@ -724,7 +724,7 @@ for (const stage of ["claim", "live"] as const) {
         s.provider,
         "liveBroadcasters",
         async (...args: Parameters<TwitchApiService["liveBroadcasters"]>) => {
-          if (args[1].length === 1 && ++checks === 2) {
+          if (args[1].length === 1 && ++checks === 1) {
             entered()
             await held
           }
@@ -992,6 +992,8 @@ test("the shared live session fails closed on offline, reconciliation failure, d
   s.scheduler.configurationChanged(false)
   assert.equal(s.scheduler.liveSession("222"), undefined)
   s.scheduler.configurationChanged(true)
+  assert.equal(s.scheduler.liveSession("222"), undefined)
+  await s.scheduler.tick()
   assert.equal(s.scheduler.liveSession("222"), session)
   s.advance(1)
   s.live(false)
@@ -1003,6 +1005,8 @@ test("the shared live session fails closed on offline, reconciliation failure, d
   assert.equal(s.scheduler.liveSession("222")?.id, "100")
   assert.notEqual(s.scheduler.liveSession("222"), session)
   s.providerFailure(true)
+  s.scheduler.configurationChanged(false)
+  s.scheduler.configurationChanged(true)
   s.advance(300_000)
   await s.scheduler.tick()
   assert.equal(s.scheduler.liveSession("222"), undefined)
@@ -1121,17 +1125,7 @@ test("queued work rechecks fresh activity, shutdown, configuration and live stat
     await s.scheduler.tick()
     s.advance(300000)
     s.chat()
-    if (mode === "offline") {
-      let checks = 0
-      t.mock.method(
-        s.provider,
-        "liveBroadcasters",
-        async () =>
-          new Map(
-            ++checks === 1 ? [["222", { id: "100", startedAt: 900000 }]] : []
-          )
-      )
-    }
+    if (mode === "offline") s.live(false)
     const send = s.provider.sendChatMessage
     t.mock.method(
       s.provider,
@@ -1733,7 +1727,8 @@ test("100 broadcaster reconciliation isolates failures, rejects stale observatio
   const tick = s.scheduler.tick()
   await waiting
   await tick
-  assert.equal(seen.size, 100)
+  assert.equal(seen.size, 99)
+  assert.equal(seen.has("222"), false)
   assert.deepEqual(
     s.sent,
     ["first"],
@@ -1751,7 +1746,10 @@ test("100 broadcaster reconciliation isolates failures, rejects stale observatio
   )
   s.advance(30000)
   await s.scheduler.tick()
-  assert.ok(get.mock.callCount() >= 2)
+  assert.deepEqual(
+    new Set(get.mock.calls.at(-1)?.arguments[1]),
+    new Set(["301", "302"])
+  )
   s.activity.observe("301", "viewer", "fresh", s.now())
   assert.equal(s.activity.snapshot("301").count, 1)
   await s.scheduler.stop()
@@ -1969,6 +1967,8 @@ test("late offline persistence failures cannot deactivate newer event or reconci
       s.advance(1)
       await s.scheduler.lifecycle("222", true, s.now())
     } else {
+      s.scheduler.configurationChanged(false)
+      s.scheduler.configurationChanged(true)
       s.advance(300000)
       await s.scheduler.tick()
     }
@@ -1982,18 +1982,24 @@ test("late offline persistence failures cannot deactivate newer event or reconci
 
 test("idle subscription skips 240 page loads per hour and reconnect resumes from the watermark", async (t) => {
   const s = setup()
+  const streams = t.mock.method(s.provider, "liveBroadcasters")
+  const sessions = t.mock.method(s.convex, "timerSession")
   const pages = t.mock.method(s.convex, "timerPage")
   await s.scheduler.tick()
   for (let i = 0; i < 240; i++) {
     s.advance(15000)
     await s.scheduler.tick()
   }
+  assert.equal(streams.mock.callCount(), 1)
+  assert.equal(sessions.mock.callCount(), 1)
   assert.equal(pages.mock.callCount(), 1)
   s.scheduler.configurationChanged(false)
   await s.scheduler.tick()
   assert.equal(pages.mock.callCount(), 1)
   s.scheduler.configurationChanged()
   await s.scheduler.tick()
+  assert.equal(streams.mock.callCount(), 2)
+  assert.equal(sessions.mock.callCount(), 2)
   assert.equal(pages.mock.callCount(), 2)
   assert.equal(pages.mock.calls[1]!.arguments[0], 1000000)
   await s.scheduler.stop()
@@ -2187,5 +2193,91 @@ test("timer persistence cannot resurrect a pilot after offline and rejected evid
     )
   }
   assert.equal(streams.mock.callCount(), 0)
+  await s.scheduler.stop()
+})
+
+test("accepted offline clears a pending retry and rejected persistence retries only that broadcaster", async (t) => {
+  for (const accepted of [true, false]) {
+    const s = setup()
+    s.changes([group, { ...group, id: "other", broadcasterId: "333" }])
+    s.providerFailure(true)
+    await s.scheduler.tick()
+    s.providerFailure(false)
+    const streams = t.mock.method(
+      s.provider,
+      "liveBroadcasters",
+      async () => new Map()
+    )
+    t.mock.method(
+      s.convex,
+      "timerSession",
+      async (id: string) => id === "333" || accepted
+    )
+    await s.scheduler.lifecycle("333", false, s.now())
+    await s.scheduler.lifecycle("222", false, s.now())
+    s.advance(30000)
+    await s.scheduler.tick()
+    assert.deepEqual(
+      streams.mock.calls.map((call) => call.arguments[1]),
+      accepted ? [] : [["222"]]
+    )
+    await s.scheduler.stop()
+  }
+})
+
+test("a missed offline event stops a send and late Helix responses cannot supersede a newer stream", async (t) => {
+  for (const mode of ["offline", "new", "late", "declined"]) {
+    const s = setup()
+    await s.scheduler.tick()
+    s.advance(300000)
+    s.chat()
+    const next = { id: "101", startedAt: s.now() }
+    const streams = t.mock.method(s.provider, "liveBroadcasters", async () => {
+      if (mode === "late") {
+        s.scheduler.setMusicPilot("222")
+        s.advance(1)
+        await s.scheduler.lifecycle("222", true, s.now(), next)
+      }
+      return mode === "new" ? new Map([["222", next]]) : new Map()
+    })
+    const writes = t.mock.method(
+      s.convex,
+      "timerSession",
+      async () => mode !== "declined"
+    )
+    await s.scheduler.tick()
+    assert.deepEqual(s.sent, [])
+    assert.equal(writes.mock.callCount(), 1)
+    assert.equal(
+      s.scheduler.liveSession("222")?.id,
+      mode === "late" || mode === "new" ? "101" : undefined
+    )
+    s.advance(30000)
+    await s.scheduler.tick()
+    assert.equal(streams.mock.callCount(), mode === "declined" ? 2 : 1)
+    await s.scheduler.stop()
+  }
+})
+
+test("a music-only reconnect catches up once and retries a failed snapshot without writing timer sessions", async (t) => {
+  const s = setup()
+  s.changes([])
+  s.scheduler.setMusicPilot("222")
+  const streams = t.mock.method(s.provider, "liveBroadcasters")
+  const writes = t.mock.method(s.convex, "timerSession")
+  await s.scheduler.tick()
+  s.scheduler.configurationChanged(false)
+  s.scheduler.configurationChanged(true)
+  s.providerFailure(true)
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222"), undefined)
+  s.providerFailure(false)
+  s.advance(30000)
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  s.advance(3600000)
+  await s.scheduler.tick()
+  assert.equal(streams.mock.callCount(), 3)
+  assert.equal(writes.mock.callCount(), 0)
   await s.scheduler.stop()
 })

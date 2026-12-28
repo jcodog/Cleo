@@ -288,8 +288,7 @@ starts, concurrent retries share its idempotency key; timeouts and conflicts kee
 it fenced. A definitive Stripe parameter rejection releases it for a fresh retry.
 Uncertain expired reservations remain blocked until provider reconciliation.
 Recovery retries every five minutes initially, then hourly after attempt 12,
-until Stripe confirms expiry or a completed subscription is reconciled. Known
-subscriptions refresh every five minutes. Failed reconciliation always releases
+until Stripe confirms expiry or a completed subscription is reconciled. Known subscriptions reconcile on verified Stripe webhook delivery; there is no periodic subscription sweep. Failed reconciliation always releases
 its worker's lease so webhook retries can recover immediately. Subscriptions
 without Cleo checkout metadata are acknowledged without granting coverage;
 malformed managed subscriptions still fail closed. Invoices with incomplete pagination or
@@ -298,7 +297,7 @@ entitlements continue to use the existing Convex resolver.
 
 Subscription reconciliation now selects at most 20 indexed due records per
 batch. Failures remain due for a later retry; verified canceled, revoked and
-expired records leave the recurring queue. Before enabling this integration on
+expired records leave the operator recovery queue. Before enabling this integration on
 an existing deployment, initialize legacy billing records once. From
 `packages/backend`, on the intended development deployment, run:
 
@@ -308,7 +307,7 @@ bunx --no-install convex run premiumPurchases:backfillReconciliation '{}'
 
 This internal mutation processes 100 records at a time and schedules its own
 continuation. It is safe to repeat. `nextReconcileAt` is absent on legacy rows,
-numeric for scheduled work and `null` after verified terminal/expired state.
+numeric for operator recovery work and `null` after verified terminal/expired state.
 An expired legacy active row gets one provider reconciliation before leaving the
 queue. Run the equivalent migration in production only as part of a separately
 approved Production Release. No production migration was

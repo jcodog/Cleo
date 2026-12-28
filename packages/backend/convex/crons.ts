@@ -9,12 +9,6 @@ crons.interval(
   {}
 )
 crons.interval(
-  "Guild Premium Stripe reconciliation",
-  { minutes: 5 },
-  internal.premiumActions.reconcileKnown,
-  {}
-)
-crons.interval(
   "Discord native Linked Roles recovery",
   { minutes: 15 },
   internal.discordConnections.reconcile,

@@ -95,18 +95,12 @@ export async function roleEligibility(
     const subscription = consumer
       ? await ctx.db.get(consumer.subscription)
       : null
-    const runtime = await ctx.db
-      .query("twitchBotRuntime")
-      .withIndex("by_key", (q) => q.eq("key", "chat-v1"))
-      .unique()
     twitchActive =
       twitch.length === 1 &&
       !!subscription &&
       subscription.status === "ready" &&
       !chatRevoked(subscription) &&
-      subscription.broadcasterId === twitch[0]?.providerAccountId &&
-      !!runtime &&
-      runtime.updatedAt > now - 90000
+      subscription.broadcasterId === twitch[0]?.providerAccountId
     const paid = await ctx.db
       .query("paidCommunityActivations")
       .withIndex("by_user_recognition", (q) =>

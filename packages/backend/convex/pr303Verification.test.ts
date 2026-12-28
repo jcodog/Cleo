@@ -799,7 +799,7 @@ test("connecting to ready wakes chat role jobs on both EventSub settlement paths
   assert.equal(confirmed?.revision, 3)
 })
 
-test("shared runtime restore and expiry wake Twitch roles without healthy heartbeats", async () => {
+test("legacy worker heartbeats and queued expiry jobs do not write or awaken role jobs", async () => {
   const t = convexTest(schema, modules)
   const now = Date.now()
   await t.run(async (ctx) => {
@@ -895,13 +895,15 @@ test("shared runtime restore and expiry wake Twitch roles without healthy heartb
       args as { cursor?: string }
     )
   )
+  const unchanged = await t.run((ctx) => ctx.db.query("twitchBotRuntime").unique())
+  assert.equal(unchanged?.updatedAt, now - 100000)
   const restored = await t.run((ctx) =>
     ctx.db
       .query("communityRoleJobs")
       .withIndex("by_user", (q) => q.eq("discordUserId", discordUserId))
       .unique()
   )
-  assert.equal(restored?.revision, 2)
+  assert.equal(restored?.revision, 1)
   const unrelated = await t.run((ctx) =>
     ctx.db
       .query("communityRoleJobs")
@@ -920,7 +922,7 @@ test("shared runtime restore and expiry wake Twitch roles without healthy heartb
     botId: "111",
   })
   const healthy = await t.run((ctx) => ctx.db.get(restored!._id))
-  assert.equal(healthy?.revision, 2)
+  assert.equal(healthy?.revision, 1)
   assert.equal(healthy?.nextAt, PARKED_ROLE_JOB_AT)
   const expiredAt = Date.now() - 90000
   await t.run(async (ctx) => {
@@ -937,7 +939,9 @@ test("shared runtime restore and expiry wake Twitch roles without healthy heartb
     )
   )
   const expired = await t.run((ctx) => ctx.db.get(restored!._id))
-  assert.equal(expired?.revision, 3)
+  assert.equal(expired?.revision, 1)
+  assert.equal((await scheduled(t, "twitchChat:expireRuntime")).length, 0)
+  assert.equal((await scheduled(t, "twitchChat:wakeTwitchRoles")).length, 0)
   const unrelatedAfterExpiry = await t.run((ctx) =>
     ctx.db
       .query("communityRoleJobs")

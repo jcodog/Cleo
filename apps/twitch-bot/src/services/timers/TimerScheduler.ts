@@ -36,7 +36,7 @@ type Settlement = {
   retryAt: number
   context: { group: TimerRuntimeGroup; session: Session }
 }
-const RECONCILE_MS = 5 * 60_000
+const CLAIM_RETRY_MS = 5 * 60_000
 const PREPARED_FRESH_MS = 2_000
 
 export class TimerScheduler {
@@ -59,10 +59,20 @@ export class TimerScheduler {
   private dirty = true
 
   configurationChanged(connected = true) {
+    if (connected && !this.connected) {
+      // Re-establish provider state once after reconnect, never on a healthy tick.
+      const ids = new Set(this.broadcasters.keys())
+      if (this.musicPilot) ids.add(this.musicPilot)
+      for (const id of ids) {
+        this.generations.set(id, (this.generations.get(id) ?? 0) + 1)
+        if (this.broadcasters.has(id)) this.reconcileRetry.set(id, 0)
+        else this.reconcileRetry.delete(id)
+      }
+      if (this.musicPilot) this.musicPending = true
+    }
     this.connected = connected
     this.dirty = true
   }
-  private reconcileAt = 0
   private reconciliation?: Promise<void>
   private readonly reconcileRetry = new Map<string, number>()
   private timer?: ReturnType<typeof setTimeout>
@@ -161,11 +171,13 @@ export class TimerScheduler {
           : this.convex
               .timerSession(broadcasterId, receivedAt, signed, eventAt)
               .then((accepted) => {
-                if (signed && current()) {
-                  if (accepted) this.activate(broadcasterId, signed, observedAt)
-                  else
-                    this.reconcileRetry.set(broadcasterId, this.now() + 30_000)
+                if (!current()) return
+                if (!accepted) {
+                  this.reconcileRetry.set(broadcasterId, this.now() + 30_000)
+                  return
                 }
+                this.reconcileRetry.delete(broadcasterId)
+                if (signed) this.activate(broadcasterId, signed, observedAt)
               })
       )
         .catch(() => {
@@ -338,12 +350,9 @@ export class TimerScheduler {
   }
   private async reconcileDue(): Promise<void> {
     if (!this.reconciliation) {
-      const full = this.now() >= this.reconcileAt
-      const ids = full
-        ? [...this.broadcasters.keys()]
-        : [...this.reconcileRetry]
-            .filter(([id, at]) => at <= this.now() && this.hasBroadcaster(id))
-            .map(([id]) => id)
+      const ids = [...this.reconcileRetry]
+        .filter(([id, at]) => at <= this.now() && this.hasBroadcaster(id))
+        .map(([id]) => id)
       // Include the pilot once on activation/reconnect, never in periodic timer scans.
       if (
         this.musicPilot &&
@@ -353,13 +362,9 @@ export class TimerScheduler {
       )
         ids.push(this.musicPilot)
       if (!ids.length) return
-      const work = this.reconcile(ids)
-        .then(() => {
-          if (full) this.reconcileAt = this.now() + RECONCILE_MS
-        })
-        .finally(() => {
-          this.reconciliation = undefined
-        })
+      const work = this.reconcile(ids).finally(() => {
+        this.reconciliation = undefined
+      })
       this.reconciliation = work
     }
     // Yield to timer work while bounded-concurrency control-plane work continues.
@@ -397,7 +402,11 @@ export class TimerScheduler {
     const selected = new Set<string>()
     const due = [...this.activeGroups.values()]
       .filter((e) => {
-        if (e.dueAt > this.now() || selected.has(e.group.broadcasterId))
+        if (
+          e.dueAt > this.now() ||
+          this.reconcileRetry.has(e.group.broadcasterId) ||
+          selected.has(e.group.broadcasterId)
+        )
           return false
         selected.add(e.group.broadcasterId)
         return true
@@ -543,7 +552,10 @@ export class TimerScheduler {
       })
       if (this.sessions.has(group.broadcasterId))
         this.activeGroups.set(group.id, this.groups.get(group.id)!)
-      if (!previous && !this.sessions.has(group.broadcasterId))
+      if (
+        (!previous || previous.group.revision !== group.revision) &&
+        !this.sessions.has(group.broadcasterId)
+      )
         this.reconcileRetry.set(group.broadcasterId, 0)
     }
     if (changes.length) {
@@ -589,6 +601,7 @@ export class TimerScheduler {
       !this.stopped &&
       !this.signal.aborted &&
       this.connected &&
+      !this.reconcileRetry.has(entry.group.broadcasterId) &&
       this.groups.get(entry.group.id) === entry &&
       this.sessions.get(entry.group.broadcasterId) === session &&
       this.now() - this.refreshedAt <= TIMER_CONFIG_TTL_MS &&
@@ -618,7 +631,8 @@ export class TimerScheduler {
         session.id
       )
       if (!execution) {
-        if (this.valid(entry, session)) entry.dueAt = this.now() + RECONCILE_MS
+        if (this.valid(entry, session))
+          entry.dueAt = this.now() + CLAIM_RETRY_MS
         return
       }
       entry.executionId = execution.executionId
@@ -638,14 +652,30 @@ export class TimerScheduler {
       for (let admission = 0; admission < 2; admission++) {
         if (!this.valid(entry, session) || execution.expiresAt <= this.now())
           return
+        const observedAt = this.now()
         const live = (
           await this.api.liveBroadcasters(token, [group.broadcasterId])
         ).get(group.broadcasterId)
+        if (!this.valid(entry, session)) return
         if (live?.id !== session.id) {
           this.deactivate(group.broadcasterId)
-          this.reconcileRetry.set(group.broadcasterId, 0)
+          this.reconcileRetry.set(group.broadcasterId, this.now() + 30_000)
           state = "waitingForStream"
-          await this.convex.timerSession(group.broadcasterId, this.now(), live)
+          const generation = this.generations.get(group.broadcasterId)
+          const accepted = await this.convex.timerSession(
+            group.broadcasterId,
+            observedAt,
+            live
+          )
+          if (
+            accepted &&
+            !this.stopped &&
+            this.hasBroadcaster(group.broadcasterId) &&
+            generation === this.generations.get(group.broadcasterId)
+          ) {
+            this.reconcileRetry.delete(group.broadcasterId)
+            if (live) this.activate(group.broadcasterId, live, observedAt)
+          }
           return
         }
         state = "intervalPending"

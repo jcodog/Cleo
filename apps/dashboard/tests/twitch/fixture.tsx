@@ -79,8 +79,6 @@ const legacy = new URLSearchParams(location.search).has("legacy")
 let health = {
   ...(legacy ? {} : { clerkUserId: "fixture-clerk" }),
   activated: true,
-  botReady: true,
-  botValidUntil: Date.now() + (staleHealth ? 5000 : 90000),
   authorization: "ready",
   chat: "ready",
   checkedAt: Date.now(),
