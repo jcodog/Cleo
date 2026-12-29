@@ -301,10 +301,23 @@ export const settle = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.subscription)
-    if (!row || row.lease !== args.lease) return null
+    if (!row) return null
+    const stale = row.lease !== args.lease
+    // Stream revocation clears the lease while provider creation can still finish.
+    const orphaned =
+      stale &&
+      !row.lease &&
+      row.revision > args.revision &&
+      (row.key === "streamOnline" || row.key === "streamOffline") &&
+      (row.status === "revoked" || row.status === "providerUnavailable") &&
+      (args.status === "ready" || args.status === "connecting") &&
+      row.subscriptionId !== args.subscriptionId
     const rejected =
-      chatRevoked(row) && row.consumers.length > 0 && args.status !== "revoked"
-    if (rejected && args.subscriptionId)
+      !stale &&
+      chatRevoked(row) &&
+      row.consumers.length > 0 &&
+      args.status !== "revoked"
+    if ((orphaned || rejected) && args.subscriptionId)
       await ctx.scheduler.runAfter(
         0,
         internal.twitchEventSubActions.deleteRejected,
@@ -314,6 +327,7 @@ export const settle = internalMutation({
           callback: row.callback,
         }
       )
+    if (stale) return null
     const status =
       chatRevoked(row) && row.consumers.length
         ? "revoked"

@@ -502,7 +502,7 @@ export class TimerScheduler {
       ) {
         // A page can predate a signed online event even at the same revision.
         this.deactivate(group.broadcasterId)
-        this.reconcileRetry.set(group.broadcasterId, 0)
+        this.catchUp(group.broadcasterId)
       }
       if (
         group.broadcasterId === this.musicPilot &&

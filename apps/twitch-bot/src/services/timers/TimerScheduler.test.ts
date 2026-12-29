@@ -2361,3 +2361,30 @@ test("verification during an older snapshot preserves the new catch-up", async (
   assert.equal(streams.mock.callCount(), 2)
   await s.scheduler.stop()
 })
+
+test("an older offline lookup cannot consume a conflicting page's retry", async (t) => {
+  const s = setup()
+  await s.scheduler.tick()
+  s.advance(15000)
+  let release!: () => void
+  const lookup = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const streams = t.mock.method(s.provider, "liveBroadcasters")
+  streams.mock.mockImplementationOnce(async () => {
+    await lookup
+    return new Map()
+  })
+  const older = s.scheduler.lifecycle("222", true, s.now())
+  s.changes([{ ...group, sessionLive: false }])
+  s.providerFailure(true)
+  await s.scheduler.tick()
+  release()
+  await older
+  s.providerFailure(false)
+  s.advance(30000)
+  await s.scheduler.tick()
+  assert.equal(streams.mock.callCount(), 3)
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  await s.scheduler.stop()
+})

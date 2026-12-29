@@ -74,6 +74,8 @@ The local old Cleo-Kick receiver and old dashboard Kick router informed the cont
 
 ## Music command admission
 
-Set `REDIS_URL` only on the Twitch worker to share music limits across restarts and processes. Use a private Redis endpoint with TLS (`rediss://`) outside local testing. Keep credentials in the server secret store. Use persistence and a no-eviction policy so admission keys survive restarts and memory pressure. AOF with an every-second flush can lose recent writes on a crash.
+Set `REDIS_URL` only on the Twitch worker to share music limits across restarts and processes. Remote endpoints require TLS (`rediss://`). Plain `redis://` is accepted only on `localhost`, `127.0.0.1` or `[::1]`. Keep credentials in the server secret store. Use persistence and a no-eviction policy so admission keys survive restarts and memory pressure. AOF with an every-second flush can lose recent writes on a crash.
 
 When unset, limits remain in process. With Redis configured, eligible commands atomically reserve a 2-second channel cooldown, a 120-second message ID and, for valid song requests, a 60-second requester cooldown. Provider rate limits extend the channel cooldown. Redis receives IDs and TTLs only. Ordinary chat and unauthorized skips do not require a Redis connection. If admission fails, the worker drops the command without queuing it or falling back to local admission. In-flight work remains local to each process. Redis does not store playback, chat activity or configuration.
+
+To test the Lua scripts, start a disposable server on an unused loopback port in a separate terminal with `redis-server --bind 127.0.0.1 --port 16379 --save "" --appendonly no --dir "$(mktemp -d)"`. From `apps/twitch-bot`, run `node --import tsx --test tests/redisAdmission.integration.mjs`. Stop the server with Ctrl+C after the test. The test ignores `REDIS_URL` and requires an empty database.

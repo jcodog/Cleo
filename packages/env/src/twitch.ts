@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { createOptionalUrl, nodeEnv } from "./shared"
+import { createOptionalUrl, isLoopbackHostname, nodeEnv } from "./shared"
 
 const requiredText = z.string().trim().min(1)
 const userId = z.string().regex(/^[1-9]\d*$/)
@@ -45,6 +45,7 @@ export function resolveTwitchRuntimeEnv(
           const url = URL.parse(value)
           return (
             !!url?.hostname &&
+            (url.protocol === "rediss:" || isLoopbackHostname(url.hostname)) &&
             !url.search &&
             !url.hash &&
             /^\/?\d*$/.test(url.pathname)

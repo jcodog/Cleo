@@ -4244,3 +4244,48 @@ test("stream transport revocation and lost verification share a bounded repair b
   )
   assert.deepEqual(await jobs(), [1, 2, 3, 1])
 })
+
+test("stream revocation retires only a stale provider result that was not adopted", async () => {
+  const f = await fixture()
+  await f.manager.action(api.liveNotificationActions.update, config)
+  const row = (await f.t.run((ctx) =>
+    ctx.db.query("twitchEventSubscriptions").unique()
+  ))!
+  const subscription = row._id
+  const current = row.subscriptionId!
+  assert.ok(current)
+  await f.t.mutation(internal.twitchEventSub.acquire, {
+    subscription,
+    lease: "old",
+  })
+  await f.t.mutation(internal.twitchEventSub.webhookState, {
+    subscriptionId: current,
+    revoked: true,
+    reason: "notification_failures_exceeded",
+  })
+  const settle = (subscriptionId: string) =>
+    f.t.mutation(internal.twitchEventSub.settle, {
+      subscription,
+      lease: "old",
+      revision: row.revision,
+      status: "ready",
+      subscriptionId,
+    })
+  await settle(current)
+  for (const id of ["orphan", "adopted"]) {
+    f.externalSubscriptions.push({ ...f.externalSubscriptions[0]!, id })
+    await settle(id)
+  }
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(subscription)))?.status,
+    "providerUnavailable"
+  )
+  await f.t.run((ctx) =>
+    ctx.db.patch(subscription, { subscriptionId: "adopted", status: "ready" })
+  )
+  await flushImmediate(f.t)
+  assert.deepEqual(
+    f.externalSubscriptions.map((s) => s.id),
+    [current, "adopted"]
+  )
+})
