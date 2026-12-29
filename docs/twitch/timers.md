@@ -35,20 +35,20 @@ Timer-specific `streamOnline` and `streamOffline` consumers use the existing
 EventSub subscription identities and reference counting. They work without a
 Discord guild. Offline broadcasters have no active scheduler entries or chat
 activity records. Configuration remains editable. Startup reconciliation batches
-up to 100 broadcaster IDs per Get Streams request. A five-minute control-plane
-reconciliation repairs missed stream events. Up to ten
+up to 100 broadcaster IDs per Get Streams request. Healthy sessions use signed
+EventSub transitions, with one-time catch-up on startup, reconnect or a newly
+configured broadcaster. There is no five-minute stream sweep. Up to ten
 independent session updates run concurrently. Scheduling yields after 50 ms while
 reconciliation continues. Failed broadcasters retry after 30 seconds without
 blocking successful peers. Provider observations are never relabelled as fresh;
 expired observations require another Get Streams request.
 
-An unchanged stream observation updates only its observation timestamp within
-the same 15-minute bucket. Transitions and configuration/grant mutations still
-maintain lifecycle subscriptions. Crossing a bucket repairs missing memberships,
-revoked/failed subscriptions and abandoned leases through the existing reconciler.
-With regular five-minute observations, repair occurs by the next bucket observation,
-within 20 minutes of the last maintenance pass. Failed transactions do not advance
-the observation checkpoint. Grant expiry already schedules its own lifecycle refresh.
+An unchanged recovery observation updates only its timestamp within the same
+15-minute bucket. Transitions and configuration/grant mutations still maintain
+lifecycle subscriptions. Unavailable EventSub setup retries the affected
+subscription with bounded backoff. Grant expiry already schedules its own
+lifecycle refresh. A missed offline event is fenced by the provider check before
+a timer send; a missed online event needs provider redelivery or reconnect.
 Shared Discord consumers remain attached.
 
 `twitchTimerSessions` retains the provider stream ID, validated start time, live
@@ -222,7 +222,7 @@ deploy production services.
 components through an isolated test transport. It covers desktop and mobile
 platform switching, stale guild rejection, keyboard message ordering, invalid
 intervals, rejected create/edit/delete operations, revision conflicts, entitlement
-expiry and restoration, heartbeat expiry, stream transitions, first-save feedback,
+expiry and restoration, provider subscription transitions, stream transitions, first-save feedback,
 locked groups, all nine alerts, reduced motion, light/dark layouts, draft recovery
 through Twitch and Discord navigation, history, refresh, account isolation and
 revision conflicts. It writes

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { createOptionalUrl, nodeEnv } from "./shared"
+import { createOptionalUrl, isLoopbackHostname, nodeEnv } from "./shared"
 
 const requiredText = z.string().trim().min(1)
 const userId = z.string().regex(/^[1-9]\d*$/)
@@ -39,6 +39,19 @@ export function resolveTwitchRuntimeEnv(
   const schema = credentials
     .extend({
       TWITCH_BOOTSTRAP_BROADCASTER_USER_ID: userId.optional(),
+      REDIS_URL: z
+        .url({ protocol: /^rediss?$/ })
+        .refine((value) => {
+          const url = URL.parse(value)
+          return (
+            !!url?.hostname &&
+            (url.protocol === "rediss:" || isLoopbackHostname(url.hostname)) &&
+            !url.search &&
+            !url.hash &&
+            /^\/?\d*$/.test(url.pathname)
+          )
+        })
+        .optional(),
       TWITCH_MUSIC_PILOT_BROADCASTER_ID: userId.optional(),
       TWITCH_EVENTSUB_CALLBACK_URL: createOptionalUrl({
         nodeEnv: () => env.NODE_ENV,

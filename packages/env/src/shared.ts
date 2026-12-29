@@ -72,7 +72,7 @@ function resolveNodeEnv(value: OptionalUrlOptions["nodeEnv"]): NodeEnv {
     : "development"
 }
 
-function isLoopbackHostname(hostname: string): boolean {
+export function isLoopbackHostname(hostname: string): boolean {
   return (
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||

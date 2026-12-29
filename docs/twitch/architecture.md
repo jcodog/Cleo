@@ -55,7 +55,7 @@ The bot's separate grant requires `user:read:chat`, `user:write:chat`, `user:bot
 
 Chat presence uses `chat:<user>` consumers and `channel.chat.message` version 1, with broadcaster and bot IDs in its condition. Trusted Clerk sync and the authenticated Retry action validate current broadcaster identity, Client ID and `channel:bot` before changing membership. Complete Clerk snapshots remove stale Twitch metadata and consumers on unlink or identity replacement. Account deletion also removes owned Twitch consumers. Partial snapshots and provider outages do not delete linked identities. Authorization revocation persists independently of consumer membership and connection status, including after provider deletion. Public Retry and account Sync cannot clear it. Recovery requires a server-verified Twitch OIDC code and signed nonce bound to the authenticated Clerk user, linked broadcaster, application and revocation version. The single-use proof supports bounded provider retries; transport failures get bounded repair.
 
-The Convex-only `TWITCH_CHAT_PRESENCE_ENABLED` gate defaults off. Creation also requires a recent authenticated `chat-v1` runtime readiness report matching the configured Client ID and bot ID. The existing runtime maintenance loop sends this report after token and listener checks; it never scans desired subscriptions. Dashboard status separates broadcaster authorization, dedicated bot readiness, chat subscription state and announcement subscriptions. The bounded `twitchChatActions:migrate` backfills existing users without reauthorizing valid grants. See the [activation and rollback runbook](chatbot-rollout.md).
+The Convex-only `TWITCH_CHAT_PRESENCE_ENABLED` gate defaults off. Creation requires current provider authorization and a matching broadcaster and bot identity. The runtime maintains token and listener health locally; it does not send periodic Convex heartbeats. Dashboard status separates broadcaster authorization and chat and announcement subscription states. The bounded `twitchChatActions:migrate` backfills existing users without reauthorizing valid grants. See the [activation and rollback runbook](chatbot-rollout.md).
 
 ## Production workflow
 
@@ -71,3 +71,11 @@ Twitch activation and rollback run on the `cleo-prod` runner in the `twitch-prod
 - [GitHub contexts and environment variables](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 
 The local old Cleo-Kick receiver and old dashboard Kick router informed the control-plane/runtime split. Stats tracking remains outside Cleo. Twitch unlink reconciliation is implemented here; generic removal reconciliation for other providers remains separate work.
+
+## Music command admission
+
+Set `REDIS_URL` only on the Twitch worker to share music limits across restarts and processes. Remote endpoints require TLS (`rediss://`). Plain `redis://` is accepted only on `localhost`, `127.0.0.1` or `[::1]`. Keep credentials in the server secret store. Use persistence and a no-eviction policy so admission keys survive restarts and memory pressure. AOF with an every-second flush can lose recent writes on a crash.
+
+When unset, limits remain in process. With Redis configured, eligible commands atomically reserve a 2-second channel cooldown, a 120-second message ID and, for valid song requests, a 60-second requester cooldown. Provider rate limits extend the channel cooldown. Redis receives IDs and TTLs only. Ordinary chat and unauthorized skips do not require a Redis connection. If admission fails, the worker drops the command without queuing it or falling back to local admission. In-flight work remains local to each process. Redis does not store playback, chat activity or configuration.
+
+To test the Lua scripts, start a disposable server on an unused loopback port in a separate terminal with `redis-server --bind 127.0.0.1 --port 16379 --save "" --appendonly no --dir "$(mktemp -d)"`. From `apps/twitch-bot`, run `node --import tsx --test tests/redisAdmission.integration.mjs`. Stop the server with Ctrl+C after the test. The test ignores `REDIS_URL` and requires an empty database.

@@ -3524,8 +3524,6 @@ export declare const api: {
       {
         activated: boolean;
         authorization: string;
-        botReady: boolean;
-        botValidUntil: number;
         chat:
           | "disabled"
           | "connecting"
@@ -8490,7 +8488,6 @@ export declare const internal: {
           username?: string;
         }>;
         evidence: string;
-        runtimeReady: boolean;
         twitch: Array<{
           _creationTime: number;
           _id: Id<"linkedAccounts">;
@@ -8549,7 +8546,6 @@ export declare const internal: {
           userId: Id<"users">;
           username?: string;
         }>;
-        runtimeReady: boolean;
         twitch: Array<{
           _creationTime: number;
           _id: Id<"linkedAccounts">;
@@ -8819,7 +8815,11 @@ export declare const internal: {
     confirmationFailed: FunctionReference<
       "mutation",
       "internal",
-      { subscription: Id<"twitchEventSubscriptions"> },
+      {
+        repairAttempt?: number;
+        subscription: Id<"twitchEventSubscriptions">;
+        subscriptionId?: string;
+      },
       null
     >;
     dispatchAuthority: FunctionReference<
@@ -9031,7 +9031,12 @@ export declare const internal: {
     confirmSubscription: FunctionReference<
       "action",
       "internal",
-      { attempt: number; subscription: Id<"twitchEventSubscriptions"> },
+      {
+        attempt: number;
+        repairAttempt?: number;
+        subscription: Id<"twitchEventSubscriptions">;
+        subscriptionId?: string;
+      },
       null
     >;
     deleteRejected: FunctionReference<

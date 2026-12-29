@@ -1,4 +1,5 @@
 import type { EventPayload } from "@workspace/shared/twitchEventSub"
+import { redisAdmission } from "./redisAdmission"
 import { parseCommand } from "./parseCommand"
 
 export type Track = {
@@ -15,6 +16,8 @@ export type MusicPlayer = {
 }
 
 type Options = {
+  redisUrl?: string
+  signal?: AbortSignal
   broadcasterId?: string
   botId: string
   getPlayer: (onRateLimit: (delayMs: number) => void) => Promise<MusicPlayer>
@@ -123,6 +126,11 @@ export async function handleCommand(
 }
 
 export function createMusicCommandHandler(options: Options) {
+  const shared =
+    options.redisUrl && options.broadcasterId
+      ? redisAdmission(options.redisUrl, options.broadcasterId, options.signal)
+      : undefined
+  let pauseMs = 0
   const seen = new Map<string, number>()
   const cooldowns = new Map<string, number>()
   let busy = false
@@ -130,12 +138,14 @@ export function createMusicCommandHandler(options: Options) {
 
   const getPlayer = () =>
     options.getPlayer((delayMs) => {
+      pauseMs = Math.max(pauseMs, delayMs)
       nextCommandAt = Math.max(nextCommandAt, performance.now() + delayMs)
     })
 
   return async (
     event: EventPayload<"chatMessage">,
-    now = performance.now()
+    now = performance.now(),
+    current?: () => boolean
   ): Promise<string | null> => {
     if (
       !options.broadcasterId ||
@@ -148,25 +158,46 @@ export function createMusicCommandHandler(options: Options) {
     if (!command || (command.type === "skip" && !canSkip(event))) return null
     if (busy || now < nextCommandAt) return null
 
-    for (const [id, expires] of seen) {
-      if (expires <= now) seen.delete(id)
-    }
-    if (seen.has(event.message_id)) return null
-
-    if (command.type === "request") {
-      for (const [id, expires] of cooldowns) {
-        if (expires <= now) cooldowns.delete(id)
-      }
-      if (cooldowns.has(event.chatter_user_id)) return null
-      if (command.query.length <= maxQueryLength)
-        cooldowns.set(event.chatter_user_id, now + 60_000)
-    }
-
-    seen.set(event.message_id, now + 120_000)
     busy = true
-    nextCommandAt = now + 2_000
     try {
-      return await handleCommand(event, { ...options, getPlayer })
+      if (shared) {
+        const requester =
+          command.type === "request" ? event.chatter_user_id : undefined
+        if (
+          options.signal?.aborted ||
+          !(await shared.admit(
+            event.message_id,
+            requester,
+            command.type === "request" && command.query.length <= maxQueryLength
+          )) ||
+          (current && !current())
+        )
+          return null
+      } else {
+        for (const [id, expires] of seen) {
+          if (expires <= now) seen.delete(id)
+        }
+        if (seen.has(event.message_id)) return null
+
+        if (command.type === "request") {
+          for (const [id, expires] of cooldowns) {
+            if (expires <= now) cooldowns.delete(id)
+          }
+          if (cooldowns.has(event.chatter_user_id)) return null
+          if (command.query.length <= maxQueryLength)
+            cooldowns.set(event.chatter_user_id, now + 60_000)
+        }
+
+        seen.set(event.message_id, now + 120_000)
+      }
+      nextCommandAt = now + 2_000
+      pauseMs = 0
+      const reply = await handleCommand(event, { ...options, getPlayer })
+      if (shared && pauseMs) await shared.pause(pauseMs)
+      return reply
+    } catch {
+      // An ambiguous admission may already have committed. Never replay it.
+      return null
     } finally {
       busy = false
     }

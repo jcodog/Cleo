@@ -59,10 +59,13 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     const path = join(directory, "state.json")
     const config = { ...runtimeEnv(store.path, path), TWITCH_WEBHOOK_PORT: 0 }
     const calls: string[] = []
+    const paths: string[] = []
     let timerCalls = 0
     const request: typeof fetch = async (input, init) => {
       if (init?.body && String(init.body).includes("twitchTimerActions:"))
         timerCalls++
+      if (init?.body && String(input).includes("/api/action"))
+        paths.push(JSON.parse(String(init.body)).path)
       calls.push(String(input))
       return runtimeHttp()(input, init)
     }
@@ -77,8 +80,9 @@ test("client startup, token maintenance, local health, clean shutdown and failur
     assert.ok(calls.every((url) => !url.includes("subscriptions")))
     assert.equal(
       calls.filter((url) => url.includes("convex")).length - timerCalls,
-      3
+      1
     )
+    assert.ok(!paths.includes("twitchChatActions:reportReadiness"))
     assert.equal(client.webhook.isListening, false)
     hasWork = true
     const recovery = new TwitchClient(config, silentLogger, request)
@@ -121,23 +125,11 @@ test("client startup, token maintenance, local health, clean shutdown and failur
           warnings.push(message)
         },
       },
-      async (input, init) => {
-        if (
-          String(input).includes("/api/action") &&
-          JSON.parse(String(init?.body)).path ===
-            "twitchChatActions:reportReadiness"
-        )
-          throw new Error("temporary provider failure")
-        return request(input, init)
-      }
+      request
     )
     await degraded.run(reportAbort.signal)
-    assert.deepEqual(warnings, [
-      "Twitch control-plane readiness unavailable",
-      "Moderation refresh unavailable",
-      "Twitch control-plane readiness unavailable",
-      "Twitch control-plane readiness unavailable",
-    ])
+    assert.deepEqual(warnings, ["Moderation refresh unavailable"])
+    assert.ok(!paths.includes("twitchChatActions:reportReadiness"))
     assert.ok(refresh.mock.callCount() > 0)
     assert.equal(JSON.parse(await readFile(path, "utf8")).state, "stopped")
     const failed = new TwitchClient(config, silentLogger, async () => {

@@ -15,6 +15,10 @@ await build({
   },
   outdir: dist,
   bundle: true,
+  // Bundled ioredis uses CommonJS to load Node built-ins.
+  banner: {
+    js: 'import { createRequire as createBundleRequire } from "node:module"; const require = createBundleRequire(import.meta.url);',
+  },
   format: "esm",
   platform: "node",
   target: "node24",

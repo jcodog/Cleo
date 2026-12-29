@@ -64,9 +64,7 @@ async function synchronize(
   if (context.chatState === "revoked") return "revoked"
   return backendEnv.TWITCH_CHAT_PRESENCE_ENABLED !== "true"
     ? "activationRequired"
-    : !context.runtimeReady
-      ? "runtimeUnavailable"
-      : (await ctx.runQuery(internal.twitchChat.context, { userId })).chatState
+    : (await ctx.runQuery(internal.twitchChat.context, { userId })).chatState
 }
 export const syncUser = internalAction({
   args: {
@@ -86,7 +84,6 @@ export const syncUser = internalAction({
       [
         "unavailable",
         "configurationUnavailable",
-        "runtimeUnavailable",
       ].includes(status) &&
       attempt < 3
     )

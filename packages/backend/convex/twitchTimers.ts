@@ -16,7 +16,7 @@ import {
 } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { requireCurrentUser } from "./lib/auth"
-import { chatAccount, chatEvidence, runtimeReady } from "./twitchChat"
+import { chatAccount, chatEvidence } from "./twitchChat"
 import { chatRevoked } from "./lib/twitchRevocation"
 import {
   timerFields,
@@ -558,11 +558,7 @@ async function authorized(
   twitch: Doc<"linkedAccounts">
   evidence: string
 } | null> {
-  if (
-    backendEnv.TWITCH_CHAT_PRESENCE_ENABLED !== "true" ||
-    !(await runtimeReady(ctx))
-  )
-    return null
+  if (backendEnv.TWITCH_CHAT_PRESENCE_ENABLED !== "true") return null
   const accounts = await chatAccount(ctx, group.userId)
   const twitch = accounts.twitch[0],
     discord = accounts.discord[0]
@@ -796,7 +792,7 @@ export const session = internalMutation({
         args.startedAt! <= previous.startedAt)
     )
       return false
-    // Normal five-minute observations only renew evidence. Crossing a 15-minute
+    // Repeated recovery observations only renew evidence. Crossing a 15-minute
     // bucket retains bounded repair even if configuration never changes.
     if (
       previous &&

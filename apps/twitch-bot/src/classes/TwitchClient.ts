@@ -71,6 +71,8 @@ export class TwitchClient {
       pilot && pilot !== config.TWITCH_BOT_USER_ID
         ? createMusicCommandHandler({
             broadcasterId: pilot,
+            redisUrl: config.REDIS_URL,
+            signal: this.shutdown.signal,
             botId: config.TWITCH_BOT_USER_ID,
             getPlayer: async (onRateLimit) => {
               const admitted = grant
@@ -119,7 +121,7 @@ export class TwitchClient {
                 grant === admitted &&
                 !this.shutdown.signal.aborted &&
                 this.timers.liveSession(event.broadcaster_user_id) === session
-              const reply = await music(event)
+              const reply = await music(event, undefined, current)
               if (!reply || !current()) return
 
               try {
@@ -210,7 +212,8 @@ export class TwitchClient {
       logger,
       activity,
       config.TWITCH_BOT_USER_ID,
-      this.timers.lifecycle.bind(this.timers)
+      this.timers.lifecycle.bind(this.timers),
+      this.timers.catchUp.bind(this.timers)
     )
   }
   async run(signal: AbortSignal): Promise<void> {
@@ -244,7 +247,6 @@ export class TwitchClient {
       await this.webhook.start(this.config.TWITCH_WEBHOOK_PORT)
       await this.webhook.recoverPending()
       await state("ready")
-      let readinessFailed = !(await this.reportReadiness())
       this.timers.configurationChanged(false)
       const startWatch = () =>
         this.convex.watch(
@@ -265,7 +267,7 @@ export class TwitchClient {
       this.timers.start()
       this.logger.info("Twitch runtime ready")
       while (!signal.aborted) {
-        // Token maintenance and readiness reporting. No subscription lifecycle work.
+        // Token maintenance and local process health. No subscription lifecycle work.
         await delay(30000, undefined, { signal })
         await this.auth.maintain()
         if (!MODERATION_ROLLOUT_LOCKED)
@@ -280,8 +282,6 @@ export class TwitchClient {
           watchFailed = false
           closeWatch = startWatch()
         }
-        readinessFailed = !(await this.reportReadiness())
-        if (readinessFailed) readinessFailed = !(await this.reportReadiness())
         // Recover durable pre-send work while the watch is down, or when the
         // connected watch still reports pending receipts.
         if (pending || !watchConnected)
@@ -328,19 +328,6 @@ export class TwitchClient {
         this.logger.info("Twitch runtime stopped")
       }
       signal.removeEventListener("abort", abort)
-    }
-  }
-  private async reportReadiness(): Promise<boolean> {
-    // Compatible with a runtime-first rollout and temporary control-plane outages.
-    try {
-      await this.convex.reportReadiness(
-        this.config.TWITCH_CLIENT_ID,
-        this.config.TWITCH_BOT_USER_ID
-      )
-      return true
-    } catch {
-      this.logger.warn("Twitch control-plane readiness unavailable")
-      return false
     }
   }
 }

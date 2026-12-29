@@ -17,7 +17,7 @@ function text(node: ReactNode): string {
   return React.Children.toArray(node.props.children).map(text).join(" ")
 }
 
-test("chat status separates authoritative subscription and bot readiness from OAuth and handles safe Retry", async (t) => {
+test("chat status separates authoritative subscription from OAuth and handles safe Retry", async (t) => {
   const globals = globalThis as typeof globalThis & { React?: typeof React }
   const previousReact = globals.React
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
@@ -38,8 +38,6 @@ test("chat status separates authoritative subscription and bot readiness from OA
     | {
         clerkUserId: string
         activated: boolean
-        botReady: boolean
-        botValidUntil: number
         chat: "ready" | "revoked" | "notConnected"
         authorization: string
         lastVerifiedAt?: number
@@ -89,19 +87,15 @@ test("chat status separates authoritative subscription and bot readiness from OA
   status = {
     clerkUserId: "test",
     activated: false,
-    botReady: false,
-    botValidUntil: 0,
     chat: "notConnected",
     authorization: "ready",
   }
-  assert.match(text(render()), /Verified.*Readiness unavailable.*Not connected/)
+  assert.match(text(render()), /Verified.*Not connected/)
   assert.doesNotMatch(text(render()), /Chat connected/)
   assert.match(text(render()), /awaiting service activation/)
   status = {
     ...status,
     activated: true,
-    botReady: true,
-    botValidUntil: Date.now() + 100000,
     chat: "ready",
   }
   assert.match(text(render()), /Chat connected/)
@@ -152,7 +146,6 @@ test("chat status separates authoritative subscription and bot readiness from OA
   await consent?.props.onClick?.()
   assert.deepEqual(navigations, [outcome])
   slots = []
-  status = { ...status, botValidUntil: Date.now() - 1 }
-  assert.match(text(render()), /Readiness unavailable/)
+  assert.doesNotMatch(text(render()), /Readiness unavailable|Dedicated Cleo bot/)
   for (const effect of effects) effect()?.()
 })

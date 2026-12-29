@@ -1,6 +1,5 @@
 "use client"
 
-import { useExpired } from "../app-shell/useExpired"
 import { useState } from "react"
 import type { FunctionReturnType } from "convex/server"
 import { useAction } from "convex/react"
@@ -39,9 +38,7 @@ export function ChatConnection({
   const beginConsent = useAction(api.twitchConsentActions.begin)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<string | null>(null)
-  const expired = useExpired(status?.botValidUntil)
   if (!status) return <p>Loading chatbot status…</p>
-  const botReady = status.botReady && status.botValidUntil > 0 && !expired
   async function retryConnection() {
     setBusy(true)
     setResult(null)
@@ -92,14 +89,6 @@ export function ChatConnection({
             ? `. Last verified ${new Date(status.lastVerifiedAt).toLocaleString()} (stale)`
             : null}
         </dd>
-        <dt className="text-muted-foreground">Dedicated Cleo bot</dt>
-        <dd
-          className={
-            botReady ? "text-emerald-800 dark:text-emerald-300" : undefined
-          }
-        >
-          {botReady ? "Ready" : "Readiness unavailable"}
-        </dd>
         <dt className="text-muted-foreground">Chat subscription</dt>
         <dd
           className={
@@ -109,14 +98,6 @@ export function ChatConnection({
           }
         >
           {chatLabels[status.chat]}
-        </dd>
-        <dt className="text-muted-foreground">Twitch Chat Bots list</dt>
-        <dd>Cleo can’t confirm whether Twitch lists the bot.</dd>
-        <dt className="text-muted-foreground">Last authorization check</dt>
-        <dd>
-          {status.checkedAt
-            ? new Date(status.checkedAt).toLocaleString()
-            : "Not yet verified"}
         </dd>
       </dl>
       {!status.activated && (

@@ -388,7 +388,8 @@ test("Twitch retains confirmed display only across refresh and navigation", asyn
   await expect(page.getByText("Linked account synchronized")).toBeVisible()
   await expect(page.getByText("Chat connected")).toBeVisible()
   await page.clock.fastForward(6000)
-  await expect(page.getByText("Readiness unavailable")).toBeVisible()
+  await expect(page.getByText("Chat connected")).toBeVisible()
+  await expect(page.getByText("Readiness unavailable")).toHaveCount(0)
   await page.evaluate(() =>
     dispatchEvent(
       new CustomEvent("timer-fixture", {
@@ -398,6 +399,16 @@ test("Twitch retains confirmed display only across refresh and navigation", asyn
   )
   await expect(page.getByText(/Authorization revoked/)).toBeVisible()
   await expect(page.getByText("Chat connected")).toHaveCount(0)
+})
+
+test("enabled timers show unavailable chat when activation is off", async ({
+  page,
+}) => {
+  await page.goto("/twitch/timers?inactive")
+  await page.getByRole("button", { name: /Community links/ }).click()
+  await expect(
+    page.getByText("Runtime details: Chat unavailable", { exact: true })
+  ).toBeVisible()
 })
 
 test("legacy chat status is never restored under a broadcaster after reload", async ({
@@ -430,13 +441,13 @@ test("legacy chat status is never restored under a broadcaster after reload", as
   await expect(page.getByText("Chat connected")).toBeVisible()
 })
 
-test("a failed Twitch verification after reload cannot extend cached bot readiness", async ({
+test("a failed Twitch verification after reload retains confirmed subscription state", async ({
   page,
 }) => {
   await page.clock.install()
   await page.goto("/twitch")
   const bot = page.getByRole("region", { name: "Chatbot connection" })
-  const ready = bot.getByText("Ready", { exact: true })
+  const ready = bot.getByText("Chat connected", { exact: true })
   await expect(ready).toBeVisible()
   await page.evaluate(() =>
     history.replaceState(null, "", "/twitch?refreshing")
@@ -459,7 +470,8 @@ test("a failed Twitch verification after reload cannot extend cached bot readine
   ).toBeVisible()
   await expect(ready).toBeVisible()
   await page.clock.fastForward(31000)
-  await expect(bot.getByText("Readiness unavailable")).toBeVisible()
+  await expect(ready).toBeVisible()
+  await expect(bot.getByText("Readiness unavailable")).toHaveCount(0)
 })
 
 test("alerts refreshes the connection without renewing old chat evidence", async ({
@@ -489,7 +501,7 @@ test("alerts refreshes the connection without renewing old chat evidence", async
   await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 
-test("health expires without another query and live lifecycle labels preserve message-zero rotation", async ({
+test("stale diagnostics do not gate configured chat and live lifecycle labels preserve message-zero rotation", async ({
   page,
 }) => {
   await page.clock.install()
@@ -497,7 +509,7 @@ test("health expires without another query and live lifecycle labels preserve me
   await page.getByRole("button", { name: /Community links/ }).click()
   await page.clock.fastForward(6000)
   await expect(
-    page.getByText("Runtime details: Worker unavailable", { exact: true })
+    page.getByText("Runtime details: Live, waiting for worker verification", { exact: true })
   ).toBeVisible()
   await page.goto("/twitch/timers?offline")
   await page.getByRole("button", { name: /Community links/ }).click()

@@ -42,7 +42,8 @@ export class TwitchWebhookServer {
       online: boolean,
       eventAt: number,
       stream?: { id: string; startedAt: number }
-    ) => Promise<void>
+    ) => Promise<void>,
+    private readonly subscriptionVerified?: (broadcasterId: string) => void
   ) {}
   async handle(request: Request, now = Date.now()): Promise<Response> {
     if (this.stopping) return new Response(null, { status: 503 })
@@ -132,6 +133,12 @@ export class TwitchWebhookServer {
       if (this.pending.size >= 256) return new Response(null, { status: 503 })
       if (type === "webhook_callback_verification") {
         if (!value.challenge) return new Response(null, { status: 400 })
+        const broadcaster = value.subscription.condition.broadcaster_user_id
+        if (
+          broadcaster &&
+          (route.key === "streamOnline" || route.key === "streamOffline")
+        )
+          this.subscriptionVerified?.(broadcaster)
         const task = this.convex
           .subscriptionState(
             value.subscription.id,
