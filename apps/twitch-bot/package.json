@@ -30,6 +30,7 @@
     "@workspace/typescript-config": "workspace:*",
     "convex": "^1.52.0",
     "esbuild": "^0.28.2",
+    "ioredis": "6.2.0",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "zod": "^4.6.7"

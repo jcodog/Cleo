@@ -295,23 +295,29 @@ malformed managed subscriptions still fail closed. Invoices with incomplete pagi
 more than ten payments fail closed for manual reconciliation. Subscription
 entitlements continue to use the existing Convex resolver.
 
-Subscription reconciliation now selects at most 20 indexed due records per
-batch. Failures remain due for a later retry; verified canceled, revoked and
-expired records leave the operator recovery queue. Before enabling this integration on
-an existing deployment, initialize legacy billing records once. From
-`packages/backend`, on the intended development deployment, run:
+Stripe webhooks drive reconciliation. There is no scheduled Stripe sweep.
+For recovery, confirm the intended development deployment and a Stripe test key
+(`sk_test_`). From `packages/backend`, initialize legacy rows once if needed.
 
 ```sh
 bunx --no-install convex run premiumPurchases:backfillReconciliation '{}'
 ```
 
-This internal mutation processes 100 records at a time and schedules its own
-continuation. It is safe to repeat. `nextReconcileAt` is absent on legacy rows,
-numeric for operator recovery work and `null` after verified terminal/expired state.
-An expired legacy active row gets one provider reconciliation before leaving the
-queue. Run the equivalent migration in production only as part of a separately
-approved Production Release. No production migration was
-performed during development. No new environment variables are required.
+The backfill schedules its own 100-row pages. It only initializes missing
+`nextReconcileAt` values. Canceled, revoked and incomplete_expired rows receive
+`null`. All other legacy rows become due immediately, including expired active
+rows. It makes no provider requests. After the backfill finishes, or whenever
+due subscriptions need manual recovery, run
+
+```sh
+bunx --no-install convex run premiumActions:reconcileKnown '{}'
+```
+
+This internal action only runs with a test key. It claims up to 20 due rows,
+reserves them for five minutes and schedules another batch after a full page.
+Check the resulting subscription states and due dates. Failed rows can be
+retried by invoking the action again after their reservation expires.
+Production migration requires separate approval.
 
 Native Linked Roles recovery selects only active pending or failed publications;
 permanently revoked history is excluded by index. Unknown refund/dispute events

@@ -401,6 +401,16 @@ test("Twitch retains confirmed display only across refresh and navigation", asyn
   await expect(page.getByText("Chat connected")).toHaveCount(0)
 })
 
+test("enabled timers show unavailable chat when activation is off", async ({
+  page,
+}) => {
+  await page.goto("/twitch/timers?inactive")
+  await page.getByRole("button", { name: /Community links/ }).click()
+  await expect(
+    page.getByText("Runtime details: Chat unavailable", { exact: true })
+  ).toBeVisible()
+})
+
 test("legacy chat status is never restored under a broadcaster after reload", async ({
   page,
 }) => {

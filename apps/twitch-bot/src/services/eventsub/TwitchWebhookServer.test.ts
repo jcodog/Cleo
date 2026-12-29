@@ -46,6 +46,30 @@ test("signed dense emote chat reaches activity and chat routing without a backen
   )
   assert.equal(activity.snapshot("222").count, 1)
 })
+test("signed stream verification requests catch-up only for the affected broadcaster", async () => {
+  const ids: string[] = []
+  const f = fixture(undefined, undefined, undefined, (id) => ids.push(id))
+  for (const type of ["stream.online", "stream.offline"]) {
+    const response = await f.server.handle(
+      request(
+        {
+          subscription: {
+            id: "stream",
+            type,
+            version: "1",
+            condition: { broadcaster_user_id: "222" },
+          },
+          challenge: "verify",
+        },
+        { type: "webhook_callback_verification" }
+      )
+    )
+    assert.equal(await response.text(), "verify")
+  }
+  assert.deepEqual(ids, ["222", "222"])
+  await f.server.stop()
+})
+
 test("verified stream lifecycle uses the existing listener without consuming Discord dispatch", async () => {
   const events: {
     online: boolean
@@ -336,7 +360,8 @@ function request(
 function fixture(
   activity?: ChatActivity,
   botId?: string,
-  lifecycle?: ConstructorParameters<typeof TwitchWebhookServer>[6]
+  lifecycle?: ConstructorParameters<typeof TwitchWebhookServer>[6],
+  verified?: (id: string) => void
 ) {
   const receipts = new Set<string>()
   const calls: unknown[] = []
@@ -383,7 +408,8 @@ function fixture(
     silentLogger,
     activity,
     botId,
-    lifecycle
+    lifecycle,
+    verified
   )
   return {
     server,

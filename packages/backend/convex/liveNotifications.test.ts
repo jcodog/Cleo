@@ -4131,3 +4131,116 @@ test("stream subscription repair stops after three retries or earlier recovery",
     assert.equal(await retries(), before + 3)
   }
 })
+
+test("Twitch roles use matching authorized chat evidence without a runtime row", async (t) => {
+  const f = await fixture()
+  await activateChat(t, f.t)
+  await f.t
+    .withIdentity({ subject: "owner" })
+    .action(api.twitchChatActions.retry, {})
+  const { roleEligibility } = await import("./lib/cleoRoleEligibility")
+  await f.t.run(async (ctx) => {
+    assert.equal(await ctx.db.query("twitchBotRuntime").first(), null)
+    const row = (await ctx.db.query("twitchEventSubscriptions").unique())!
+    const role = async () =>
+      (await roleEligibility(ctx, ownerDiscordId)).twitchBotUser
+    assert.equal(await role(), "eligible")
+    await ctx.db.patch(row._id, { broadcasterId: "333" })
+    assert.equal(await role(), "notEligible")
+    await ctx.db.patch(row._id, {
+      broadcasterId: row.broadcasterId,
+      status: "revoked",
+    })
+    assert.equal(await role(), "notEligible")
+    await ctx.db.patch(row._id, { status: "ready", authorizationRevoked: true })
+    assert.equal(await role(), "notEligible")
+  })
+})
+
+test("stream transport revocation and lost verification share a bounded repair budget", async () => {
+  const f = await fixture()
+  await f.manager.mutation(internal.liveNotifications.save, {
+    ...config,
+    expectedBroadcasterId: "222",
+    expectedOwnerDiscordId: ownerDiscordId,
+  })
+  const row = (await f.t.run((ctx) =>
+    ctx.db.query("twitchEventSubscriptions").unique()
+  ))!
+  const subscription = row._id
+  const jobs = async () =>
+    (
+      await f.t.run((ctx) =>
+        ctx.db.system.query("_scheduled_functions").collect()
+      )
+    )
+      .filter(
+        (job) =>
+          job.name.endsWith("twitchEventSubActions:reconcile") &&
+          job.args[0]?.attempt
+      )
+      .map((job) => job.args[0].attempt)
+  const revoke = (reason: string) =>
+    f.t.mutation(internal.twitchEventSub.webhookState, {
+      subscriptionId: "provider",
+      revoked: true,
+      reason,
+    })
+  await f.t.run((ctx) =>
+    ctx.db.patch(subscription, { subscriptionId: "provider", status: "ready" })
+  )
+  await revoke("notification_failures_exceeded")
+  await revoke("notification_failures_exceeded")
+  assert.deepEqual(await jobs(), [1])
+  f.setSubscriptionUnavailable(true)
+  for (const attempt of [1, 2, 3]) {
+    await f.t.mutation(internal.twitchEventSub.acquire, {
+      subscription,
+      lease: "lease",
+    })
+    await f.t.mutation(internal.twitchEventSub.settle, {
+      subscription,
+      lease: "lease",
+      revision: (await f.t.run((ctx) => ctx.db.get(subscription)))!.revision,
+      status: "connecting",
+      subscriptionId: "provider",
+    })
+    await f.t.action(internal.twitchEventSubActions.confirmSubscription, {
+      subscription,
+      attempt: 2,
+      subscriptionId: "obsolete",
+    })
+    assert.equal(
+      (await f.t.run((ctx) => ctx.db.get(subscription)))?.status,
+      "connecting"
+    )
+    await revoke("webhook_callback_verification_failed")
+    await f.t.action(internal.twitchEventSubActions.confirmSubscription, {
+      subscription,
+      attempt: 2,
+      subscriptionId: "provider",
+      repairAttempt: attempt,
+    })
+    assert.equal(
+      (await f.t.run((ctx) => ctx.db.get(subscription)))?.status,
+      "providerUnavailable"
+    )
+  }
+  assert.deepEqual(await jobs(), [1, 2, 3])
+  await f.t.run((ctx) =>
+    ctx.db.patch(subscription, { key: "streamOffline", status: "ready" })
+  )
+  await revoke("webhook_callback_verification_failed")
+  assert.deepEqual(await jobs(), [1, 2, 3, 1])
+  await revoke("authorization_revoked")
+  await revoke("notification_failures_exceeded")
+  await f.t.action(internal.twitchEventSubActions.reconcile, {
+    subscription,
+    attempt: 1,
+  })
+  assert.equal(
+    (await f.t.run((ctx) => ctx.db.get(subscription)))?.status,
+    "revoked"
+  )
+  assert.deepEqual(await jobs(), [1, 2, 3, 1])
+})

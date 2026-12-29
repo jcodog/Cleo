@@ -8815,7 +8815,11 @@ export declare const internal: {
     confirmationFailed: FunctionReference<
       "mutation",
       "internal",
-      { subscription: Id<"twitchEventSubscriptions"> },
+      {
+        repairAttempt?: number;
+        subscription: Id<"twitchEventSubscriptions">;
+        subscriptionId?: string;
+      },
       null
     >;
     dispatchAuthority: FunctionReference<
@@ -9027,7 +9031,12 @@ export declare const internal: {
     confirmSubscription: FunctionReference<
       "action",
       "internal",
-      { attempt: number; subscription: Id<"twitchEventSubscriptions"> },
+      {
+        attempt: number;
+        repairAttempt?: number;
+        subscription: Id<"twitchEventSubscriptions">;
+        subscriptionId?: string;
+      },
       null
     >;
     deleteRejected: FunctionReference<

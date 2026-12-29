@@ -975,6 +975,7 @@ test("a backend session change fences cached work and a rejected begin never rea
   await s.scheduler.tick()
   assert.deepEqual(s.sent, [])
   assert.deepEqual(s.settled, [false])
+  t.mock.method(s.provider, "liveBroadcasters", async () => new Map())
   s.changes([{ ...group, sessionLive: false }])
   s.advance(15000)
   await s.scheduler.tick()
@@ -2278,6 +2279,85 @@ test("a music-only reconnect catches up once and retries a failed snapshot witho
   s.advance(3600000)
   await s.scheduler.tick()
   assert.equal(streams.mock.callCount(), 3)
+  s.scheduler.catchUp("222")
+  await s.scheduler.tick()
+  assert.equal(streams.mock.callCount(), 4)
   assert.equal(writes.mock.callCount(), 0)
+  await s.scheduler.stop()
+})
+
+test("repeated reconnects coalesce and drain one batch per tick", async (t) => {
+  const s = setup()
+  const sessions = t.mock.method(s.convex, "timerSession")
+  const rows = Array.from({ length: 101 }, (_, i) => ({
+    ...group,
+    id: String(i),
+    broadcasterId: String(222 + i),
+  }))
+  s.changes(rows.slice(0, 100))
+  await s.scheduler.tick()
+  s.changes(rows.slice(100))
+  await s.scheduler.tick()
+  assert.equal(sessions.mock.callCount(), 101)
+  for (let i = 0; i < 3; i++) {
+    s.scheduler.configurationChanged(false)
+    s.scheduler.configurationChanged(true)
+  }
+  await s.scheduler.tick()
+  assert.equal(sessions.mock.callCount(), 201)
+  await s.scheduler.tick()
+  assert.equal(sessions.mock.callCount(), 202)
+  s.scheduler.catchUp("222")
+  s.scheduler.catchUp("222")
+  s.scheduler.catchUp("unknown")
+  await s.scheduler.tick()
+  await s.scheduler.tick()
+  assert.equal(sessions.mock.callCount(), 203)
+  assert.equal(sessions.mock.calls.at(-1)?.arguments[0], "222")
+  await s.scheduler.stop()
+})
+
+test("a delayed same-revision offline page rechecks a newer live session once", async (t) => {
+  const s = setup()
+  s.live(false)
+  await s.scheduler.tick()
+  s.advance(15000)
+  s.scheduler.configurationChanged()
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  t.mock.method(s.convex, "timerPage", async () => {
+    await pending
+    return {
+      groups: [{ ...group, sessionLive: false }],
+      cursor: null,
+      startedAt: s.now(),
+    }
+  })
+  const page = s.scheduler.tick()
+  s.live(true)
+  await s.scheduler.lifecycle("222", true, s.now())
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  const checks = t.mock.method(s.provider, "liveBroadcasters")
+  release()
+  await page
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  assert.equal(checks.mock.callCount(), 1)
+  await s.scheduler.stop()
+})
+
+test("verification during an older snapshot preserves the new catch-up", async (t) => {
+  const s = setup()
+  const streams = t.mock.method(s.provider, "liveBroadcasters")
+  streams.mock.mockImplementationOnce(async () => {
+    s.scheduler.catchUp("222")
+    return new Map()
+  })
+  await s.scheduler.tick()
+  await s.scheduler.tick()
+  assert.equal(s.scheduler.liveSession("222")?.id, "100")
+  assert.equal(streams.mock.callCount(), 2)
   await s.scheduler.stop()
 })

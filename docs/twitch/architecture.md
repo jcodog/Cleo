@@ -71,3 +71,9 @@ Twitch activation and rollback run on the `cleo-prod` runner in the `twitch-prod
 - [GitHub contexts and environment variables](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
 
 The local old Cleo-Kick receiver and old dashboard Kick router informed the control-plane/runtime split. Stats tracking remains outside Cleo. Twitch unlink reconciliation is implemented here; generic removal reconciliation for other providers remains separate work.
+
+## Music command admission
+
+Set `REDIS_URL` only on the Twitch worker to share music limits across restarts and processes. Use a private Redis endpoint with TLS (`rediss://`) outside local testing. Keep credentials in the server secret store. Use persistence and a no-eviction policy so admission keys survive restarts and memory pressure. AOF with an every-second flush can lose recent writes on a crash.
+
+When unset, limits remain in process. With Redis configured, eligible commands atomically reserve a 2-second channel cooldown, a 120-second message ID and, for valid song requests, a 60-second requester cooldown. Provider rate limits extend the channel cooldown. Redis receives IDs and TTLs only. Ordinary chat and unauthorized skips do not require a Redis connection. If admission fails, the worker drops the command without queuing it or falling back to local admission. In-flight work remains local to each process. Redis does not store playback, chat activity or configuration.

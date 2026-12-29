@@ -124,3 +124,28 @@ test("operator redirects require explicit localhost HTTP and are separate from E
     )
   }
 })
+
+test("Redis is optional and only accepts server Redis URLs without disclosing credentials", () => {
+  assert.equal(resolveTwitchRuntimeEnv(runtime).REDIS_URL, undefined)
+  for (const url of [
+    "redis://127.0.0.1:16379",
+    "rediss://user:private@redis.example:6380/1",
+  ]) {
+    assert.equal(
+      resolveTwitchRuntimeEnv({ ...runtime, REDIS_URL: url }).REDIS_URL,
+      url
+    )
+  }
+  for (const url of [
+    "",
+    "https://private@host",
+    "redis://host/private",
+    "redis://host?password=private",
+    "redis://host#private",
+  ]) {
+    assert.throws(
+      () => resolveTwitchRuntimeEnv({ ...runtime, REDIS_URL: url }),
+      { message: "Invalid Twitch environment: REDIS_URL" }
+    )
+  }
+})

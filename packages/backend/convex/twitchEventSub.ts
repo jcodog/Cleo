@@ -444,13 +444,24 @@ export const webhookState = internalMutation({
       (row.consumers.length || (row.key === "chatMessage" && args.revoked)) &&
       (args.revoked || !chatRevoked(row))
     ) {
+      const stream = row.key === "streamOnline" || row.key === "streamOffline"
+      if (stream && row.status === "revoked") return null
       const repairable =
         args.revoked &&
-        row.key === "chatMessage" &&
+        (row.key === "chatMessage" || stream) &&
         [
           "notification_failures_exceeded",
           "webhook_callback_verification_failed",
         ].includes(args.reason ?? "")
+      // Pending verification already has a bounded confirmation chain. A
+      // failed challenge must not start another chain with a fresh budget.
+      if (
+        stream &&
+        repairable &&
+        row.status === "connecting" &&
+        args.reason === "webhook_callback_verification_failed"
+      )
+        return null
       const authorizationRevoked =
         row.key === "chatMessage" && args.revoked && !repairable
       const status = args.revoked
@@ -473,6 +484,9 @@ export const webhookState = internalMutation({
               consent: undefined,
             }
           : {}),
+        ...(stream && args.revoked
+          ? { lease: undefined, leaseExpiresAt: undefined }
+          : {}),
         subscriptionId: args.subscriptionId,
         status,
         failure: args.revoked
@@ -487,27 +501,49 @@ export const webhookState = internalMutation({
         status,
         authorizationRevoked ? true : row.authorizationRevoked
       )
-      if (repairable)
+      if (
+        repairable &&
+        (row.status !== "providerUnavailable" || row.failure !== args.reason)
+      )
         await ctx.scheduler.runAfter(
           30000,
           internal.twitchEventSubActions.reconcile,
-          { subscription: row._id }
+          { subscription: row._id, attempt: 1 }
         )
     }
     return null
   },
 })
 export const confirmationFailed = internalMutation({
-  args: { subscription: v.id("twitchEventSubscriptions") },
+  args: {
+    subscription: v.id("twitchEventSubscriptions"),
+    subscriptionId: v.optional(v.string()),
+    repairAttempt: v.optional(v.number()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.subscription)
-    if (row?.status === "connecting")
+    if (
+      row?.status === "connecting" &&
+      row.subscriptionId === args.subscriptionId &&
+      row.consumers.length
+    ) {
       await ctx.db.patch(row._id, {
         status: "providerUnavailable",
         failure: "verificationStatusUnavailable",
         updatedAt: Date.now(),
       })
+      const attempt = args.repairAttempt ?? 0
+      if (
+        attempt < 3 &&
+        ["streamOnline", "streamOffline", "chatMessage"].includes(row.key)
+      )
+        await ctx.scheduler.runAfter(
+          30000 * 2 ** attempt,
+          internal.twitchEventSubActions.reconcile,
+          { subscription: row._id, attempt: attempt + 1 }
+        )
+    }
     return null
   },
 })

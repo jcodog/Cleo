@@ -71,6 +71,8 @@ export class TwitchClient {
       pilot && pilot !== config.TWITCH_BOT_USER_ID
         ? createMusicCommandHandler({
             broadcasterId: pilot,
+            redisUrl: config.REDIS_URL,
+            signal: this.shutdown.signal,
             botId: config.TWITCH_BOT_USER_ID,
             getPlayer: async (onRateLimit) => {
               const admitted = grant
@@ -119,7 +121,7 @@ export class TwitchClient {
                 grant === admitted &&
                 !this.shutdown.signal.aborted &&
                 this.timers.liveSession(event.broadcaster_user_id) === session
-              const reply = await music(event)
+              const reply = await music(event, undefined, current)
               if (!reply || !current()) return
 
               try {
@@ -210,7 +212,8 @@ export class TwitchClient {
       logger,
       activity,
       config.TWITCH_BOT_USER_ID,
-      this.timers.lifecycle.bind(this.timers)
+      this.timers.lifecycle.bind(this.timers),
+      this.timers.catchUp.bind(this.timers)
     )
   }
   async run(signal: AbortSignal): Promise<void> {

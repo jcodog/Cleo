@@ -58,17 +58,21 @@ export class TimerScheduler {
   private connected = true
   private dirty = true
 
+  // An older in-flight snapshot cannot satisfy a new gap in stream delivery.
+  catchUp(id: string) {
+    if (!this.hasBroadcaster(id)) return
+    this.generations.set(id, (this.generations.get(id) ?? 0) + 1)
+    if (this.broadcasters.has(id)) this.reconcileRetry.set(id, 0)
+    else this.reconcileRetry.delete(id)
+    if (id === this.musicPilot) this.musicPending = true
+  }
+
   configurationChanged(connected = true) {
     if (connected && !this.connected) {
       // Re-establish provider state once after reconnect, never on a healthy tick.
       const ids = new Set(this.broadcasters.keys())
       if (this.musicPilot) ids.add(this.musicPilot)
-      for (const id of ids) {
-        this.generations.set(id, (this.generations.get(id) ?? 0) + 1)
-        if (this.broadcasters.has(id)) this.reconcileRetry.set(id, 0)
-        else this.reconcileRetry.delete(id)
-      }
-      if (this.musicPilot) this.musicPending = true
+      for (const id of ids) this.catchUp(id)
     }
     this.connected = connected
     this.dirty = true
@@ -350,14 +354,18 @@ export class TimerScheduler {
   }
   private async reconcileDue(): Promise<void> {
     if (!this.reconciliation) {
-      const ids = [...this.reconcileRetry]
-        .filter(([id, at]) => at <= this.now() && this.hasBroadcaster(id))
-        .map(([id]) => id)
+      // Drain at most one Helix batch per tick, including after a reconnect.
+      const ids: string[] = []
+      for (const [id, at] of this.reconcileRetry) {
+        if (at <= this.now() && this.hasBroadcaster(id)) ids.push(id)
+        if (ids.length === 100) break
+      }
       // Include the pilot once on activation/reconnect, never in periodic timer scans.
       if (
         this.musicPilot &&
         this.musicPending &&
         (this.reconcileRetry.get(this.musicPilot) ?? 0) <= this.now() &&
+        ids.length < 100 &&
         !ids.includes(this.musicPilot)
       )
         ids.push(this.musicPilot)
@@ -488,7 +496,14 @@ export class TimerScheduler {
         continue
       }
       const previous = this.groups.get(group.id)
-      if (group.sessionLive === false) this.deactivate(group.broadcasterId)
+      if (
+        group.sessionLive === false &&
+        this.sessions.has(group.broadcasterId)
+      ) {
+        // A page can predate a signed online event even at the same revision.
+        this.deactivate(group.broadcasterId)
+        this.reconcileRetry.set(group.broadcasterId, 0)
+      }
       if (
         group.broadcasterId === this.musicPilot &&
         !this.broadcasters.has(group.broadcasterId)

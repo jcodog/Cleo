@@ -166,7 +166,12 @@ export const reconcile = internalAction({
       await ctx.scheduler.runAfter(
         5000,
         internal.twitchEventSubActions.confirmSubscription,
-        { subscription: args.subscription, attempt: 0 }
+        {
+          subscription: args.subscription,
+          subscriptionId,
+          attempt: 0,
+          repairAttempt: args.attempt,
+        }
       )
     return null
   },
@@ -208,7 +213,12 @@ export const deleteRejected = internalAction({
   },
 })
 export const confirmSubscription = internalAction({
-  args: { subscription: v.id("twitchEventSubscriptions"), attempt: v.number() },
+  args: {
+    subscription: v.id("twitchEventSubscriptions"),
+    subscriptionId: v.optional(v.string()),
+    attempt: v.number(),
+    repairAttempt: v.optional(v.number()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const row = await ctx.runQuery(internal.twitchEventSub.subscription, {
@@ -217,6 +227,8 @@ export const confirmSubscription = internalAction({
     if (
       !row ||
       row.status !== "connecting" ||
+      (args.subscriptionId !== undefined &&
+        args.subscriptionId !== row.subscriptionId) ||
       chatRevoked(row) ||
       !row.consumers.length ||
       !isEventKey(row.key)
@@ -254,6 +266,8 @@ export const confirmSubscription = internalAction({
     else
       await ctx.runMutation(internal.twitchEventSub.confirmationFailed, {
         subscription: args.subscription,
+        subscriptionId: row.subscriptionId,
+        repairAttempt: args.repairAttempt,
       })
     return null
   },
