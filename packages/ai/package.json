@@ -1,0 +1,26 @@
+{
+  "name": "@workspace/ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "bunx --no-install oxlint -c ../../.oxlintrc.json . --deny-warnings",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test:coverage": "c8 --all --check-coverage --lines=100 --statements=100 --functions=100 --branches=100 --src=src --include=\"src/**/*.ts\" --exclude=\"src/**/*.test.ts\" --reporter=text --reporter=html --reporter=cobertura --reports-dir=\"../../coverage/packages/ai\" --temp-directory=\"../../.coverage-tmp/packages/ai\" tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@workspace/shared": "workspace:*",
+    "openai": "^7.83.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@workspace/typescript-config": "workspace:*",
+    "typescript": "catalog:"
+  },
+  "exports": {
+    ".": {
+      "node": "./src/index.ts"
+    }
+  }
+}

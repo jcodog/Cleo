@@ -13,6 +13,7 @@ regression tests are added.
 | `apps/twitch-bot`  |            100 |                 100 |                100 |               100 |
 | `packages/backend` |            100 |                 100 |                100 |               100 |
 | `packages/env`     |            100 |                 100 |                100 |                95 |
+| `packages/ai`      |            100 |                 100 |                100 |               100 |
 | `packages/logger`  |            100 |                 100 |                100 |               100 |
 | `packages/shared`  |            100 |                 100 |                100 |               100 |
 | `packages/ui`      |            100 |                 100 |                100 |               100 |
