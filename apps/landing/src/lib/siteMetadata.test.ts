@@ -95,13 +95,14 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
 
 test("public Markdown includes every policy section in order", async () => {
   const { GET } = await import("../app/policies.md/route")
-  const { policies } = await import("./policies")
+  const { policies, edition } = await import("./policies")
   const response = GET()
   assert.equal(
     response.headers.get("content-type"),
     "text/markdown; charset=utf-8"
   )
   const content = await response.text()
+  assert.ok(content.includes(edition))
   assert.match(content, /JCoNet LTD.*13796322/)
   assert.ok(
     content.includes("[Company details](https://jconet.co.uk/policies/tos)")

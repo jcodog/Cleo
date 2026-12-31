@@ -2,7 +2,8 @@ export const email = "customer_support@jconet.co.uk"
 export const operator =
   "Cleo is a product of JCoNet LTD, registered in England and Wales under number 13796322."
 export const companyDetails = "https://jconet.co.uk/policies/tos"
-export const edition = "Updated 31 December 2026"
+export const edition =
+  "Version 1.0 · Effective 31 December 2026 · Proposed paid terms are not yet in force"
 
 type Policy = {
   slug: string
@@ -32,6 +33,9 @@ export const policies: Policy[] = [
         "Content and acceptable use",
         "You keep your rights in material you supply. You give us permission to store, process and deliver it as needed to run your chosen features. Only submit material you may use and share. Do not send secrets in bot commands.",
         "Do not harass people, distribute unlawful material, scrape personal data, send spam, bypass permissions, manipulate billing or interfere with the service. We may restrict future purchases for substantiated billing abuse, without restricting statutory rights. Follow the rules of connected platforms. Report abuse with a link or event reference where possible.",
+        "Report security issues privately to " +
+          email +
+          " with the subject “Cleo security”. Include the affected feature, when you noticed the issue and how to reproduce it safely. Leave out passwords, tokens and other people’s personal data.",
       ],
       [
         "Proposed paid subscriptions",
@@ -71,6 +75,11 @@ export const policies: Policy[] = [
         "Server and channel activity",
         "Depending on settings, bots process member and channel IDs, joins, roles, messages, command text, moderation reasons, timestamps and delivery results. Configured messages and logs go to the channels the operator selects. Members with access can read or copy them.",
         "Linking Twitch can provide channel identity, chat events and live status for commands, timers and Discord alerts. The limited Spotify music pilot uses a linked account’s permissions to look up tracks and control playback. A request may expose a track or requester in chat. You can revoke access through the provider. Revoking access may stop related features.",
+      ],
+      [
+        "Discord support tickets",
+        "Server support settings include staff roles, where to route tickets and whether to keep only ticket details or also messages you explicitly submit. Ticket records can include your Discord ID, the server, destination, status and activity times. Where a message is saved, we store its text, your Discord ID and the time you sent it. Authorised staff can see the latest saved message to help with your request.",
+        "After the bot leaves a server, the 24-hour cleanup applies to support settings. It does not delete tickets or saved messages. These have no automatic expiry. To request deletion, contact the server operator for community tickets or email us for Cleo support tickets.",
       ],
       [
         "Purchases and support",
@@ -193,7 +202,7 @@ export const policies: Policy[] = [
       ],
       [
         "Display preferences",
-        "Choosing a theme saves the theme key in local storage on that site. Clearing this key restores the system preference. The dashboard sidebar uses the sidebar_state cookie to remember whether it is open for seven days after a change.",
+        "Choosing a theme saves the theme key in local storage on that site. Clearing this key restores the system preference. When you open or close the dashboard sidebar, it writes a sidebar_state cookie that expires after seven days. The dashboard does not currently read it or restore the sidebar from it.",
       ],
       [
         "Dashboard work in progress",
