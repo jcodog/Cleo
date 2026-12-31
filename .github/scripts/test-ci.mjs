@@ -411,6 +411,7 @@ const reports = [
   "apps/landing",
   "apps/discord-bot",
   "apps/twitch-bot",
+  "packages/ai",
   "packages/backend",
   "packages/env",
   "packages/logger",
