@@ -22,6 +22,9 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
   assert.deepEqual(sitemap(), [
     { url: "https://cleoai.cloud" },
     { url: "https://cleoai.cloud/policies" },
+    ...["tos", "privacy", "refund", "gdpr", "cookies"].map((slug) => ({
+      url: "https://cleoai.cloud/policies/" + slug,
+    })),
   ])
   assert.equal(robots().sitemap, "https://cleoai.cloud/sitemap.xml")
   assert.deepEqual(robots().rules, { userAgent: "*", allow: "/" })
@@ -75,6 +78,9 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
   assert.deepEqual(sitemap(), [
     { url: "http://localhost:3001" },
     { url: "http://localhost:3001/policies" },
+    ...["tos", "privacy", "refund", "gdpr", "cookies"].map((slug) => ({
+      url: "http://localhost:3001/policies/" + slug,
+    })),
   ])
   const { metadata } = await import("../app/policies/page")
   assert.equal(metadata.openGraph?.url, "/policies")
@@ -85,4 +91,33 @@ test("landing metadata, robots, sitemap and compatibility proxy use the separate
   const home = siteMetadata()
   assert.deepEqual(metadata.twitter?.images, home.twitter?.images)
   assert.deepEqual(metadata.openGraph?.images, home.openGraph?.images)
+})
+
+test("public Markdown includes every policy section in order", async () => {
+  const { GET } = await import("../app/policies.md/route")
+  const { policies, edition } = await import("./policies")
+  const response = GET()
+  assert.equal(
+    response.headers.get("content-type"),
+    "text/markdown; charset=utf-8"
+  )
+  const content = await response.text()
+  assert.ok(content.includes(edition))
+  assert.match(content, /JCoNet LTD.*13796322/)
+  assert.ok(
+    content.includes("[Company details](https://jconet.co.uk/policies/tos)")
+  )
+  assert.ok(content.includes("customer_support@jconet.co.uk"))
+  assert.doesNotMatch(
+    content,
+    /registered office|\b[A-Z]{1,2}\d[A-Z\d]? \d[A-Z]{2}\b/i
+  )
+  assert.equal(content.split("\n## ").length, 6)
+  for (const doc of policies) {
+    assert.ok(content.includes("## " + doc.title))
+    for (const [heading, ...paragraphs] of doc.sections)
+      assert.ok(
+        content.includes(["### " + heading, ...paragraphs].join("\n\n"))
+      )
+  }
 })
